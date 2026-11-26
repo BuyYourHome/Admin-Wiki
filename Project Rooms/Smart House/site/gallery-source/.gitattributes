@@ -1,0 +1,3 @@
+# Preserve binary document offsets across Windows and hosted checkouts.
+public/documents/*.pdf binary
+public/documents/*.png binary

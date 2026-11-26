@@ -1,5 +1,7 @@
 # Lighting master, controls and Pondster — November 25, 2026
 
+**Current input-module selection:** Shelly i4 Gen4 supersedes the earlier module in current specifications and public references. See [[shelly-i4-gen4-replacement-20261126]] for the authorized model change and current completion evidence. Dated release/hash records below remain historical.
+
 ## Authority and scope
 
 Wes authorized adding the lighting schedule and Shelly review to Belong, adding smart-device and additional-load-relay columns to the source workbook, and connecting Pondster to the Teams/SharePoint master so edits do not require a second manually maintained specification. He subsequently supplied a revised four-light/six-control example and authorized applying its control approach across the defined house groups, with the switch/controller/relay assignments reflected in the workbook, diagrams and Pondster.
@@ -25,7 +27,7 @@ All eight tabs, original main A:H values/formulas/styles and four unrelated tabs
 
 ## Control approach
 
-- Compatible ordinary lighting: one US wall dimmer at the primary location, with ordinary remote inputs through appropriately placed i4 UL modules. Dimmability, driver compatibility, neutral availability and the combined 150 W LED/CFL limit remain conditions, not verified installation facts.
+- Compatible ordinary lighting: one US wall dimmer at the primary location, with ordinary remote inputs through appropriately placed Shelly i4 Gen4 modules. Dimmability, driver compatibility, neutral availability and the combined 150 W LED/CFL limit remain conditions, not verified installation facts.
 - An i4 is input-only and has no load output. For this proposed arrangement, four available input channels give a per-group lower bound of `ceil(remote locations / 4)`; actual conductor and enclosure locations can require more modules.
 - Fans, fan/light combinations and switched receptacles use conditional on/off load-controller candidates; they are not assigned a wall dimmer.
 - Hidden analog-strip controllers stay powered under the revised proposal. All ordinary strip-wall stations are remote inputs, unlike a dimmer with its own face control. Retained PWM-controller quantities are provisional and require actual strip voltage, channel/total current, supplies, thermal/injection and compatibility checks. Do not parallel outputs or infer final controller quantities solely from removing a relay.

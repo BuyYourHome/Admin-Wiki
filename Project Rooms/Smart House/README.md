@@ -2,6 +2,8 @@
 
 ## Purpose And Scope
 
+Current input-module selection: **Shelly i4 Gen4**. It replaces the earlier Plus i4 specification without changing the seven-module requirement. See [[Project Rooms/Smart House/working/shelly-i4-gen4-replacement-20261126]] for the source, price, document and publication evidence.
+
 Plan the digital identity, website/digital twin, buyer demonstrations, owner knowledge, and transferable digital package for **Pondster, the house at 908 Pond Street**. This is more than a property listing. It connects source-backed house information with a public educational experience, a constrained showing experience, and a future authenticated owner portal.
 
 On November 24, 2026 Wes confirmed that the requested whole-house Shelly switch and relay planning belongs in Smart House, using earlier work in LED lighting as a reference. The initial review left the source workbook unchanged. Wes subsequently authorized updating the Teams master, connecting it to Pondster, and applying his supplied LED example to all strip groups. Keep this whole-house work here and the LED lighting room read-only. See [[Project Rooms/Smart House/outputs/908-pond-shelly-controls-review-2026-11-24]] and [[Project Rooms/Smart House/working/led-pro-rgbww-and-total-list-20261125]]. This task-specific authority does not authorize purchases, live wiring/configuration, cross-room edits or publication of private construction records.

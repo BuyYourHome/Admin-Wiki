@@ -28,6 +28,7 @@ export function explicitEquipmentVoiceAction(text: string, value: unknown, light
   const allowed=new Set(documentWords);
   if(isPermitSection(action.section))for(const word of 'permit permits inspection inspections required status snapshot snapshots saved record records copy copies pdf cary town city portal search click2gov building hvac heating cooling mechanical erosion sediment slab under underslab below plumbing current latest'.split(' '))allowed.add(word);
   if(lightingReference){
+    if(action.section==='shelly-review'||action.section==='lighting-diagram')for(const word of 'i4 i4gen4 i 4 four gen4 gen generation input inputs module modules'.split(' '))allowed.add(word);
     if(action.section==='lighting-diagram')for(const word of 'diagram diagrams schematic schematics example examples dimmer dimmers wall location locations three four five six 3 4 5 6 lights switches controls controlling wiring'.split(' '))allowed.add(word);
     if(action.section==='led-strip-diagram')for(const word of 'diagram diagrams schematic schematics example examples supplied generic led strip strips twelve 12 v 12v volt volts pwm output outputs blu bluetooth rc 4 us zb pro rgbww pm two 2 one 1 controller controllers wall station stations button buttons dimming wired low voltage native wiring pdf'.split(' '))allowed.add(word);
     for(const group of (lightingSnapshot??LIGHTING_SEED_SNAPSHOT).groups)for(const word of [group.id,group.id.replace('-',''),group.room,group.loadType].join(' ').toLowerCase().replace(/[^a-z0-9]+/g,' ').split(/\s+/))allowed.add(word);

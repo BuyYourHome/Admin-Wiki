@@ -18,7 +18,7 @@ import { getLightingSourceState, refreshLightingSource, lightingSourceStatus, su
 
 for(const [section,phrases] of [
  ['lighting-schedule',['Show me the lighting circuit schedule','Open the electrical schedule','Where is the lighting spreadsheet?','Show me the spreadsheet','Show my lighting zones','Find my lighting circuit table','Show LS-011','Show L011']],
- ['shelly-review',['Show me the Shelly review','Open the smart switches review','Where is the Shelly controls review?','Show my lighting and smart controls']],
+ ['shelly-review',['Show me the Shelly review','Open the smart switches review','Where is the Shelly controls review?','Show my lighting and smart controls','Show me the Shelly i4 Gen4','Open the i4 Gen4 input modules','Show i4gen4','Show the i four gen four input module']],
 ])for(const phrase of phrases){
  const reply=answerPondster(phrase),expected={menu:'Own',section};
  assert.deepEqual(reply.action,expected,phrase);
@@ -84,7 +84,7 @@ for(const phrase of ['Show my diagram','Show me the lighting diagram','Show the 
  assert.equal(getPondsterDestinationId(reply.action),'pondster-own-lighting-diagram');
  assert.deepEqual(explicitEquipmentVoiceAction(phrase,reply.action,snapshot),reply.action,phrase);
  assert.match(reply.text,/three smart devices and zero additional load relays/);
- assert.match(reply.text,/two Shelly Plus i4 UL input modules/);
+ assert.match(reply.text,/two Shelly i4 Gen4 input modules/);
  assert.equal(getPondsterSpeechText(phrase,reply),'Here’s my example control diagram in Belong.');
 }
 const wifi=answerPondster('Explain the dimmer diagram without Wi-Fi aloud',snapshot);
@@ -111,7 +111,7 @@ assert.match(markup,/Load controllers.*Ordinary manual controls.*Input devices \
 const Diagram=require('../app/lighting-diagram.tsx').default;
 const diagramMarkup=renderToStaticMarkup(React.createElement(Diagram));
 assert.match(diagramMarkup,/Four lights, six control locations/);
-assert.match(diagramMarkup,/five ordinary remote wall switches and two Shelly Plus i4 UL input modules/);
+assert.match(diagramMarkup,/five ordinary remote wall switches and two Shelly i4 Gen4 input modules/);
 assert.match(diagramMarkup,/three smart devices and zero additional load relays/);
 assert.ok(diagramMarkup.includes(lightingDiagram.pdf));
 assert.ok(diagramMarkup.includes(lightingDiagram.image));

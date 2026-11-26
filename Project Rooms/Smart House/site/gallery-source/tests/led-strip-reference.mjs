@@ -23,7 +23,7 @@ const header=['Record ID','Room / control group','Light type','Light quantity','
 const plan='O1: 48.6 W / 4.05 A; O2: 48.6 W / 4.05 A; O3: 48.6 W / 4.05 A. Both controls coordinate O1-O3; commissioning pending.';
 const rows=[
  ['LS-011','Living room perimeter','LED strips',3,2,2,'1 x Shelly Pro RGBWW PM; 1 x Shelly BLU RC Button 4 US ZB',0,'None',1,'Shelly Pro RGBWW PM',1,1,'Shelly BLU RC Button 4 US ZB',3,plan],
- ['L-011','Living room','Recessed LED',4,2,2,'1 x Shelly Plus Wall Dimmer US; 1 x Shelly Plus i4 UL',0,'None',1,'Shelly Plus Wall Dimmer US',1,1,'Shelly Plus i4 UL',0,''],
+ ['L-011','Living room','Recessed LED',4,2,2,'1 x Shelly Plus Wall Dimmer US; 1 x Shelly i4 Gen4',0,'None',1,'Shelly Plus Wall Dimmer US',1,1,'Shelly i4 Gen4',0,''],
  ['LS-010','Stair treads','LED strips',1,1,1,'GLEDOPTO GL-C-015WL-D',1,'Shelly 1 Gen4 UL',1,'GLEDOPTO GL-C-015WL-D',0,0,'None',0,''],
 ];
 const quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
@@ -39,7 +39,9 @@ assert.match(pro,/data-control-topology="parallel-blu-native"/);assert.match(pro
 assert.doesNotMatch(pro,/data-control-topology="ac-input-network"/,'The manual switch must not feed through the BLU wall station.');
 assert.match(pro,/Native low-voltage input/);assert.match(pro,/Assigned separate PWM outputs/);assert.ok(pro.includes(plan));assert.match(pro,/Both controls must coordinate every source-assigned PWM output/);assert.match(pro,/Never parallel PWM outputs/);
 assert.match(pro,/single-color, single-channel constant-voltage/);assert.match(pro,/Actual strip type and physical runs still need confirmation/);assert.doesNotMatch(pro,/One shared load controller/);
-const ac=diagrams.match(/<article[^>]*id="control-plan-L-011"[\s\S]*?<\/article>/)?.[0];assert.match(ac,/data-control-topology="ac-input-network"/);assert.match(ac,/Shelly Plus i4 UL/);
+const ac=diagrams.match(/<article[^>]*id="control-plan-L-011"[\s\S]*?<\/article>/)?.[0];assert.match(ac,/data-control-topology="ac-input-network"/);assert.match(ac,/Shelly i4 Gen4/);
+assert.equal(snapshot.groups[1].loadControllerQty,1);assert.equal(snapshot.groups[1].inputModuleQty,1);assert.equal(snapshot.groups[1].smartDeviceQty,2);assert.equal(snapshot.groups[1].additionalRelayQty,0,'The Gen4 input module is not another load relay.');
+const review=renderLightingReview(snapshot);assert.match(review,/https:\/\/us\.shelly\.com\/products\/shelly-i4-gen4/);assert.match(review,/Shelly i4 Gen4 input module/);assert.doesNotMatch(review,/Shelly Plus i4|shelly-plus-i4-copy|Shelly i4 Gen4 UL/);
 const stair=diagrams.match(/<article[^>]*id="control-plan-LS-010"[\s\S]*?<\/article>/)?.[0];assert.doesNotMatch(stair,/parallel-blu-native/);assert.match(stair,/Not applicable to this arrangement/);
 assert.ok(generateLightingKnowledge(snapshot).includes(plan));assert.match(generateLightingKnowledge(snapshot),/BLU Bluetooth commands/);
 const answer=answerPondster('Explain LS011 aloud',snapshot);assert.match(answer.text,/Assigned PWM outputs: 3/);assert.ok(answer.text.includes(plan));

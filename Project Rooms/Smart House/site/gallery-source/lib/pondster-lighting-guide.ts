@@ -5,7 +5,7 @@ import { ledStripDiagram } from './led-strip-diagram';
 import { LIGHTING_SEED_SNAPSHOT } from './lighting-source-fallback';
 import type { LightingGroup, LightingSnapshot } from './lighting-source-model';
 
-function normalize(value:string){return value.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\blivingroom\b/g,'living room').replace(/\bprimary\b/g,'master').replace(/\bwc\b/g,'toilet room').replace(/\bbedroom one\b/g,'bedroom 1').replace(/\bbedroom two\b/g,'bedroom 2');}
+function normalize(value:string){return value.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\bi4gen4\b/g,'i4 gen4').replace(/\blivingroom\b/g,'living room').replace(/\bprimary\b/g,'master').replace(/\bwc\b/g,'toilet room').replace(/\bbedroom one\b/g,'bedroom 1').replace(/\bbedroom two\b/g,'bedroom 2');}
 function count(value:number|null){return value===null?'unresolved':value===0?'zero':value===1?'one':String(value);}
 function namedGroup(groups:LightingGroup[],words:string){
   const scores=groups.map(group=>{
@@ -42,7 +42,7 @@ export function answerLightingReference(input:string,normalizedWords:string,prov
   const named=namedGroup(snapshot.groups.filter(group=>stripTopic?group.kind==='strip':group.kind==='fixture'),words);
   const group=snapshot.groups.find(group=>group.id===zoneId)??named;
   const schedule=/\b(?:(?:lighting|light|electrical|electric|circuit) (?:circuit )?(?:schedules?|spreadsheets?|tables?|charts?|lists?)|spreadsheet|lighting circuits?|lighting zones?|lighting groups?|pwm outputs?|output allocation|output plan)\b/.test(words);
-  const review=/\b(shelly|relays?|smart switches?|smart lighting (?:controls?|devices?)|lighting (?:and )?(?:smart )?(?:controls?|review)|pro rgbww pm|blu)\b/.test(words);
+  const review=/\b(shelly|i ?4|i four|relays?|smart switches?|smart lighting (?:controls?|devices?)|lighting (?:and )?(?:smart )?(?:controls?|review)|pro rgbww pm|blu)\b/.test(words);
   const loadQuestion=/\b(watts?|wattage|amps?|amperage|current|volts?|voltage|controllers?|smart devices?|how many|outputs?|channels?)\b/.test(words);
   const lightingTopic=/\b(lights?|lighting|recessed|strips?|perimeter|treads?|rgbww?|pwm)\b/.test(words);
   const diagram=(/\b(diagram|schematic)\b/.test(words)&&!/\b(deck|cameras?|floor plan|house plan)\b/.test(words))

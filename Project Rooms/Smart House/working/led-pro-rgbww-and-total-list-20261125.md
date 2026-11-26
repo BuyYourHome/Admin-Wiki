@@ -1,5 +1,7 @@
 # LED control specification and total Shelly requirements
 
+**November 26 model update:** the seven input modules are now specified as Shelly i4 Gen4. See [[shelly-i4-gen4-replacement-20261126]] for source validation and publication status. Earlier release evidence below is retained.
+
 ## Authority and source
 
 On November 25, Wes supplied `C:\Users\wesbr\Downloads\generic-12v-led-strip-control.pdf` and instructed Smart House to use it to specify all LED circuits and build a Shelly buying list. He requested a total list without stock deductions and confirmed **both a BLU wall station and a wired manual switch in every standard strip zone**. These are planning assignments, not field verification, purchases or live device configuration.
@@ -30,9 +32,9 @@ LS-010 retains its addressable GLEDOPTO stair controller and one conditional She
 
 ## Dated gross requirements
 
-The prepared source has 39 Shelly devices: 13 Plus Wall Dimmer US, 5 Shelly 1 Gen4 UL US, 7 Plus i4 UL, 7 Pro RGBWW PM and 7 BLU RC Button 4 US ZB. LED scope is 15 of these: seven Pro controllers, seven BLU stations and the stair supply relay. The retained GLEDOPTO and ordinary manual switches are outside the Shelly total. No owned stock is subtracted.
+The current requirements have 39 Shelly devices: 13 Plus Wall Dimmer US, 5 Shelly 1 Gen4 UL US, 7 Shelly i4 Gen4, 7 Pro RGBWW PM and 7 BLU RC Button 4 US ZB. LED scope is 15 of these: seven Pro controllers, seven BLU stations and the stair supply relay. The retained GLEDOPTO and ordinary manual switches are outside the Shelly total. No owned stock is subtracted.
 
-Official US single-unit prices checked November 25 total $1,110.61, including $594.50 for LED scope, before tax and shipping. These are dated estimates, not an order. Plus i4 UL was out of stock. The BLU order must specify US ZB model `SBBT-104CUS` / EAN `3800238072544`; the store's technical block still carries older-model text. Keep exact variant notes separate from concise equipment names.
+The earlier November 25 price total was $1,110.61. Replacing the seven input modules with i4 Gen4 at the official November 26 price of $22.99 each raises the estimate to $1,166.61, including the unchanged $594.50 LED scope, before tax and shipping. Other model prices retain their November 25 snapshot. Gen4 was in stock at the check. These are dated estimates, not an order. The BLU order must specify US ZB model `SBBT-104CUS` / EAN `3800238072544`; the store's technical block still carries older-model text. Keep exact variant notes separate from concise equipment names.
 
 Primary references: [Pro specifications](https://kb.shelly.cloud/knowledge-base/shelly-pro-rgbww-pm), [BLU ZB specifications](https://kb.shelly.cloud/knowledge-base/shelly-blu-rc-button-4-zb), [BTHome control API](https://shelly-api-docs.shelly.cloud/gen2/DynamicComponents/BTHome/BTHomeControl/), and the official product links recorded in the workbook's purchase tab. Final load/driver, exact model acceptance and installation review remain with the electrician; no safety listing or site commissioning is inferred from a model name.
 
