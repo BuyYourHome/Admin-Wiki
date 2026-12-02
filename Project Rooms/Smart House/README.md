@@ -35,6 +35,8 @@ On 2026-10-28 Wes supplied eufy S4 Max and Sony AN1000 packaging photos and reit
 
 ## Status And Ownership
 
+- Master Bath standard views, version 100, December 2: one current design has the new vanity and shower views, sharing one voting ID and existing enlargement/Previous/Next controls. The six former Master Bath palettes are retired from active choices; Hall Bath remains separate. Guide/tour facts, source and live image hashes, offline checks and local/live browser review passed. Color variations await Wes's later request. See [[Project Rooms/Smart House/working/master-bath-standard-views-20261202]].
+
 - Compact Belong sections, version 94, November 25: eight main cards start collapsed, with independent native keyboard/touch disclosures and nested schedule/review/camera/audio cards. Pondster opens a destination and its containing sections before measuring and scrolling; explicit schedule requests restore essential tables. IDs, records and source data are preserved. Tests/build and desktop Chrome click/Space/Enter checks passed; all eight main headings fit one desktop view. See [[Project Rooms/Smart House/working/belong-collapsible-sections-20261125]].
 
 - Permits and inspections, version 93, November 25: Belong has Cary's clean permit-search link and all five supplied PDF records, with precise typed/native guide destinations. Visible record details were approved for publication; embedded session-bearing links and metadata were cleaned without changing page appearance. Tests/build, five public download hashes and Chrome card inspection passed. See [[Project Rooms/Smart House/working/permits-card-20261125]].

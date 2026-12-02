@@ -1,5 +1,4 @@
 // Public website capabilities and owner-requested plans; not an installed specification.
-const bathLayoutNote = 'In this study, I keep my granite, gold accents, cabinet layout across three planes with a 45-degree center section, cove lighting, and mirror reflections from my refined reference layout.';
 const bathTubLayoutNote = 'I keep my tub-and-shower arrangement, onyx-pattern tile, patterned window, step, gray floor, white countertop, mirror, gold fixtures, and LED lighting from my supplied image. My AI color study does not confirm paint codes or installed finishes.';
 
 export const hallBathDesigns = [
@@ -12,12 +11,12 @@ export const hallBathDesigns = [
 ];
 
 export const masterBathDesigns = [
-  { id: 'bath-warm-ivory', title: 'Warm Ivory', image: 'master-bath-warm-ivory.jpg', detail: `In this design, I will feature warm ivory on my cabinets with soft mushroom walls. ${bathLayoutNote}` },
-  { id: 'bath-dusty-blue', title: 'Soft Dusty Blue', image: 'master-bath-dusty-blue.jpg', detail: `In this design, I will feature soft dusty blue on my cabinets with warm ivory walls. ${bathLayoutNote}` },
-  { id: 'bath-deep-navy', title: 'Deep Navy', image: 'master-bath-deep-navy.jpg', detail: `In this design, I will feature deep navy on my cabinets with light warm greige walls. ${bathLayoutNote}` },
-  { id: 'bath-forest-green', title: 'Forest Green', image: 'master-bath-forest-green.jpg', detail: `In this design, I will feature forest green on my cabinets with warm ivory walls. ${bathLayoutNote}` },
-  { id: 'bath-mushroom-taupe', title: 'Mushroom Taupe', image: 'master-bath-mushroom-taupe.jpg', detail: `In this design, I will feature mushroom taupe on my cabinets with warm white walls. ${bathLayoutNote}` },
-  { id: 'bath-muted-terracotta', title: 'Muted Terracotta', image: 'master-bath-muted-terracotta.jpg', detail: `In this design, I will feature muted terracotta on my cabinets with warm ivory walls. ${bathLayoutNote}` }
+  { id: 'bath-standard-20261202', title: 'Master Bath · Standard design', image: 'master-bath-vanity-standard-20261202.png', fullImage: true,
+    views: [
+      { image: 'master-bath-vanity-standard-20261202.png', label: 'Vanity view' },
+      { image: 'master-bath-shower-standard-20261202.png', label: 'Shower view' }
+    ],
+    detail: 'I’m showing my current Master Bath design from two viewpoints: my wide vanity view and my shower view. Both show the same green cabinetry, warm cream surfaces, gold accents and cove lighting, with one shared design choice. My color-scheme variations will follow later. These are visual concepts, not confirmed materials or completed work.' }
 ];
 
 const basementLayoutNote = 'I keep my black spiral staircase, full screen-and-stair composition, mountain artwork, marble floor, and amber LED lighting from my reference. My AI study is a visual concept, not manufacturer paint specifications or proof of installed finishes; my stair dimensions and clearances still need confirmation.';
@@ -81,9 +80,9 @@ export const roomFeatures = {
     'My ADU layout, finishes, and equipment details remain to be specified.'
   ] },
   'master-bath': { status: 'MY DESIGN CONCEPT', features: [
-    `I have ${masterBathDesigns.length} cabinet color studies ready for your vote: ${masterBathDesigns.map(design => design.title).join(', ')}.`,
-    'I will feature my refined vanity layout across three cabinet planes, including a 45-degree center section, with granite, gold accents, cove lighting, and reflected details in my mirrors.',
-    'I keep my sage baseline as a reference, separate from my six voting choices. My color studies are visual concepts, not manufacturer paint specifications or installed finishes.',
+    'I’m showing two views of one current Master Bath design: my wide vanity view and my shower view. My color-scheme variations will follow later.',
+    'I will feature my refined vanity layout across three cabinet planes, including a 45-degree center section, with green cabinetry, warm cream surfaces, gold accents, cove lighting, and reflected details in my mirrors.',
+    'Both viewpoints share one design choice. My images are visual concepts, not manufacturer paint specifications or installed finishes.',
     'I will feature a voice-activated bath that recognizes you, fills at your preferred temperature, and turns off the water when my tub is full.',
     'My shower will start at your voice command.',
     'My natural-gas tankless heater and recirculation loop will keep hot water ready throughout my house.',

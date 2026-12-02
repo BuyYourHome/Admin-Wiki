@@ -17,7 +17,7 @@ assert.equal(isPondsterWakeRequest('Jean Wright, show the designs'),false);
 assertGuideAction(answerPondster('Pondster show media center').action, {menu:'Design',room:'media-center'});
 assertGuideAction(answerPondster('Show front elevation').action, {menu:'Design',room:'front-elevation'});
 assert.equal(galleries.length, 9);
-assert.equal(galleries.reduce((sum, gallery) => sum + gallery.designs.length, 0), 31);
+assert.equal(galleries.reduce((sum, gallery) => sum + gallery.designs.length, 0), 26);
 for (const gallery of galleries) {
   const reply = answerPondster(`Show ${gallery.name}`);
   assertGuideAction(reply.action, {menu:'Design',room:gallery.id});
@@ -66,16 +66,12 @@ for (const scheme of basementColorSchemes) {
     assert.match(design.detail, /black spiral staircase.*mountain artwork.*marble floor.*amber LED/);
     assert.match(design.detail, /visual concept, not manufacturer paint specifications or proof of installed finishes/);
 }
-assert.equal(masterBath.designs.length, 6);
+assert.equal(masterBath.designs.length, 1);
 assert.equal(hallBath.designs.length, 6);
 assert.deepEqual(masterBath.designs.map(design => [design.id, design.title]), [
-  ['bath-warm-ivory', 'Warm Ivory'],
-  ['bath-dusty-blue', 'Soft Dusty Blue'],
-  ['bath-deep-navy', 'Deep Navy'],
-  ['bath-forest-green', 'Forest Green'],
-  ['bath-mushroom-taupe', 'Mushroom Taupe'],
-  ['bath-muted-terracotta', 'Muted Terracotta']
+  ['bath-standard-20261202', 'Master Bath · Standard design']
 ]);
+assert.deepEqual(masterBath.designs[0].views.map(view => view.label), ['Vanity view', 'Shower view']);
 const expectedTubChoices = [
   ['bath-tub-warm-ivory', 'Tub & shower · Warm Ivory', 'master-bath-tub-warm-ivory.jpg'],
   ['bath-tub-dusty-blue', 'Tub & shower · Dusty Blue', 'master-bath-tub-dusty-blue.jpg'],
@@ -102,28 +98,29 @@ const activeIds = galleries.flatMap(gallery => gallery.designs.map(design => des
 assert.deepEqual(activeIds, [
   'media-01','media-02','media-03','media-04','media-05','media-06',
   'front-23','front-black-shutters','garage-06','garage-07','garage-08',
-  'bath-warm-ivory','bath-dusty-blue','bath-deep-navy','bath-forest-green','bath-mushroom-taupe','bath-muted-terracotta',
+  'bath-standard-20261202',
   ...expectedTubChoices.map(([designId]) => designId),
   'spiral-01','spiral-basement-soft-ivory','spiral-basement-midnight-navy','spiral-basement-forest-green','spiral-basement-charcoal-copper','spiral-basement-mushroom-clay','spiral-basement-coastal-blue',
   'oak-courtyard'
-], 'The current 31 voting identities preserve the published gallery separation and catalog order.');
+], 'The current 26 voting identities preserve gallery separation; two Master Bath viewpoints share one fresh ID.');
 assert.ok(!activeIds.some(designId => designId === 'media-07' || designId.startsWith('media-basement-')), 'Retired Living Room copies never become active choices again.');
 assert.equal(new Set(galleries.flatMap(gallery => gallery.designs.map(design => design.id))).size, galleries.reduce((sum, gallery) => sum + gallery.designs.length, 0), 'Design IDs stay unique across galleries.');
-assert.ok(masterBath.designs.every(design => design.image === `master-${design.id}.jpg`));
-assert.ok(masterBath.designs.every(design => !/sage|baseline/i.test(design.id)), 'The saved baseline stays outside the six Master Bath voting choices.');
+assert.equal(masterBath.designs[0].image, 'master-bath-vanity-standard-20261202.png');
+assert.equal(masterBath.designs[0].fullImage, true);
+assert.ok(!activeIds.some(id => /^bath-(?:warm|dusty|deep|forest|mushroom|muted)/.test(id)), 'Retired Master Bath palettes are no longer active voting identities.');
 for (const design of masterBath.designs) {
   const reply = answerPondster(`Show my Master Bath ${design.title}`);
   assertGuideAction(reply.action, {menu:'Design',room:'master-bath'});
   assert.ok(reply.text.includes(design.title));
 }
 for (const [room, phrase, expected] of [
-  ['master-bath', 'Master Bath ivory', 'Warm Ivory'],
-  ['master-bath', 'Master Bath navy', 'Deep Navy'],
-  ['master-bath', 'Master Bath taupe', 'Mushroom Taupe'],
+  ['master-bath', 'Master Bath ivory', 'Standard design'],
+  ['master-bath', 'Master Bath navy', 'Standard design'],
+  ['master-bath', 'Master Bath taupe', 'Standard design'],
   ['media-center', 'Media Center warm ivory', 'Warm Ivory Cream'],
   ['media-center', 'Media Center navy', 'Deep Muted Navy Blue'],
   ['media-center', 'Media Center taupe', 'Medium Mushroom Taupe'],
-  ['master-bath', 'Master Bath Forest Green', 'Forest Green'],
+  ['master-bath', 'Master Bath Forest Green', 'Standard design'],
   ['spiral-staircase', 'basement Forest Green', 'Stair setting · Forest Green'],
   ['spiral-staircase', 'Spiral Staircase Forest Green', 'Stair setting · Forest Green'],
   ['spiral-staircase', 'basement Midnight Navy', 'Stair setting · Midnight Navy'],
@@ -135,21 +132,23 @@ for (const [room, phrase, expected] of [
   assertGuideAction(reply.action, {menu:'Design',room});
   assert.ok(reply.text.includes(expected), `The explicit room scopes an overlapping color: ${phrase}`);
 }
-assertGuideAction(answerPondster('Show Forest Green').action, {menu:'Design',room:'master-bath'}, 'The original unscoped Bath title keeps its route.');
+assertGuideAction(answerPondster('Show Forest Green').action, {menu:'Design',room:'hall-bath'}, 'An active Hall Bath palette is not mistaken for a retired Master Bath choice.');
 const livingRoomForest = answerPondster('Show Media Center Forest Green');
 assertGuideAction(livingRoomForest.action, {menu:'Design',room:'media-center'});
 assert.match(livingRoomForest.text, /6 AI concept choices/);
 assert.doesNotMatch(livingRoomForest.text, /Stair setting|Basement ·|Forest Green/, 'A theatre palette is not invented as a Living Room choice.');
 for (const title of ['Warm Ivory', 'Soft Dusty Blue', 'Deep Navy', 'Forest Green', 'Mushroom Taupe', 'Muted Terracotta']) {
-  for (const prefix of ['Show ', 'Show Master Bath ']) {
-    assert.ok(answerPondster(`${prefix}${title}`).text.startsWith(`I have ${title} as`), `The original title remains unambiguous: ${prefix}${title}`);
-  }
+  const reply = answerPondster(`Show Master Bath ${title}`);
+  assertGuideAction(reply.action, {menu:'Design',room:'master-bath'});
+  assert.match(reply.text, /Standard design.*two views.*color-scheme variations will follow later/);
+  assert.ok(!reply.text.startsWith(`I have ${title} as`), 'A retired palette is not presented as available.');
 }
 for (const [question, title] of [
   ['Show tub/shower Dusty Blue', 'Dusty Blue'],
   ['tub and shower navy', 'Deep Navy'],
   ['Show Hall Bath Deep Navy', 'Deep Navy'],
   ['Show hall bathroom Warm Ivory', 'Warm Ivory'],
+  ['Show Hall Bath ivory', 'Warm Ivory'],
   ['Show hallway bath Terracotta', 'Terracotta'],
   ['Show floating vanity forest green', 'Forest Green'],
   ['Show shower Mushroom Taupe', 'Mushroom Taupe']
@@ -158,9 +157,9 @@ for (const [question, title] of [
   assertGuideAction(reply.action, {menu:'Design',room:'hall-bath'});
   assert.ok(reply.text.startsWith(`I have Tub & shower · ${title} as`), `The tub/shower context selects its own palette: ${question}`);
 }
-assert.match(answerPondster('Show Master Bath').text, /6 AI concept choices/);
+assert.match(answerPondster('Show Master Bath').text, /Standard design.*two views.*Vanity view and Shower view/);
 assert.match(answerPondster('Show Hall Bath').text, /6 AI concept choices/);
-assert.ok(answerPondster('Show Master Bath tub Deep Navy').text.startsWith('I have Deep Navy as'), 'An explicit Master Bath request keeps its original palette even when tub is mentioned.');
+assert.match(answerPondster('Show Master Bath tub Deep Navy').text, /Standard design.*color-scheme variations will follow later/, 'An explicit Master Bath request does not borrow a Hall Bath palette.');
 assertGuideAction(answerPondster('Show navy').action, {menu:'Design',room:'media-center'}, 'The established unscoped nickname keeps its original Media Center priority.');
 assert.match(answerPondster('Show tub and shower designs').text, /6 AI concept choices/);
 assert.match(answerPondster('Show basement').text, /7 AI concept choices/);
@@ -184,8 +183,9 @@ assert.doesNotMatch(deckReply.text, /1 AI concept choices\b/);
 assertGuideAction(answerPondster('Show Barn door stain').action, {menu:'Design',room:'back-deck'});
 const bathFeatures = answerPondster('What are my Master Bath features?');
 assertGuideAction(bathFeatures.action, {menu:'Explore'});
-assert.match(bathFeatures.text, /6 cabinet color studies/);
-assert.match(bathFeatures.text, /baseline.*separate.*six voting choices/);
+assert.match(bathFeatures.text, /two views of one current Master Bath design.*vanity view.*shower view/);
+assert.match(bathFeatures.text, /color-scheme variations will follow later/);
+assert.doesNotMatch(bathFeatures.text, /six voting choices|6 cabinet color studies|sage baseline/);
 assert.doesNotMatch(bathFeatures.text, /floating vanity|tub-and-shower color studies/);
 const hallFeatures = answerPondster('What are my Hall Bath features?');
 assertGuideAction(hallFeatures.action, {menu:'Explore'});
@@ -292,7 +292,7 @@ assert.match(answerPondster('Show stair setting Mushroom and Clay').text, /Stair
 // Public authored knowledge is available through ordinary informational paraphrases.
 for(const question of ['Tell me about your bathrooms','Describe your baths']) {
   const reply=answerPondster(question);assertGuideAction(reply.action,{menu:'Explore'});
-  assert.match(reply.text,/Master Bath and Hall Bath.*granite.*gold.*floating vanity.*onyx-pattern/);
+  assert.match(reply.text,/Master Bath and Hall Bath.*green cabinetry.*gold.*floating vanity.*onyx-pattern/);
   assert.match(reply.text,/not a verified whole-house bathroom count/);
 }
 for(const question of ['What makes you smart?','Tell me about yourself','What makes you special?']) {
@@ -478,4 +478,4 @@ for(const question of [
 for(const question of ['Show camera spec sheet and Wi-Fi password','Show me your camera passwords','Show A/V spec sheets and passcodes','Show camera secrets and specifications','Show the live camera feed and its specifications','Show NVR recordings and data sheets','Show A/V specs and private owner records']){
   const reply=answerPondster(question);assert.deepEqual(reply.action,{menu:'Own'},question);assert.match(reply.text,/cannot provide private records/,question);
 }
-console.log('PASS: precise allowlisted section/card destinations; public house/room/system paraphrases and planned-layout knowledge; Pondster identity; nine galleries/31 current choices; separate Living Room/Home Theatre aliases and palettes; one deck choice/two views; Master/Hall Bath routing; definite future features/manual mount; film, voting, viewing and private/unknown-fact boundaries.');
+console.log('PASS: precise allowlisted section/card destinations; public house/room/system paraphrases and planned-layout knowledge; Pondster identity; nine galleries/26 current choices; separate Living Room/Home Theatre aliases and palettes; deck and Master Bath each one choice/two views; independent Hall Bath nicknames; definite future features/manual mount; film, voting, viewing and private/unknown-fact boundaries.');

@@ -28,6 +28,8 @@ assert.match(session.instructions, /not Codex/);
 assert.match(session.instructions, /No appointment is booked/);
 assert.match(session.instructions, /cannot operate house devices/);
 assert.match(session.instructions, /virtual design tour/);
+assert.match(session.instructions, /Master Bath gallery now shows one current standard design with two ordered views: Vanity view and Shower view/);
+assert.match(session.instructions, /previous six Master Bath palettes are retired.*color-scheme variations will follow later/);
 assert.match(session.instructions, /complete explicit farewell.*website detects.*closes microphone, playback and the existing session/);
 assert.match(session.instructions, /do not invent a close tool or protocol event/);
 assert.match(session.instructions, /explicit navigation or tour request.*show me the virtual tour.*generate <\|SpawnThinking\|>.*start the existing tour/);

@@ -11,7 +11,7 @@ export function galleryVoiceCommand(words:string):GalleryVoiceCommand|null {
   if(/^(?:first one|show me the first one)$/.test(words))return 'first';
   if(/^(?:close|close it|close this)$/.test(words))return 'close';
   if(/^(?:(?:please|can you|could you) )*(?:close|dismiss|exit) (?:this |the )?(?:picture|image|photo|viewer|gallery viewer)(?: please)?$/.test(words)||/^(?:back|return) to (?:the )?gallery$/.test(words))return 'close';
-  const match=words.match(/^(?:(?:please|can you|could you) )*(?:(?:show|open|display|go to|move to|take me to|show me) (?:the )?)?(next|previous|first)(?: (?:picture|pic|image|photo|choice|design|option)(?: in (?:this|the|my) gallery)?)?(?: please)?$/);
+  const match=words.match(/^(?:(?:please|can you|could you) )*(?:(?:show|open|display|go to|move to|take me to|show me) (?:the )?)?(next|previous|first)(?: (?:picture|pic|image|photo|view|choice|design|option)(?: in (?:this|the|my) gallery)?)?(?: please)?$/);
   if(match)return match[1] as GalleryVoiceCommand;
   return /^(?:go )?back (?:one )?(?:picture|image|choice|design)$/.test(words)?'previous':null;
 }

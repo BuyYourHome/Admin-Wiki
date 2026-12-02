@@ -52,11 +52,11 @@ const choiceAliases: Record<string, string[]> = {
     [`Stair setting · ${scheme.title}`, [scheme.title, scheme.title.replace('&', 'and')]]
   ))
 };
-// Reuse established palette nicknames without changing their unscoped priority.
+// Hall Bath keeps its established nicknames independently of retired Master Bath choices.
 for (const design of hallBathDesigns) {
   const palette = design.title.replace(/^Tub & shower · /, '');
-  const original = masterBathDesigns.find(item => !item.id.startsWith('bath-tub-') && item.title.endsWith(palette));
-  if (original) choiceAliases[design.title].push(...(choiceAliases[original.title] ?? []));
+  const established = palette === 'Dusty Blue' ? 'Soft Dusty Blue' : palette === 'Terracotta' ? 'Muted Terracotta' : palette;
+  choiceAliases[design.title].push(...(choiceAliases[established] ?? []));
 }
 const ashley = 'Ashley Morello is my realtor with Element Realty Group at Howard Hanna Allen Tate. You can reach her at ashley@elementrealtygroup.net or 919-417-0612.';
 function normalize(value: string) { return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -277,6 +277,7 @@ export function answerPondster(input: string, lightingSnapshot?:LightingSnapshot
   if (room) {
     if (/\bfeatures?\b/.test(words) || (roomInformation && !choice)) return { text: `${roomFeatures[room.id].features.join(' ')} These are my future features and design concepts; my final specifications still need confirmation.`, action: { menu: 'Explore', section: 'room', room: room.id } };
     const action: GuideAction = { menu: 'Design', room: room.id };
+    if (room.id === 'master-bath') return { text: 'I have Master Bath · Standard design as my current AI concept, with two views of the same design: Vanity view and Shower view. I’m opening my gallery so you can browse both. My color-scheme variations will follow later; my earlier six palettes are no longer active.', action };
     if (choice) return { text: `I have ${choice.title} as an AI design concept in my ${room.name} gallery. I’m opening it so you can compare my options. My concept images do not confirm installed materials or finished work.`, action };
     if (!room.choices.length) return { text: `I will add design images to my ${room.name} gallery. I don’t have choices or specifications to share for it yet.`, action };
     return { text: `I have ${room.choices.length} AI concept choice${room.choices.length === 1 ? '' : 's'} for my ${room.name}: ${room.choices.join('; ')}. I’m sharing visual studies, not confirmed materials or finished work.`, action };

@@ -7,8 +7,8 @@ const before = JSON.stringify(galleries);
 const deck = galleries.find(gallery => gallery.id === 'back-deck');
 assert.equal(deck.designs.length, 1, 'Two deck pictures remain one voting choice');
 assert.equal(deck.designs[0].id, 'oak-courtyard');
-assert.equal(allDesigns.length, 31);
-assert.equal(new Set(allDesigns.map(design => design.id)).size, 31);
+assert.equal(allDesigns.length, 26);
+assert.equal(new Set(allDesigns.map(design => design.id)).size, 26);
 assert.equal(deck.designs[0].title, 'Barn door stain');
 const overview = '/images/deck/barn-door-stain-wide.png';
 const closeup = '/images/deck/barn-door-stain-closeup.png';
@@ -27,7 +27,15 @@ assert.equal(movePicture(0, -1, pictures.length), 1, 'Previous wraps to the clos
 assert.equal(pictureSelection(pictures[0]), deck.designs[0]);
 assert.equal(pictureIndex(pictures, { ...selectedCloseup, image: '/missing-view.png' }), 0, 'Unknown view selection safely uses its owner choice');
 
-for (const gallery of galleries.filter(gallery => gallery !== deck)) {
+const bath = galleries.find(gallery => gallery.id === 'master-bath');
+const bathPictures = galleryPictures(bath.designs);
+assert.equal(bath.designs.length, 1);
+assert.deepEqual(bathPictures.map(picture => picture.label), ['Vanity view', 'Shower view']);
+assert.equal(pictureSelection(bathPictures[1]).id, 'bath-standard-20261202', 'The second view keeps one shared vote.');
+assert.equal(pictureIndex(bathPictures, pictureSelection(bathPictures[1])), 1);
+assert.equal(movePicture(1, 1, bathPictures.length), 0);
+assert.equal(movePicture(0, -1, bathPictures.length), 1);
+for (const gallery of galleries.filter(gallery => gallery !== deck && gallery !== bath)) {
   const originalPictures = galleryPictures(gallery.designs);
   assert.equal(originalPictures.length, gallery.designs.length, 'Existing galleries keep exactly one picture per choice');
   for (const [index, picture] of originalPictures.entries()) {
@@ -53,4 +61,4 @@ assert.equal(scenes.filter(scene => scene.roomId === 'back-deck').length, 1, 'A 
 assert.equal(scenes.find(scene => scene.roomId === 'back-deck').image, overview);
 assert.equal(scenes.find(scene => scene.roomId === 'back-deck').designId, 'oak-courtyard');
 assert.equal(JSON.stringify(galleries), before, 'Browsing and tour construction never mutate catalog or vote identity');
-console.log('PASS: one deck choice/two views; immutable vote identity; card/lightbox wrap and selection; existing galleries; absolute assets; seven tour scenes with one primary deck image and three films.');
+console.log('PASS: deck and Master Bath choices each have two views with immutable shared vote identity; card/lightbox wrap and selection; other galleries unchanged; seven tour scenes with primary views and three films.');

@@ -7,7 +7,7 @@ import {galleryPictures} from '../lib/design-views.ts';
 import {parsePondsterDestination,getPondsterDestinationId} from '../lib/pondster-destinations.ts';
 import {answerPondster} from '../lib/pondster-guide.ts';
 import {getPondsterSpeechText} from '../lib/pondster-speech.ts';
-for(const [text,command] of [['next','next'],['next one','next'],['show me another picture','next'],['next picture','next'],['show me the next image','next'],['previous choice','previous'],['go back','previous'],['go back one picture','previous'],['first picture','first'],['show me the first one','first'],['close','close'],['close the picture','close'],['back to the gallery','close']]){
+for(const [text,command] of [['next','next'],['next one','next'],['show me another picture','next'],['next picture','next'],['next view','next'],['previous view','previous'],['show me the next image','next'],['previous choice','previous'],['go back','previous'],['go back one picture','previous'],['first picture','first'],['show me the first one','first'],['close','close'],['close the picture','close'],['back to the gallery','close']]){
  assert.equal(galleryVoiceCommand(text),command,text);const answer=answerPondster(text);
  assert.deepEqual(answer.action,{menu:'Design',image:command},text);
  assert.deepEqual(parsePondsterDestination(answer.action),answer.action);
@@ -44,8 +44,8 @@ let zoom=null,room='media-center',menu='Contact',revealed=null,expanded=false;
 const action=new Function('parsePondsterDestination','navigate','galleries','saving','setRoom','setScene','getPondsterDestinationId','nextSectionReveal','pendingSectionReveal','setSectionReveal','setTourRequest','nextTourRequest','galleryVoiceSelection','setZoom','zoom','room','setZoomExpanded','voteCurrentPicture','document','activateSiteControl',body+';return guideAction;');
 function apply(destination){return action(parsePondsterDestination,value=>{menu=value;},galleries,false,value=>{room=value;},()=>{},getPondsterDestinationId,{current:0},{current:null},value=>{revealed=value;},()=>{},{current:0},galleryVoiceSelection,value=>{zoom=value;},zoom,room,value=>{expanded=value;},()=>Promise.resolve({status:'no-picture'}),{querySelector:()=>null},()=>Promise.resolve({status:'activated'}))(destination);}
 apply({menu:'Design',room:'master-bath'});assert.equal(menu,'Design');assert.equal(room,'master-bath');assert.equal(zoom.id,galleries.find(item=>item.id===room).designs[0].id);assert.equal(revealed.destination.room,'master-bath');
-const firstBath=zoom;apply({menu:'Design',image:'next'});assert.notEqual(zoom.id,firstBath.id);assert.equal(room,'master-bath');
-apply({menu:'Design',image:'previous'});assert.equal(zoom.id,firstBath.id);
+const firstBath=zoom;apply({menu:'Design',image:'next'});assert.equal(zoom.id,firstBath.id,'Two Master Bath views share one voting identity.');assert.notEqual(zoom.image,firstBath.image);assert.equal(room,'master-bath');
+apply({menu:'Design',image:'previous'});assert.equal(zoom.id,firstBath.id);assert.equal(zoom.image,firstBath.image);
 apply({menu:'Design',image:'close'});assert.equal(zoom,null);
 apply({menu:'Design',room:'kitchen'});assert.equal(zoom,null);
 apply({menu:'Design',room:'back-deck'});assert.ok(zoom);apply({menu:'Contact',section:'hvac'});assert.equal(zoom,null,'Navigation to contact details closes the picture viewer.');assert.equal(menu,'Contact');

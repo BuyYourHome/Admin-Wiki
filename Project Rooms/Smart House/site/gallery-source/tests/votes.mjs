@@ -28,10 +28,12 @@ const invalid=await call('POST',{room:'garage-barn-door',designId:'front-23'});a
 const empty=await call('POST',{room:'kitchen',designId:'invented'});assert.equal(empty.status,400);
 const cross=await call('POST',{room:'garage-barn-door',designId:'garage-08'},'https://unrelated.invalid');assert.equal(cross.status,403);
 const bathBefore=await call('GET',null,base.origin,browser,'master-bath');assert.equal(bathBefore.status,200);assert.equal(bathBefore.data.selected,null);
+const bathSaved=await call('POST',{room:'master-bath',designId:'bath-standard-20261202'});assert.equal(bathSaved.status,200);assert.equal(bathSaved.data.selected,'bath-standard-20261202');assert.equal(bathSaved.data.total,bathBefore.data.total+1);
+const bathRepeated=await call('POST',{room:'master-bath',designId:'bath-standard-20261202'});assert.equal(bathRepeated.data.total,bathSaved.data.total,'Both viewpoints vote for the same standard design.');
 for(const designId of ['bath-warm-ivory','bath-dusty-blue','bath-deep-navy','bath-forest-green','bath-mushroom-taupe','bath-muted-terracotta']){
- const saved=await call('POST',{room:'master-bath',designId});assert.equal(saved.status,200,`The Master Bath allowlist accepts ${designId}`);assert.equal(saved.data.selected,designId);assert.equal(saved.data.total,bathBefore.data.total+1,'Changing the bath color keeps one vote in this browser.');
+ assert.equal((await call('POST',{room:'master-bath',designId})).status,400,`The retired palette ${designId} is rejected.`);
 }
-const bathStored=await call('GET',null,base.origin,browser,'master-bath');assert.equal(bathStored.data.selected,'bath-muted-terracotta');
+const bathStored=await call('GET',null,base.origin,browser,'master-bath');assert.equal(bathStored.data.selected,'bath-standard-20261202');
 assert.equal(hallBathDesigns.length,6);
 const hallBefore=await call('GET',null,base.origin,browser,'hall-bath');assert.equal(hallBefore.status,200);assert.equal(hallBefore.data.selected,null);
 for(const design of hallBathDesigns){
@@ -48,14 +50,14 @@ const otherBath=await call('GET',null,base.origin,visitorSession,'hall-bath');as
 const otherBathVote=await call('POST',{room:'hall-bath',designId:'bath-tub-warm-ivory'},base.origin,visitorSession,'hall-bath');assert.equal(otherBathVote.status,200);assert.equal(otherBathVote.data.total,tubStored.data.total+1);
 assert.equal((await call('GET',null,base.origin,browser,'hall-bath')).data.selected,'bath-tub-terracotta','A second visitor cannot change the first visitor’s Hall Bath selection.');
 const originalInHall=await call('POST',{room:'hall-bath',designId:'bath-deep-navy'},base.origin,browser,'hall-bath');assert.equal(originalInHall.status,400,'Hall Bath rejects original Master Bath IDs.');
-const masterAfterHall=await call('GET',null,base.origin,browser,'master-bath');assert.equal(masterAfterHall.data.selected,'bath-muted-terracotta');assert.equal(masterAfterHall.data.total,bathStored.data.total,'Hall Bath votes never change the saved Master Bath choice or total.');
-const masterChanged=await call('POST',{room:'master-bath',designId:'bath-deep-navy'},base.origin,browser,'master-bath');assert.equal(masterChanged.status,200);assert.equal(masterChanged.data.total,bathStored.data.total);
+const masterAfterHall=await call('GET',null,base.origin,browser,'master-bath');assert.equal(masterAfterHall.data.selected,'bath-standard-20261202');assert.equal(masterAfterHall.data.total,bathStored.data.total,'Hall Bath votes never change the saved Master Bath choice or total.');
+const masterChanged=await call('POST',{room:'master-bath',designId:'bath-standard-20261202'},base.origin,browser,'master-bath');assert.equal(masterChanged.status,200);assert.equal(masterChanged.data.total,bathStored.data.total);
 assert.equal((await call('GET',null,base.origin,browser,'hall-bath')).data.selected,'bath-tub-terracotta','A Master Bath vote change never changes Hall Bath.');
 const otherMaster=await call('GET',null,base.origin,visitorSession,'master-bath');assert.equal(otherMaster.data.selected,null,'The second visitor has no inherited Master Bath preference.');
-const otherMasterVote=await call('POST',{room:'master-bath',designId:'bath-warm-ivory'},base.origin,visitorSession,'master-bath');assert.equal(otherMasterVote.status,200);assert.equal(otherMasterVote.data.total,masterChanged.data.total+1);
-assert.equal((await call('GET',null,base.origin,browser,'master-bath')).data.selected,'bath-deep-navy');
+const otherMasterVote=await call('POST',{room:'master-bath',designId:'bath-standard-20261202'},base.origin,visitorSession,'master-bath');assert.equal(otherMasterVote.status,200);assert.equal(otherMasterVote.data.total,masterChanged.data.total+1);
+assert.equal((await call('GET',null,base.origin,browser,'master-bath')).data.selected,'bath-standard-20261202');
 assert.equal((await call('GET',null,base.origin,visitorSession,'hall-bath')).data.selected,'bath-tub-warm-ivory','Each visitor also keeps independent preferences across the two baths.');
-const baseline=await call('POST',{room:'master-bath',designId:'bath-sage-baseline'});assert.equal(baseline.status,400,'The baseline is not a seventh vote.');
+const baseline=await call('POST',{room:'master-bath',designId:'bath-sage-baseline'});assert.equal(baseline.status,400,'The retired baseline is not an active vote.');
 const wrongRoom=await call('POST',{room:'master-bath',designId:'media-01'});assert.equal(wrongRoom.status,400);
 const garageStillStored=await call('GET');assert.equal(garageStillStored.data.selected,'garage-07','Bath votes do not alter a garage choice.');
 assert.equal(basementColorSchemes.length,6);
@@ -70,4 +72,4 @@ for(const [room,prefix,otherPrefix] of [['media-center','media','spiral'],['spir
  const roomStored=await call('GET',null,base.origin,browser,room);assert.equal(roomStored.data.selected,`${prefix}-basement-coastal-blue`);assert.equal(roomStored.data.total,roomBefore.data.total+1);
 }
 const mediaStillStored=await call('GET',null,base.origin,browser,'media-center');assert.equal(mediaStillStored.data.selected,'media-basement-coastal-blue','Staircase votes do not alter a Media Center choice.');
-console.log('PASS: local voter initialization, missing-cookie rejection, persisted/repeated/changed votes, visitor/gallery isolation, six original Master Bath and six separate Hall Bath choices with stable IDs, bilateral cross-room rejection, basement palettes, baseline rejection, empty galleries, and cross-origin rejection.');
+console.log('PASS: local voter initialization, missing-cookie rejection, persisted/repeated/changed votes, visitor/gallery isolation, one standard Master Bath design with shared viewpoint identity, retired palette rejection, six separate Hall Bath choices, bilateral cross-room rejection, basement palettes, empty galleries, and cross-origin rejection.');
