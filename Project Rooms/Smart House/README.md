@@ -35,6 +35,8 @@ On 2026-10-28 Wes supplied eufy S4 Max and Sony AN1000 packaging photos and reit
 
 ## Status And Ownership
 
+- Design inline videos, version 101, December 2: automatic scroll/viewport expansion is removed from the shared Living Room, Garage and Home Theatre video component. Local and live browser checks confirm scrolling exposes the lower room cards and direct Master Bath selection works. Deliberate controls remain. Tests, TypeScript and build passed. See [[Project Rooms/Smart House/working/design-inline-videos-20261202]].
+
 - Master Bath standard views, version 100, December 2: one current design has the new vanity and shower views, sharing one voting ID and existing enlargement/Previous/Next controls. The six former Master Bath palettes are retired from active choices; Hall Bath remains separate. Guide/tour facts, source and live image hashes, offline checks and local/live browser review passed. Color variations await Wes's later request. See [[Project Rooms/Smart House/working/master-bath-standard-views-20261202]].
 
 - Compact Belong sections, version 94, November 25: eight main cards start collapsed, with independent native keyboard/touch disclosures and nested schedule/review/camera/audio cards. Pondster opens a destination and its containing sections before measuring and scrolling; explicit schedule requests restore essential tables. IDs, records and source data are preserved. Tests/build and desktop Chrome click/Space/Enter checks passed; all eight main headings fit one desktop view. See [[Project Rooms/Smart House/working/belong-collapsible-sections-20261125]].
