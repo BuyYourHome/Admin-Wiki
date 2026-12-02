@@ -1,3 +1,5 @@
 # Duplicate and conflict notes
 
 The Downloads bulletin and its filed Office Admin copy have the same hash. Use the filed copy; do not count them as two sources. The free bulletin tutorial and paid national practice test are different products. Label original room exercises as unofficial; do not attribute invented questions to PSI.
+
+Jenny's *NC GC #2* gives both $350,000 and $175,000 as the Limited surety bond; current Board rule .0204(e) says $175,000. Jenny's three-character-reference requirement conflicts with the 2025 repeal of rule .0308, while the Board's current compilation and FAQ retain references to letters. Confirm the live portal requirement with the Board. Jenny's *NC GC #1* treats a contractor-transition window as a separate sub-$40,000 undertaking and asserts financial hardship as a reliable defense to the 12-month owner-builder presumption; neither conclusion is established by G.S. 87-1 or 87-14. See [[Project Rooms/General Contractor/outputs/jenny-nc-gc-accuracy-review-2026-12-02|accuracy review]].

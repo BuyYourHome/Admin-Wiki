@@ -1,3 +1,5 @@
 # Open study questions
 
 Confirm the exam classification before building a classification-specific plan. The Residential practice listing is an option, not evidence that Wes chose Residential. The Board book remains link-only. A later accessible official edition can be filed and verified without replacing the existing bulletin.
+
+For Jenny's November 2026 licensing notes, confirm the intended applicant legal entity and limitation, obtain its current complete balance sheet and supporting records, and check the live new-license portal's character-reference requirement because rule .0308 was repealed while other Board material still mentions letters. The Credit Cards Sheet alone is insufficient. For the Cary project, confirm the exact permit, property owner, owner-exemption affidavit if any, original contractor's contract and departure, whole-project cost and scope, occupancy/sale plan, and lien-agent record. No compliance determination should be made from Jenny's hypothetical three-phase narrative.
