@@ -10,6 +10,19 @@ export const hallBathDesigns = [
   { id: 'bath-tub-terracotta', title: 'Tub & shower · Terracotta', image: 'master-bath-tub-terracotta.jpg', fullImage: true, detail: `In this design, I will feature terracotta on my floating vanity with warm ivory on my main painted wall. ${bathTubLayoutNote}` }
 ];
 
+const bathPaint = (code, name, url) => ({ code, name, url });
+const bathCreamy = bathPaint('SW 7012', 'Creamy', 'https://www.sherwin-williams.com/en-us/color/color-family/white-paint-colors/SW7012-creamy');
+const bathAccessibleBeige = bathPaint('SW 7036', 'Accessible Beige', 'https://www.sherwin-williams.com/en-us/color/color-family/neutral-paint-colors/sw7036-accessible-beige');
+const bathCeilingTrim = bathPaint('SW 7005', 'Pure White', 'https://www.sherwin-williams.com/en-us/color/color-family/white-paint-colors/SW7005-pure-white');
+const bathPaintMatches = {
+  'warm-ivory': { cabinetry: bathPaint('SW 7555', 'Patience', 'https://www.sherwin-williams.com/sherwinwilliams/SW7555-patience'), walls: bathAccessibleBeige },
+  'dusty-blue': { cabinetry: bathPaint('SW 9151', 'Daphne', 'https://www.sherwin-williams.com/sherwinwilliams/SW9151-daphne'), walls: bathCreamy },
+  'deep-navy': { cabinetry: bathPaint('SW 6244', 'Naval', 'https://www.sherwin-williams.com/en-us/color/color-family/blue-paint-colors/sw6244-naval'), walls: bathAccessibleBeige },
+  'forest-green': { cabinetry: bathPaint('SW 6447', 'Evergreens', 'https://www.sherwin-williams.com/en-us/color/color-family/green-paint-colors/SW6447-evergreens'), walls: bathCreamy },
+  'mushroom-taupe': { cabinetry: bathPaint('SW 7038', 'Tony Taupe', 'https://www.sherwin-williams.com/sherwinwilliams/SW7038-tony-taupe'), walls: bathPaint('SW 7008', 'Alabaster', 'https://www.sherwin-williams.com/en-us/color/color-family/white-paint-colors/SW7008-alabaster') },
+  'muted-terracotta': { cabinetry: bathPaint('SW 7701', 'Cavern Clay', 'https://www.sherwin-williams.com/sherwinwilliams/SW7701-cavern-clay'), walls: bathCreamy }
+};
+
 export const masterBathDesigns = [
   ['warm-ivory', 'Warm Ivory', 'ivory', 'mushroom greige'],
   ['dusty-blue', 'Soft Dusty Blue', 'dusty blue', 'warm ivory'],
@@ -17,14 +30,22 @@ export const masterBathDesigns = [
   ['forest-green', 'Forest Green', 'forest green', 'warm ivory'],
   ['mushroom-taupe', 'Mushroom Taupe', 'mushroom taupe', 'warm white'],
   ['muted-terracotta', 'Muted Terracotta', 'muted clay', 'warm ivory']
-].map(([slug, title, cabinetry, walls]) => ({
+].map(([slug, title]) => {
+  const paints = bathPaintMatches[slug];
+  return {
   id: `bath-20261202-${slug}`, title, image: `master-bath-schemes-20261202/${slug}-vanity.png`, fullImage: true,
   views: [
     { image: `master-bath-schemes-20261202/${slug}-vanity.png`, label: 'Vanity view' },
     { image: `master-bath-schemes-20261202/${slug}-shower.png`, label: 'Shower view' }
   ],
-  detail: `In my ${title} scheme, I feature ${cabinetry} cabinetry and frames with ${walls} walls. Compare my matching Vanity and Shower views; both share one color-scheme choice and one vote. My images are visual concepts, not manufacturer paint specifications or completed work.`
-}));
+  paintReferences: [
+    { role: 'Cabinets and mirror frames', ...paints.cabinetry },
+    { role: 'Painted walls', ...paints.walls },
+    { role: 'Shared ceiling and trim', ...bathCeilingTrim }
+  ],
+  detail: `In my ${title} scheme, my vanity cabinets and mirror frames are visually matched to ${paints.cabinetry.code} ${paints.cabinetry.name}, with ${paints.walls.code} ${paints.walls.name} for my painted walls. My shared ceiling and trim reference is SW 7005 Pure White. These are visual matches, not confirmed installed finishes; compare physical samples beside my tile under my bathroom lighting before ordering. Both views share one scheme and one vote.`
+  };
+});
 
 const basementLayoutNote = 'I keep my black spiral staircase, full screen-and-stair composition, mountain artwork, marble floor, and amber LED lighting from my reference. My AI study is a visual concept, not manufacturer paint specifications or proof of installed finishes; my stair dimensions and clearances still need confirmation.';
 

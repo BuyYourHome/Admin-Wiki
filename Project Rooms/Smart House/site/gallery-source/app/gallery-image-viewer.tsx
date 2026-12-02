@@ -7,6 +7,7 @@ import { pairedViewLabels } from '../lib/paired-designs';
 import PairedDesignSelectors from './paired-design-selectors';
 import GalleryMediaControls,{type GalleryVoiceControls} from './gallery-media-controls';
 import useHorizontalSwipe from './use-horizontal-swipe';
+import DesignPaintReferences from './design-paint-references';
 
 type Props = { design: Design | null; onChange: (design: Design) => void; onClose: () => void; expanded?:boolean;onExpandedChange?:(expanded:boolean)=>void;voting?:{selected:string|null;disabled:boolean;saving:boolean;onVote:(id:string)=>void;message?:string};voice?:GalleryVoiceControls };
 
@@ -73,7 +74,7 @@ export default function GalleryImageViewer({ design, onChange, onClose, voting,v
     advance(event.key === 'ArrowLeft' ? -1 : 1);
   }
 
-  return <dialog ref={dialog} className={`lightbox gallery-image-viewer${paired?' has-paired-designs':''}${expanded?' is-maximized':''}`} aria-labelledby={titleId} aria-describedby={descriptionId}
+  return <dialog ref={dialog} className={`lightbox gallery-image-viewer${paired?' has-paired-designs':''}${gallery?.id==='master-bath'?' has-compact-selectors':''}${expanded?' is-maximized':''}`} aria-labelledby={titleId} aria-describedby={descriptionId}
     onKeyDown={onKeyDown} onCancel={event => { event.preventDefault(); onClose(); }} onClose={() => { restoreFocus(); onClose(); }}>
     {design && <>
       <header className="gallery-viewer-toolbar">
@@ -83,9 +84,9 @@ export default function GalleryImageViewer({ design, onChange, onClose, voting,v
       </header>
       <div className="gallery-viewer-image" {...swipe}><img key={`${design.id}:${picture?.image ?? design.image}`} src={designImageSource(picture?.image ?? design.image)} alt={`My AI design concept: ${design.title}${design.views?.length ? `, ${picture?.label ?? ''}` : ''}`} decoding="async" draggable={false} /></div>
       <GalleryMediaControls name={gallery?.name??'My design'} canBrowse={canBrowse} onPrevious={()=>advance(-1)} onNext={()=>advance(1)} voice={voice}
-        selection={paired&&gallery?<PairedDesignSelectors designs={gallery.designs} selection={design} onChange={onChange} disabled={voting?.saving}/>:undefined}
+        selection={paired&&gallery?<PairedDesignSelectors compact={gallery.id==='master-bath'} designs={gallery.designs} selection={design} onChange={onChange} disabled={voting?.saving}/>:undefined}
         counter={<><span className="gallery-viewer-announcement">{design.title}. {design.views?.length ? `${picture?.label ?? ''}. ` : ''}</span><span>{gallery?.name??'My design'}{design.views?.length?` · ${picture?.label??''}`:''}</span><strong>Picture {index+1} of {pictures.length}</strong></>}
-        vote={voting?<><button type="button" className="vote-button" disabled={voting.disabled||voting.selected===design.id} aria-pressed={voting.selected===design.id} onClick={()=>voting.onVote(design.id)}><strong>{design.title}</strong><small>{voting.saving?'I’m saving…':voting.selected===design.id?'✓ Your choice':voting.selected?'Change your vote':'Vote for my design'}</small></button><span>I keep one choice per gallery. You can change your vote.</span>{voting.message&&<span role="status">{voting.message}</span>}</>:undefined}/>
+        vote={voting?<><button type="button" className="vote-button" disabled={voting.disabled||voting.selected===design.id} aria-pressed={voting.selected===design.id} onClick={()=>voting.onVote(design.id)}><strong>{design.title}</strong><small>{voting.saving?'I’m saving…':voting.selected===design.id?'✓ Your choice':voting.selected?'Change your vote':'Vote for my design'}</small></button><span>I keep one choice per gallery. You can change your vote.</span>{voting.message&&<span role="status">{voting.message}</span>}<DesignPaintReferences design={design}/></>:undefined}/>
       <p className="gallery-viewer-caption" id={descriptionId}>I’m showing an AI concept for my design, not a measured plan or a photo of completed work.</p>
     </>}
   </dialog>;

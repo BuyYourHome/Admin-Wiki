@@ -2,7 +2,8 @@ import { basementColorSchemes, masterBathDesigns, hallBathDesigns } from './feat
 
 export type DesignView = { image: string; label: string };
 // Optional views are one choice's ordered pictures; the first is its primary image.
-export type Design = { id: string; title: string; image: string; detail: string; fullImage?: boolean; views?: DesignView[] };
+export type DesignPaintReference = { role: string; code: string; name: string; url: string };
+export type Design = { id: string; title: string; image: string; detail: string; fullImage?: boolean; views?: DesignView[]; paintReferences?: DesignPaintReference[] };
 export type Gallery = { id: string; name: string; summary: string; designs: Design[] };
 export const galleries: Gallery[] = [
   { id: 'kitchen', name: 'Kitchen', summary: 'I will feature cabinetry, surfaces, lighting, and my everyday details.', designs: [] },

@@ -35,6 +35,8 @@ On 2026-10-28 Wes supplied eufy S4 Max and Sony AN1000 packaging photos and reit
 
 ## Status And Ownership
 
+- Welcome, Master Bath controls and paint references, version 104, December 2: the Design introduction uses Wes's new wording. Master Bath has compact scheme/view dropdowns below its image with Previous/Next, including the enlarged viewer. Each scheme carries Wes's linked Sherwin-Williams cabinet/mirror-frame and wall matches plus shared Pure White ceiling/trim and a physical-sample note. Selection, metadata, build and live browser checks passed. See [[Project Rooms/Smart House/working/welcome-and-compact-bath-selectors-20261202]].
+
 - Gallery headings, version 103, December 2: all Design descriptions span their gallery-content width. Aggregate vote totals move from beside the title to a compact choices header below any featured film. Paired and ordinary galleries share the change; empty galleries omit the total. TypeScript, existing gallery checks, build and local/live browser verification passed. See [[Project Rooms/Smart House/working/gallery-description-layout-20261202]].
 
 - Master Bath paired schemes, version 102, December 2: six finished House Render schemes each have matching Vanity and Shower images. Independent color/view selectors preserve the angle, synchronize the card and enlarged viewer, and keep one explicit vote per scheme. Current facts and safe voice navigation use the same catalog. Build, focused tests, isolated local D1 votes, all twelve public image hashes and live gallery checks passed; no fresh microphone trial was used. See [[Project Rooms/Smart House/working/master-bath-six-schemes-two-views-20261202]].

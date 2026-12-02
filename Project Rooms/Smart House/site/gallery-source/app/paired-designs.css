@@ -14,6 +14,22 @@
 .paired-design-navigation p strong,.paired-design-navigation p span{display:block}
 .paired-design-navigation p span{margin-top:3px}
 .paired-design-vote-note{font:.875rem/1.5 Arial,sans-serif}
+.paired-design-gallery.has-compact-selectors{display:block}
+.paired-design-selectors.is-compact{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);padding:0;border:0;min-width:0}
+.paired-design-select-field{position:relative;display:block;min-width:0}
+.paired-design-select-field:after{content:'';position:absolute;right:14px;top:calc(50% - 5px);width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);pointer-events:none}
+.paired-design-select-field select{appearance:none;display:block;width:100%;min-width:0;min-height:44px;padding:10px 32px 10px 10px;border:1px solid var(--line,#c2c8bc);background:var(--paper,#f4f3ed);color:inherit;font:400 .875rem/1.4 Arial,sans-serif}
+.paired-design-select-field select:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.paired-design-toolbar,.gallery-image-viewer.has-compact-selectors .gallery-media-browsing{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.paired-design-toolbar>.paired-design-selectors,.gallery-image-viewer.has-compact-selectors .gallery-media-browsing>.paired-design-selectors{flex:1 1 330px;padding:0;max-height:none;overflow:visible}
+.paired-design-toolbar>.paired-design-navigation,.gallery-image-viewer.has-compact-selectors .gallery-media-browsing>.gallery-viewer-navigation{flex:1 1 290px;min-width:0;padding:0;border:0}
+.gallery-image-viewer.has-compact-selectors .gallery-media-browsing{padding:8px 4px}
+.design-paint-references{flex-basis:100%;margin:12px 0;padding:12px;border:1px solid var(--line);font:.875rem/1.5 Arial,sans-serif;text-align:left}
+.design-paint-references summary{cursor:pointer;font-weight:600;min-height:30px}
+.design-paint-references dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:12px 0}
+.design-paint-references dt{font-weight:600}.design-paint-references dd{margin:4px 0 0}
+.design-paint-references a{text-decoration:underline;text-underline-offset:3px}
+.design-paint-references p{min-height:0!important;margin:12px 0 0;font:inherit;color:inherit}
 .gallery-image-viewer .paired-design-selectors{flex:0 0 auto;padding:10px 16px;max-height:25dvh;overflow:auto}
 .gallery-image-viewer .paired-design-options button{padding:8px 10px}
 .gallery-image-viewer.has-paired-designs>.gallery-viewer-image{flex:1 0 32dvh}
