@@ -36,7 +36,7 @@ export const masterBathDesigns = [
   id: `bath-20261202-${slug}`, title, image: `master-bath-schemes-20261202/${slug}-vanity.png`, fullImage: true,
   views: [
     { image: `master-bath-schemes-20261202/${slug}-vanity.png`, label: 'Vanity view' },
-    { image: `master-bath-schemes-20261202/${slug}-shower.png`, label: 'Shower view' }
+    { image: `master-bath-shower-v2-20261202/${slug}-shower.png`, label: 'Shower view' }
   ],
   paintReferences: [
     { role: 'Cabinets and mirror frames', ...paints.cabinetry },
