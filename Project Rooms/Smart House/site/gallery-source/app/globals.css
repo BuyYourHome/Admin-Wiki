@@ -461,3 +461,11 @@ html{scroll-padding-top:200px}
 .equipment-guides .knowledge-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
 .equipment-guides .equipment-guide-links{list-style:none;padding:0;display:grid;gap:10px}
 .equipment-guides .equipment-guide-links a{display:flex;align-items:center;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+/* Give every gallery introduction the full content width; totals belong with choices. */
+.gallery-heading{display:block}
+.gallery-heading>div{width:100%;min-width:0}
+.gallery-heading p:not(.eyebrow){width:100%;max-width:none}
+.gallery-choices-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 20px;margin:0 0 12px;min-width:0}
+.gallery-choices-header .eyebrow{margin:0}
+.gallery-choices-header .vote-total{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;text-align:left;font:400 1rem/1.5 Arial,sans-serif;white-space:normal}
+.gallery-choices-header .vote-total small{display:inline;margin:0;font:400 .875rem/1.5 Arial,sans-serif;letter-spacing:.04em}
