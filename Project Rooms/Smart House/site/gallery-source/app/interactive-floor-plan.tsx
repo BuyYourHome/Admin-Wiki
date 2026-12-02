@@ -7,6 +7,8 @@ import { floorPlanRooms, PLAN_HEIGHT, PLAN_WIDTH } from '../lib/floor-plan';
 import { floorPlanCameras } from '../lib/floor-plan-cameras';
 import RoomPrimaryImage from './room-primary-image';
 import CameraPlanVideo from './camera-plan-video';
+import DesignPaintReferences from './design-paint-references';
+import { roomPaintReferences } from '../lib/house-paint-references';
 import type { GalleryVoiceControls } from './gallery-media-controls';
 
 const additionalSpaces = galleries.filter(gallery => !floorPlanRooms.some(room => room.galleryId === gallery.id))
@@ -137,6 +139,7 @@ export default function InteractiveFloorPlan({ roomRequest, detailRef, onGallery
         <h3 ref={detailHeading} id={detailHeadingId} className="floor-plan-detail-heading" tabIndex={-1}>My {selectedRoom.name}</h3>
         <RoomPrimaryImage key={selectedRoom.id} galleryId={selectedRoom.galleryId} roomName={selectedRoom.name} onGallery={onGallery}/>
         <p>{selectedRoom.summary}</p>
+        {roomPaintReferences[selectedRoom.id]&&<DesignPaintReferences key={`paint-${selectedRoom.id}`} design={roomPaintReferences[selectedRoom.id]}/>}
         <ul>{selectedFeatures.map(feature => <li key={feature}>{feature}</li>)}</ul>
         </div>
         </>}

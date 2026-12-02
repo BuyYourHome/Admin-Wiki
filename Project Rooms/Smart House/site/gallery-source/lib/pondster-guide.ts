@@ -4,6 +4,7 @@ import { basementColorSchemes, masterBathDesigns, hallBathDesigns, roomFeatures,
 
 import type { PondsterDestination } from './pondster-destinations';
 import { PONDSTER_LOCATION_TEXT } from './pondster-identity';
+import { paintReferenceFacts, roomPaintReferences } from './house-paint-references';
 import { galleryVoiceCommand } from './pondster-gallery';
 import { galleries } from './designs';
 import { pairedViewLabels } from './paired-designs';
@@ -88,6 +89,10 @@ export function answerPondster(input: string, lightingSnapshot?:LightingSnapshot
     || (/\b(wifi|wi fi)\b/.test(words) && !/\b(diagram|schematic|dimmer|i4)\b/.test(words))
     || (/\b(?:cameras?|cams?)\b/.test(words) && /\b(live|footage|recordings?|feeds?|streams?)\b/.test(words))) {
     return { text: 'I cannot provide private records, passwords, or real access codes here. My future owner tools will need authenticated access; saying you are the owner does not grant access.', action: { menu: 'Own' } };
+  }
+  if(/\b(paint|sherwin williams|color codes?|colour codes?)\b/.test(words)&&!/\b(don t|do not|not|cancel|stop|instead)\b/.test(words)){
+    const paintRoom=Object.entries(roomPaintReferences).filter(([id])=>id!=='living-room'&&!(id==='hall'&&/\bhall(?:way)? (?:bath|bathroom)\b/.test(words))).sort((a,b)=>b[1].name.length-a[1].name.length).find(([,plan])=>has(plan.name)||has(plan.name.replace(/ interior$/,'')));
+    if(paintRoom)return {text:paintReferenceFacts(paintRoom[1]),action:{menu:'Explore',section:'room',room:paintRoom[0]}};
   }
   const image=galleryVoiceCommand(words);
   if(image)return {text:image.endsWith('-scheme')?'I’m changing the color scheme and keeping the current room view.':image==='vote'?'I’ll submit the design picture you are viewing and check whether your vote is saved.':image==='enlarge'?'I’m enlarging the current picture.':image==='close'?'I’m returning to my gallery.':image==='first'?'Here’s my first gallery picture.':image==='next'?'Here’s my next gallery picture.':'Here’s my previous gallery picture.',action:{menu:'Design',image}};

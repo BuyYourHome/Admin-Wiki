@@ -1,8 +1,8 @@
 'use client';
 
 import type { Design, Gallery } from '../lib/designs';
-import { designImageSource } from '../lib/design-views';
-import { movePairedView, pairedDesignSelection, selectedViewLabel } from '../lib/paired-designs';
+import { designImageSource, designPictures, galleryPictures, movePicture, pictureIndex, pictureSelection } from '../lib/design-views';
+import { pairedDesignSelection, selectedViewLabel } from '../lib/paired-designs';
 import PairedDesignSelectors from './paired-design-selectors';
 import useHorizontalSwipe from './use-horizontal-swipe';
 import DesignPaintReferences from './design-paint-references';
@@ -16,17 +16,16 @@ type Props = {
 export default function PairedDesignGallery({ gallery, selection, onChange, onOpen, scores, total, selectedVote, loading, failed, saving, onVote }: Props) {
   const current = pairedDesignSelection(gallery.designs, selection)!;
   const label = selectedViewLabel(gallery.designs, current);
-  const views = current.views ?? [];
-  const index = Math.max(0, views.findIndex(view => view.image === current.image));
+  const compact = gallery.id === 'master-bath';
+  const pictures = compact ? galleryPictures(gallery.designs) : designPictures(current);
+  const index = Math.max(0, pictureIndex(pictures, current));
   const chosen = selectedVote === current.id;
   const votes = scores[current.id] ?? 0;
   const percent = total ? Math.round(votes / total * 100) : 0;
-  const compact = gallery.id === 'master-bath';
   const advance = (direction: -1 | 1) => {
-    const next = movePairedView(gallery.designs, current, direction);
-    if (next) onChange(next);
+    if (pictures.length > 1) onChange(pictureSelection(pictures[movePicture(index, direction, pictures.length)]));
   };
-  const swipe = useHorizontalSwipe<HTMLButtonElement>({ onPrevious: () => advance(-1), onNext: () => advance(1), enabled: views.length > 1 && !saving, allowRootButton: true, resetKey: `${current.id}:${current.image}` });
+  const swipe = useHorizontalSwipe<HTMLButtonElement>({ onPrevious: () => advance(-1), onNext: () => advance(1), enabled: pictures.length > 1 && !saving, allowRootButton: true, resetKey: `${current.id}:${current.image}` });
   return <article className={`design-card full-scene paired-design-gallery${compact?' has-compact-selectors':''}${chosen ? ' chosen' : ''}`} aria-label={`${gallery.name} color scheme and room view`}>
     {!compact&&<PairedDesignSelectors designs={gallery.designs} selection={current} onChange={onChange} disabled={saving}/>}
     <button type="button" className="image-open paired-design-image" {...swipe} onClick={() => onOpen(current)} aria-label={`Enlarge ${current.title}: ${label}`}>
@@ -35,10 +34,10 @@ export default function PairedDesignGallery({ gallery, selection, onChange, onOp
     </button>
     <div className={compact?'paired-design-toolbar':undefined}>
     {compact&&<PairedDesignSelectors compact designs={gallery.designs} selection={current} onChange={onChange} disabled={saving}/>}
-    <div className="paired-design-navigation" role="group" aria-label={`Views of ${gallery.name}`}>
-      <button type="button" disabled={saving || views.length < 2} onClick={() => advance(-1)} aria-label={`Previous view in ${gallery.name}`}>Previous view</button>
-      <p role="status" aria-live="polite" aria-atomic="true"><strong>{current.title} · {label}</strong><span>View {index + 1} of {views.length} · one color-scheme choice</span></p>
-      <button type="button" disabled={saving || views.length < 2} onClick={() => advance(1)} aria-label={`Next view in ${gallery.name}`}>Next view</button>
+    <div className="paired-design-navigation" role="group" aria-label={`${compact ? 'Pictures' : 'Views'} of ${gallery.name}`}>
+      <button type="button" disabled={saving || pictures.length < 2} onClick={() => advance(-1)} aria-label={`Previous ${compact ? 'picture' : 'view'} in ${gallery.name}`}>Previous {compact ? 'picture' : 'view'}</button>
+      <p role="status" aria-live="polite" aria-atomic="true"><strong>{current.title} · {label}</strong><span>{compact ? 'Picture' : 'View'} {index + 1} of {pictures.length} · one color-scheme choice</span></p>
+      <button type="button" disabled={saving || pictures.length < 2} onClick={() => advance(1)} aria-label={`Next ${compact ? 'picture' : 'view'} in ${gallery.name}`}>Next {compact ? 'picture' : 'view'}</button>
     </div>
     </div>
     <div className="card-content">

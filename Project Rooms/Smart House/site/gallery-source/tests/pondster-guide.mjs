@@ -86,7 +86,7 @@ const expectedTubChoices = [
   ['bath-tub-terracotta', 'Tub & shower · Terracotta', 'master-bath-tub-terracotta.jpg']
 ];
 assert.deepEqual(hallBathDesigns.map(design => [design.id, design.title, design.image]), expectedTubChoices);
-assert.deepEqual(hallBath.designs, hallBathDesigns, 'The same six tub/shower identities and images now belong to Hall Bath.');
+assert.deepEqual(hallBath.designs.map(({paintReferences,paintReferenceNote,...original})=>original), hallBathDesigns, 'Adding paint references preserves the same six Hall Bath identities, images and descriptions.');
 assert.ok(!masterBath.designs.some(design => design.id.startsWith('bath-tub-')));
 for (const design of hallBathDesigns) {
   assert.equal(design.fullImage, true, 'The complete supplied tub/shower composition stays visible.');

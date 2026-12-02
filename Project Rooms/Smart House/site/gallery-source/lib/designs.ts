@@ -1,9 +1,10 @@
 import { basementColorSchemes, masterBathDesigns, hallBathDesigns } from './features.js';
+import { withHousePaintReferences } from './house-paint-references';
 
 export type DesignView = { image: string; label: string };
 // Optional views are one choice's ordered pictures; the first is its primary image.
 export type DesignPaintReference = { role: string; code: string; name: string; url: string };
-export type Design = { id: string; title: string; image: string; detail: string; fullImage?: boolean; views?: DesignView[]; paintReferences?: DesignPaintReference[] };
+export type Design = { id: string; title: string; image: string; detail: string; fullImage?: boolean; views?: DesignView[]; paintReferences?: DesignPaintReference[]; paintReferenceNote?:string };
 export type Gallery = { id: string; name: string; summary: string; designs: Design[] };
 export const galleries: Gallery[] = [
   { id: 'kitchen', name: 'Kitchen', summary: 'I will feature cabinetry, surfaces, lighting, and my everyday details.', designs: [] },
@@ -39,5 +40,5 @@ export const galleries: Gallery[] = [
       ],
       detail: 'I will feature a barn door stain on my courtyard deck. My wide and closer views show the same design, with one shared vote. These are illustrative concepts; my exact materials, dimensions, structure, and construction details still need confirmation.' }
   ] }
-];
+].map(gallery=>({...gallery,designs:gallery.designs.map(withHousePaintReferences)}));
 export const allDesigns = galleries.flatMap(gallery => gallery.designs.map(design => ({...design, room: gallery.name})));

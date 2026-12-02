@@ -25,7 +25,7 @@ export function galleryVoiceSelection(current:Design|null,room:string,command:Ga
     if(!current||!gallery.designs.some(item=>item.id===current.id))return pairedDesignSelection(gallery.designs,null,command==='previous-scheme'?gallery.designs.at(-1)?.id:gallery.designs[0]?.id);
     return command==='first-scheme'?pairedDesignSelection(gallery.designs,current,gallery.designs[0].id):movePairedScheme(gallery.designs,current,command==='next-scheme'?1:-1);
   }
-  if(gallery&&pairedViewLabels(gallery.designs)&&current&&gallery.designs.some(item=>item.id===current.id)){
+  if(gallery&&gallery.id!=='master-bath'&&pairedViewLabels(gallery.designs)&&current&&gallery.designs.some(item=>item.id===current.id)){
     if(command==='vote'||command==='enlarge')return current;
     if(command==='first')return pairedDesignSelection(gallery.designs,current,current.id,gallery.designs.find(item=>item.id===current.id)!.views![0].label);
     return movePairedView(gallery.designs,current,command==='next'?1:-1);

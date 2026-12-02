@@ -23,7 +23,7 @@ export default function GalleryImageViewer({ design, onChange, onClose, voting,v
   const gallery = design ? galleries.find(item => item.designs.some(itemDesign => itemDesign.id === design.id)) : undefined;
   const paired = Boolean(gallery && pairedViewLabels(gallery.designs));
   const owner = gallery?.designs.find(item => item.id === design?.id);
-  const pictures = paired && owner ? designPictures(owner) : galleryPictures(gallery?.designs ?? (design ? [design] : []));
+  const pictures = paired && owner && gallery?.id !== 'master-bath' ? designPictures(owner) : galleryPictures(gallery?.designs ?? (design ? [design] : []));
   const index = design ? pictureIndex(pictures, design) : -1;
   const picture = pictures[index];
   const canBrowse = pictures.length > 1 && index >= 0;

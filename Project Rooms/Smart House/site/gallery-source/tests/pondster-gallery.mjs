@@ -18,7 +18,7 @@ for(const text of ['vote for the next picture','show private records','next cont
 for(const action of [{menu:'Contact',image:'next'},{menu:'Design',section:'overview',image:'next'},{menu:'Design',image:'javascript:alert(1)'},{menu:'Design',image:'execute'},{menu:'Design',image:'next',room:'private'}])assert.equal(parsePondsterDestination(action),null);
 for(const gallery of galleries){
  const request='Show me the '+gallery.name+' gallery';assert.equal(explicitGalleryVoiceAction(request,answerPondster(request).action)?.room,gallery.id,'All galleries use the same explicit speech-navigation rule.');
- const pictures=galleryPictures(pairedViewLabels(gallery.designs)?gallery.designs.slice(0,1):gallery.designs),first=galleryVoiceSelection(null,gallery.id,'first');
+ const pictures=galleryPictures(gallery.id!=='master-bath'&&pairedViewLabels(gallery.designs)?gallery.designs.slice(0,1):gallery.designs),first=galleryVoiceSelection(null,gallery.id,'first');
  if(!pictures.length){assert.equal(first,null);continue;}
  assert.equal(first.id,pictures[0].design.id);
  let current=first;

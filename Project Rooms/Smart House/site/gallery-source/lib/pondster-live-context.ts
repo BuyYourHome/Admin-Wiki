@@ -1,4 +1,5 @@
 import { PONDSTER_LOCATION_TEXT } from './pondster-identity';
+import { paintReferenceFacts, roomPaintReferences } from './house-paint-references';
 import type { Gallery } from './designs';
 import { houseFeatures, roomFeatures } from './features.js';
 import { floorPlanRooms } from './floor-plan';
@@ -45,7 +46,8 @@ export function buildPondsterLiveSession(galleries: readonly Gallery[], visitor?
     'My Explore first-floor plan has four conceptual camera positions with six-second virtual videos. My Camera 1 and Camera 4 videos use earlier perspectives than my current plan; my clips are concept simulations, not an exact match to the plan, measured optical coverage, installed equipment or live feeds.',
     ...floorPlanCameras.map(camera => `Concept camera — Camera ${camera.number} — ${camera.name}: ${camera.summary} My ${camera.durationSeconds}-second virtual video is ${camera.video}.`),
     ...houseFeatures.map(feature => `${feature.status}: ${feature.title}. ${feature.text}`),
-    ...galleries.map(gallery => `${gallery.name}: ${gallery.designs.length ? gallery.designs.map(design => `${design.title}: ${design.detail}`).join(' ') : 'My design images are coming; I have no voting choices here yet.'} ${(roomFeatures[gallery.id]?.features ?? []).join(' ')}`),
+    ...galleries.map(gallery => `${gallery.name}: ${gallery.designs.length ? gallery.designs.map(design => `${design.title}: ${design.detail} ${paintReferenceFacts(design)}`).join(' ') : 'My design images are coming; I have no voting choices here yet.'} ${(roomFeatures[gallery.id]?.features ?? []).join(' ')}`),
+    ...Object.values(roomPaintReferences).map(room=>`${room.name}: ${paintReferenceFacts(room)}`),
   ].join('\n');
   return {
     model: 'gpt-live-1',
