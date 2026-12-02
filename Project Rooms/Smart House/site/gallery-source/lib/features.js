@@ -11,13 +11,20 @@ export const hallBathDesigns = [
 ];
 
 export const masterBathDesigns = [
-  { id: 'bath-standard-20261202', title: 'Master Bath · Standard design', image: 'master-bath-vanity-standard-20261202.png', fullImage: true,
-    views: [
-      { image: 'master-bath-vanity-standard-20261202.png', label: 'Vanity view' },
-      { image: 'master-bath-shower-standard-20261202.png', label: 'Shower view' }
-    ],
-    detail: 'I’m showing my current Master Bath design from two viewpoints: my wide vanity view and my shower view. Both show the same green cabinetry, warm cream surfaces, gold accents and cove lighting, with one shared design choice. My color-scheme variations will follow later. These are visual concepts, not confirmed materials or completed work.' }
-];
+  ['warm-ivory', 'Warm Ivory', 'ivory', 'mushroom greige'],
+  ['dusty-blue', 'Soft Dusty Blue', 'dusty blue', 'warm ivory'],
+  ['deep-navy', 'Deep Navy', 'deep navy', 'warm greige'],
+  ['forest-green', 'Forest Green', 'forest green', 'warm ivory'],
+  ['mushroom-taupe', 'Mushroom Taupe', 'mushroom taupe', 'warm white'],
+  ['muted-terracotta', 'Muted Terracotta', 'muted clay', 'warm ivory']
+].map(([slug, title, cabinetry, walls]) => ({
+  id: `bath-20261202-${slug}`, title, image: `master-bath-schemes-20261202/${slug}-vanity.png`, fullImage: true,
+  views: [
+    { image: `master-bath-schemes-20261202/${slug}-vanity.png`, label: 'Vanity view' },
+    { image: `master-bath-schemes-20261202/${slug}-shower.png`, label: 'Shower view' }
+  ],
+  detail: `In my ${title} scheme, I feature ${cabinetry} cabinetry and frames with ${walls} walls. Compare my matching Vanity and Shower views; both share one color-scheme choice and one vote. My images are visual concepts, not manufacturer paint specifications or completed work.`
+}));
 
 const basementLayoutNote = 'I keep my black spiral staircase, full screen-and-stair composition, mountain artwork, marble floor, and amber LED lighting from my reference. My AI study is a visual concept, not manufacturer paint specifications or proof of installed finishes; my stair dimensions and clearances still need confirmation.';
 
@@ -80,9 +87,9 @@ export const roomFeatures = {
     'My ADU layout, finishes, and equipment details remain to be specified.'
   ] },
   'master-bath': { status: 'MY DESIGN CONCEPT', features: [
-    'I’m showing two views of one current Master Bath design: my wide vanity view and my shower view. My color-scheme variations will follow later.',
-    'I will feature my refined vanity layout across three cabinet planes, including a 45-degree center section, with green cabinetry, warm cream surfaces, gold accents, cove lighting, and reflected details in my mirrors.',
-    'Both viewpoints share one design choice. My images are visual concepts, not manufacturer paint specifications or installed finishes.',
+    masterBathDesigns.length === 1 ? 'I’m showing two views of one current Master Bath design: my wide vanity view and my shower view. My six color-scheme choices are being prepared.' : `I have ${masterBathDesigns.length} Master Bath color schemes, each with matching Vanity and Shower views and one shared vote across its views.`,
+    masterBathDesigns.length === 1 ? 'I will feature my refined vanity layout across three cabinet planes, including a 45-degree center section, with green cabinetry, warm cream surfaces, gold accents, cove lighting, and reflected details in my mirrors.' : 'My color schemes keep my refined vanity layout across three cabinet planes, including a 45-degree center section, with gold accents, cove lighting and reflected details in my mirrors. My cabinet and wall colors follow the selected scheme.',
+    'Each scheme’s two viewpoints share one design choice. My images are visual concepts, not manufacturer paint specifications or installed finishes.',
     'I will feature a voice-activated bath that recognizes you, fills at your preferred temperature, and turns off the water when my tub is full.',
     'My shower will start at your voice command.',
     'My natural-gas tankless heater and recirculation loop will keep hot water ready throughout my house.',

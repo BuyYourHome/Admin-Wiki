@@ -656,6 +656,7 @@ for (const interaction of ['typing', 'submitted']) {
     {menu:'Own',section:'drawing'}, {menu:'Own',section:'maintenance'}, {menu:'Own',section:'handover'},
     {menu:'View',section:'tour',tour:true}, {menu:'Built By',section:'contact'},
     {menu:'Design',section:'gallery',room:'master-bath'}, {menu:'Design',section:'overview'},
+    {menu:'Design',room:'master-bath',design:'bath-20261202-deep-navy',view:'Shower view'}, {menu:'Design',image:'next-scheme'},
   ];
   for(const action of destinations)control.receive({type:'pondster.action',action:{...action,selector:'#private',url:'https://private.invalid/'}});
   assert.deepEqual(h.actions,destinations,'Validated sections and room selections survive the trusted channel; extras never reach UI.');
@@ -665,6 +666,7 @@ for (const interaction of ['typing', 'submitted']) {
     {menu:'Explore',section:'gc'}, {menu:'Contact',section:'hot-water'},
     {menu:'View',section:'ashley',tour:true}, {menu:'Own',section:'drawing',room:'master-bath'},
     {menu:'Explore',section:'floor-plan',room:'private-room'}, {menu:'Explore',section:'hot-water',scene:'day'},
+    {menu:'Design',room:'master-bath',design:'private'}, {menu:'Design',room:'master-bath',view:'private'}, {menu:'Design',room:'master-bath',design:'bath-20261202-deep-navy',image:'next'},
   ])control.receive({type:'pondster.action',action});
   events.receive({type:'pondster.action',action:{menu:'Contact',section:'gc'}});
   assert.deepEqual(h.actions,destinations,'Unknown/malformed/wrong-page targets and provider-channel injection never reveal UI.');

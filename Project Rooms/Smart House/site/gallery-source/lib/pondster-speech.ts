@@ -24,6 +24,8 @@ export function getPondsterSpeechText(question:string, reply:GuideReply):string 
   if(action.control)return 'I’m checking that website control.';
   const section=action.section;
   if(action.menu==='Design') {
+    if(action.image?.endsWith('-scheme'))return action.image==='first-scheme'?'First color scheme.':action.image==='next-scheme'?'Next color scheme.':'Previous color scheme.';
+    if(action.design||action.view){const design=galleries.find(gallery=>gallery.id===action.room)?.designs.find(item=>item.id===action.design);return action.view?`Here’s my ${action.view.toLowerCase()}${design?` in ${design.title}`:''}.`:design?`Here’s my ${design.title} scheme.`:'Here’s that room view.';}
     if(action.image)return action.image==='vote'?'I’m checking your vote.':action.image==='enlarge'?'Here’s the larger picture.':action.image==='close'?'Back to my gallery.':action.image==='first'?'First picture.':action.image==='next'?'Next picture.':'Previous picture.';
     if(section==='overview' && /\b(address|location|city|town|street|where|state|coordinates|geolocation|cary|north carolina)\b/.test(words(question)))return PONDSTER_LOCATION_TEXT;
     if(action.room){const gallery=galleries.find(item=>item.id===action.room);return gallery?gallery.designs.length?`Here’s my ${gallery.name} gallery. You can vote for your favorite and change your vote anytime.`:`I’ll add my ${gallery.name} designs here.`:'Here are my design choices.';}

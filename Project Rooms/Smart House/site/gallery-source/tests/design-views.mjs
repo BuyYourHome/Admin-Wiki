@@ -7,8 +7,8 @@ const before = JSON.stringify(galleries);
 const deck = galleries.find(gallery => gallery.id === 'back-deck');
 assert.equal(deck.designs.length, 1, 'Two deck pictures remain one voting choice');
 assert.equal(deck.designs[0].id, 'oak-courtyard');
-assert.equal(allDesigns.length, 26);
-assert.equal(new Set(allDesigns.map(design => design.id)).size, 26);
+assert.equal(allDesigns.length, 31);
+assert.equal(new Set(allDesigns.map(design => design.id)).size, 31);
 assert.equal(deck.designs[0].title, 'Barn door stain');
 const overview = '/images/deck/barn-door-stain-wide.png';
 const closeup = '/images/deck/barn-door-stain-closeup.png';
@@ -29,12 +29,18 @@ assert.equal(pictureIndex(pictures, { ...selectedCloseup, image: '/missing-view.
 
 const bath = galleries.find(gallery => gallery.id === 'master-bath');
 const bathPictures = galleryPictures(bath.designs);
-assert.equal(bath.designs.length, 1);
-assert.deepEqual(bathPictures.map(picture => picture.label), ['Vanity view', 'Shower view']);
-assert.equal(pictureSelection(bathPictures[1]).id, 'bath-standard-20261202', 'The second view keeps one shared vote.');
+assert.equal(bath.designs.length, 6);
+assert.equal(bathPictures.length, 12);
+assert.equal(new Set(bathPictures.map(picture => picture.image)).size, 12, 'Each scheme has its own finished pair.');
+for (const design of bath.designs) {
+  const views = designPictures(design);
+  assert.deepEqual(views.map(picture => picture.label), ['Vanity view', 'Shower view']);
+  assert.ok(views.every(picture => pictureSelection(picture).id === design.id), 'Both angles retain their owning scheme vote ID.');
+}
+assert.equal(pictureSelection(bathPictures[1]).id, 'bath-20261202-warm-ivory', 'The second view keeps one shared vote.');
 assert.equal(pictureIndex(bathPictures, pictureSelection(bathPictures[1])), 1);
-assert.equal(movePicture(1, 1, bathPictures.length), 0);
-assert.equal(movePicture(0, -1, bathPictures.length), 1);
+assert.equal(movePicture(11, 1, bathPictures.length), 0);
+assert.equal(movePicture(0, -1, bathPictures.length), 11);
 for (const gallery of galleries.filter(gallery => gallery !== deck && gallery !== bath)) {
   const originalPictures = galleryPictures(gallery.designs);
   assert.equal(originalPictures.length, gallery.designs.length, 'Existing galleries keep exactly one picture per choice');

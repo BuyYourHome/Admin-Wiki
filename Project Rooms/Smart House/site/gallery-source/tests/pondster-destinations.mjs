@@ -40,4 +40,14 @@ for(const value of [null,[],false,'Contact',{}, {menu:'Belong'},{menu:'Manage'},
 ])assert.equal(parsePondsterDestination(value),null,JSON.stringify(value));
 assert.deepEqual(parsePondsterDestination({menu:'Contact',section:'gc',selector:'body',url:'https://example.test',command:'unlock'}),{menu:'Contact',section:'gc'},'Unrecognized payload fields never reach UI navigation.');
 assert.equal(getPondsterDestinationId({menu:'Contact',section:'invalid'}),null);
+const bath=galleries.find(gallery=>gallery.id==='master-bath');
+const named={menu:'Design',room:bath.id,design:bath.designs[0].id,view:bath.designs[0].views[1].label};
+assert.deepEqual(parsePondsterDestination(named),named);
+assert.deepEqual(parsePondsterDestination({menu:'Design',room:bath.id,view:'Shower view'}),{menu:'Design',room:bath.id,view:'Shower view'});
+for(const invalid of [
+ {...named,design:'invented'}, {...named,room:'media-center'}, {...named,view:'private'}, {...named,view:'body'},
+ {...named,image:'next'}, {...named,tour:true}, {...named,scene:'day'}, {...named,control:{kind:'activate',target:'Vote'}},
+ {menu:'Design',design:named.design}, {menu:'Contact',design:named.design},
+])assert.equal(parsePondsterDestination(invalid),null,'Named selections are public catalog entries only, without mixed actions.');
+for(const image of ['next-scheme','previous-scheme','first-scheme'])assert.deepEqual(parsePondsterDestination({menu:'Design',image}),{menu:'Design',image});
 console.log('PASS: shared public destination/menu/room/scene/tour allowlist; fixed anchors; legacy actions; no arbitrary selectors, URLs or commands.');

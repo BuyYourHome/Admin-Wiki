@@ -743,6 +743,7 @@ for (const action of [
   {menu:'Own',section:'drawing'}, {menu:'Own',section:'maintenance'}, {menu:'Own',section:'handover'},
   {menu:'View',section:'tour',tour:true}, {menu:'Built By',section:'contact'},
   {menu:'Design',section:'gallery',room:'master-bath'}, {menu:'Design',section:'overview'},
+    {menu:'Design',room:'master-bath',design:'bath-20261202-deep-navy',view:'Shower view'}, {menu:'Design',image:'next-scheme'},
 ]) {
   const deliveryOrder = [];
   const f = fixture({ answer() { return {text:'Synthetic public answer.',action:{...action,selector:'#private',url:'https://private.invalid/'}}; } });
@@ -762,6 +763,7 @@ for (const action of [
   {menu:'Explore',section:'gc'}, {menu:'Contact',section:'hot-water'},
   {menu:'View',section:'ashley',tour:true}, {menu:'Own',section:'drawing',room:'master-bath'},
   {menu:'Explore',section:'floor-plan',room:'private-room'}, {menu:'Explore',section:'hot-water',scene:'day'},
+    {menu:'Design',room:'master-bath',design:'private'}, {menu:'Design',room:'master-bath',view:'private'}, {menu:'Design',room:'master-bath',design:'bath-20261202-deep-navy',image:'next'},
 ]) {
   const f = fixture({answer(){return {text:'Synthetic public answer.',action};}});
   await f.control.message(start(607));

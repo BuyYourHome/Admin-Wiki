@@ -30,6 +30,16 @@ for(const type of [Select,Textarea])Object.defineProperty(type.prototype,'value'
 globalThis.Element=Node;
 class Document extends Node{constructor(){super('document');this.ownerDocument=this;this.defaultView={Event,HTMLInputElement:Input,HTMLSelectElement:Select,HTMLTextAreaElement:Textarea,innerHeight:800,scrollBy:v=>this.scroll=v,scrollTo:v=>this.scroll=v};this.documentElement={scrollHeight:4000};}getElementById(id){return this.querySelectorAll('*').find(n=>n.id===id)??null;}}
 const doc=new Document(),next=doc.append(new Node('button',{'aria-label':'Next room'},'Next'));
+const paletteButton=doc.append(new Node('button',{'aria-label':'Choose Deep Navy color scheme','aria-pressed':'false'},'Deep Navy'));
+const paletteVote=doc.append(new Node('button',{'class':'vote-button','aria-pressed':'false'},'Deep Navy Vote for my design'));
+for(const phrase of ['choose Deep Navy color scheme','select Deep Navy']){
+ const result=answerPondster(phrase);assert.equal(result.action.control.kind,'choose');
+ assert.equal((await activateSiteControl(result.action.control,doc)).status,'activated');
+}
+assert.equal(paletteButton.clicks,2);assert.equal(paletteVote.clicks,0,'Selecting a color never activates its vote button.');
+for(const phrase of ['choose Master Bath Deep Navy color scheme','select Master Bath Deep Navy']){
+ const result=answerPondster(phrase);assert.equal(result.action.design,'bath-20261202-deep-navy');assert.equal(result.action.image,undefined);assert.equal(result.action.control,undefined);
+}
 assert.equal((await activateSiteControl({kind:'activate',target:'Next room'},doc)).status,'activated');assert.equal(next.clicks,1);assert.equal(next.revealed,true);
 const equipmentCard=doc.append(new Node('details')),equipmentSummary=equipmentCard.append(new Node('summary',{},'My equipment guides'));
 const cameraCard=equipmentCard.append(new Node('details')),cameraSummary=cameraCard.append(new Node('summary',{},'My camera system guides'));

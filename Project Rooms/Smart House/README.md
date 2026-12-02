@@ -35,6 +35,8 @@ On 2026-10-28 Wes supplied eufy S4 Max and Sony AN1000 packaging photos and reit
 
 ## Status And Ownership
 
+- Master Bath paired schemes, version 102, December 2: six finished House Render schemes each have matching Vanity and Shower images. Independent color/view selectors preserve the angle, synchronize the card and enlarged viewer, and keep one explicit vote per scheme. Current facts and safe voice navigation use the same catalog. Build, focused tests, isolated local D1 votes, all twelve public image hashes and live gallery checks passed; no fresh microphone trial was used. See [[Project Rooms/Smart House/working/master-bath-six-schemes-two-views-20261202]].
+
 - Design inline videos, version 101, December 2: automatic scroll/viewport expansion is removed from the shared Living Room, Garage and Home Theatre video component. Local and live browser checks confirm scrolling exposes the lower room cards and direct Master Bath selection works. Deliberate controls remain. Tests, TypeScript and build passed. See [[Project Rooms/Smart House/working/design-inline-videos-20261202]].
 
 - Master Bath standard views, version 100, December 2: one current design has the new vanity and shower views, sharing one voting ID and existing enlargement/Previous/Next controls. The six former Master Bath palettes are retired from active choices; Hall Bath remains separate. Guide/tour facts, source and live image hashes, offline checks and local/live browser review passed. Color variations await Wes's later request. See [[Project Rooms/Smart House/working/master-bath-standard-views-20261202]].

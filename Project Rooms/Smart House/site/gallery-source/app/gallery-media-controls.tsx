@@ -1,9 +1,10 @@
 'use client';
 import type {ReactNode} from 'react';
 export type GalleryVoiceControls={active:boolean;status:string;onToggle:()=>void;onControls:()=>void};
-export type GalleryMediaControlsProps={name:string;canBrowse:boolean;counter:ReactNode;onPrevious:()=>void;onNext:()=>void;vote?:ReactNode;voteAction?:{label:string;onClick:()=>void};voice?:GalleryVoiceControls;onClose?:()=>void};
-export default function GalleryMediaControls({name,canBrowse,counter,onPrevious,onNext,vote,voteAction,voice,onClose}:GalleryMediaControlsProps){
+export type GalleryMediaControlsProps={name:string;canBrowse:boolean;counter:ReactNode;onPrevious:()=>void;onNext:()=>void;selection?:ReactNode;vote?:ReactNode;voteAction?:{label:string;onClick:()=>void};voice?:GalleryVoiceControls;onClose?:()=>void};
+export default function GalleryMediaControls({name,canBrowse,counter,onPrevious,onNext,selection,vote,voteAction,voice,onClose}:GalleryMediaControlsProps){
   return <div className="gallery-media-controls">
+    {selection}
     <div className="gallery-viewer-navigation" role="group" aria-label="Gallery picture navigation">
       <button type="button" disabled={!canBrowse} onClick={onPrevious} aria-label={`Previous picture in ${name}`}>← Previous</button>
       <div className="gallery-viewer-counter" role="status" aria-live="polite" aria-atomic="true">{counter}</div>

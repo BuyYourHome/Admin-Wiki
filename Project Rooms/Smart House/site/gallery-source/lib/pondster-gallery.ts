@@ -1,7 +1,8 @@
 import { galleries, type Design } from './designs';
 import { galleryPictures, movePicture, pictureIndex, pictureSelection } from './design-views';
+import { movePairedScheme, movePairedView, pairedDesignSelection, pairedViewLabels } from './paired-designs';
 import { parsePondsterDestination } from './pondster-destinations';
-export type GalleryVoiceCommand='first'|'next'|'previous'|'close'|'enlarge'|'vote';
+export type GalleryVoiceCommand='first'|'next'|'previous'|'first-scheme'|'next-scheme'|'previous-scheme'|'close'|'enlarge'|'vote';
 export function galleryVoiceCommand(words:string):GalleryVoiceCommand|null {
   const command=words.replace(/^(?:(?:please|can you|could you|would you) )*/,'').replace(/ please$/,'');
   if(/^(?:(?:enlarge|expand)(?: (?:this|that|the|my)(?: (?:one|picture|image|photo|view))?)?|zoom in(?: on (?:this|that|the) (?:picture|image|photo))?|make (?:this|that|it|the (?:picture|image|photo)) (?:bigger|larger|full screen)|(?:show|open) (?:this|that|the) (?:picture|image|photo) (?:full size|full screen)|full screen|full size)$/.test(command))return 'enlarge';
@@ -11,18 +12,29 @@ export function galleryVoiceCommand(words:string):GalleryVoiceCommand|null {
   if(/^(?:first one|show me the first one)$/.test(words))return 'first';
   if(/^(?:close|close it|close this)$/.test(words))return 'close';
   if(/^(?:(?:please|can you|could you) )*(?:close|dismiss|exit) (?:this |the )?(?:picture|image|photo|viewer|gallery viewer)(?: please)?$/.test(words)||/^(?:back|return) to (?:the )?gallery$/.test(words))return 'close';
-  const match=words.match(/^(?:(?:please|can you|could you) )*(?:(?:show|open|display|go to|move to|take me to|show me) (?:the )?)?(next|previous|first)(?: (?:picture|pic|image|photo|view|choice|design|option)(?: in (?:this|the|my) gallery)?)?(?: please)?$/);
+  const scheme=words.match(/^(?:(?:please|can you|could you) )*(?:(?:show|open|display|go to|move to|take me to|show me) (?:the )?)?(next|previous|first) (?:colou?r(?: scheme)?|palette|scheme|choice|design|option)(?: please)?$/);
+  if(scheme)return `${scheme[1]}-scheme` as GalleryVoiceCommand;
+  const match=words.match(/^(?:(?:please|can you|could you) )*(?:(?:show|open|display|go to|move to|take me to|show me) (?:the )?)?(next|previous|first)(?: (?:picture|pic|image|photo|view)(?: in (?:this|the|my) gallery)?)?(?: please)?$/);
   if(match)return match[1] as GalleryVoiceCommand;
   return /^(?:go )?back (?:one )?(?:picture|image|choice|design)$/.test(words)?'previous':null;
 }
 export function galleryVoiceSelection(current:Design|null,room:string,command:GalleryVoiceCommand):Design|null {
   if(command==='close')return null;
   const gallery=galleries.find(item=>item.id===room);
+  if(gallery&&pairedViewLabels(gallery.designs)&&command.endsWith('-scheme')){
+    if(!current||!gallery.designs.some(item=>item.id===current.id))return pairedDesignSelection(gallery.designs,null,command==='previous-scheme'?gallery.designs.at(-1)?.id:gallery.designs[0]?.id);
+    return command==='first-scheme'?pairedDesignSelection(gallery.designs,current,gallery.designs[0].id):movePairedScheme(gallery.designs,current,command==='next-scheme'?1:-1);
+  }
+  if(gallery&&pairedViewLabels(gallery.designs)&&current&&gallery.designs.some(item=>item.id===current.id)){
+    if(command==='vote'||command==='enlarge')return current;
+    if(command==='first')return pairedDesignSelection(gallery.designs,current,current.id,gallery.designs.find(item=>item.id===current.id)!.views![0].label);
+    return movePairedView(gallery.designs,current,command==='next'?1:-1);
+  }
   const pictures=galleryPictures(gallery?.designs??[]);if(!pictures.length)return null;
   const index=current?pictureIndex(pictures,current):-1;
   if(command==='vote')return current;
   if(command==='enlarge')return pictureSelection(pictures[index<0?0:index]);
-  return pictureSelection(pictures[command==='first'?0:index<0?(command==='previous'?pictures.length-1:0):movePicture(index,command==='next'?1:-1,pictures.length)]);
+  return pictureSelection(pictures[command==='first'||command==='first-scheme'?0:index<0?(command==='previous'||command==='previous-scheme'?pictures.length-1:0):movePicture(index,command==='next'||command==='next-scheme'?1:-1,pictures.length)]);
 }
 
 /** Narrow deterministic fallback when speech acknowledges a picture but omits delegation. */

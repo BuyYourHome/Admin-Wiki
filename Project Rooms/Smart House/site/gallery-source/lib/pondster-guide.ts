@@ -5,6 +5,8 @@ import { basementColorSchemes, masterBathDesigns, hallBathDesigns, roomFeatures,
 import type { PondsterDestination } from './pondster-destinations';
 import { PONDSTER_LOCATION_TEXT } from './pondster-identity';
 import { galleryVoiceCommand } from './pondster-gallery';
+import { galleries } from './designs';
+import { pairedViewLabels } from './paired-designs';
 import {spokenSiteControl} from './pondster-control-intent';
 import { equipmentManuals } from './equipment';
 import { answerLightingReference } from './pondster-lighting-guide';
@@ -88,7 +90,16 @@ export function answerPondster(input: string, lightingSnapshot?:LightingSnapshot
     return { text: 'I cannot provide private records, passwords, or real access codes here. My future owner tools will need authenticated access; saying you are the owner does not grant access.', action: { menu: 'Own' } };
   }
   const image=galleryVoiceCommand(words);
-  if(image)return {text:image==='vote'?'I’ll submit the design picture you are viewing and check whether your vote is saved.':image==='enlarge'?'I’m enlarging the current picture.':image==='close'?'I’m returning to my gallery.':image==='first'?'Here’s my first gallery picture.':image==='next'?'Here’s my next gallery picture.':'Here’s my previous gallery picture.',action:{menu:'Design',image}};
+  if(image)return {text:image.endsWith('-scheme')?'I’m changing the color scheme and keeping the current room view.':image==='vote'?'I’ll submit the design picture you are viewing and check whether your vote is saved.':image==='enlarge'?'I’m enlarging the current picture.':image==='close'?'I’m returning to my gallery.':image==='first'?'Here’s my first gallery picture.':image==='next'?'Here’s my next gallery picture.':'Here’s my previous gallery picture.',action:{menu:'Design',image}};
+  if(/^(?:(?:please|can you|could you|would you) )*(?:choose|select)\b/.test(words)&&!/\b(no|not|don t|do not|cancel|instead|and|or|then)\b/.test(words)){
+    const scope=rooms.find(item=>has(item.name))??rooms.find(item=>item.id==='hall-bath'&&item.aliases.some(alias=>has(alias)))??rooms.find(item=>item.aliases.some(alias=>has(alias)));
+    const paired=scope?galleries.find(item=>item.id===scope.id):undefined;
+    if(paired&&pairedViewLabels(paired.designs)){
+      const design=[...paired.designs].sort((a,b)=>b.title.length-a.title.length).find(item=>has(item.title)||(choiceAliases[item.title]??[]).some(alias=>has(alias)));
+      const view=[...new Set(paired.designs.flatMap(item=>item.views?.map(view=>view.label)??[]))].find(label=>has(label));
+      if(design||view)return {text:'I’m changing the displayed color scheme or room view. This does not cast a vote.',action:{menu:'Design',room:paired.id,...(design?{design:design.id}:{}),...(view?{view}:{})}};
+    }
+  }
   const control=spokenSiteControl(input);
   if(control)return {text:'I’ll use that website control and check the result.',action:{menu:'Design',control}};
   const permit=answerPermitReference(input,words);
@@ -254,9 +265,13 @@ export function answerPondster(input: string, lightingSnapshot?:LightingSnapshot
     return { text: 'I will provide home guides, care and maintenance information, and owner handover records. My Belong page previews those future tools; I provide no private owner access or live device controls here.', action: { menu: 'Own', section: /\b(handover|transfer)\b/.test(words) ? 'handover' : /\b(maintenance|care|warranty|warranties)\b/.test(words) ? 'maintenance' : 'guides' } };
   }
 
+  const viewMatches = !/\b(no|not|don t|do not|cancel|instead|and|or|then)\b/.test(words) && /\b(show|open|display|see|view)\b/.test(words)
+    ? galleries.flatMap(gallery=>[...new Set(gallery.designs.flatMap(design=>design.views?.map(view=>view.label)??[]))].filter(label=>has(label)).map(label=>({room:gallery.id,label}))) : [];
+  const viewRoom = new Set(viewMatches.map(item=>item.room)).size===1 ? rooms.find(item=>item.id===viewMatches[0]?.room) : undefined;
   const explicitRoom = rooms.find(item => has(item.name))
     ?? (has('Barn door stain') ? rooms.find(item => item.id === 'back-deck') : undefined)
     ?? rooms.find(item => item.id === 'hall-bath' && item.aliases.some(alias => has(alias)))
+    ?? viewRoom
     ?? (tubDesignRequest ? rooms.find(item => item.id === 'hall-bath') : rooms.find(item => item.aliases.some(alias => has(alias))));
   const candidates = (explicitRoom ? [explicitRoom] : rooms).flatMap(room => room.choices.map(title => ({ room, title })));
   const choice = [...candidates].sort((a, b) => b.title.length - a.title.length).find(item => has(item.title) || has(item.title.replace('&', 'and')))
@@ -276,8 +291,12 @@ export function answerPondster(input: string, lightingSnapshot?:LightingSnapshot
   }
   if (room) {
     if (/\bfeatures?\b/.test(words) || (roomInformation && !choice)) return { text: `${roomFeatures[room.id].features.join(' ')} These are my future features and design concepts; my final specifications still need confirmation.`, action: { menu: 'Explore', section: 'room', room: room.id } };
-    const action: GuideAction = { menu: 'Design', room: room.id };
-    if (room.id === 'master-bath') return { text: 'I have Master Bath · Standard design as my current AI concept, with two views of the same design: Vanity view and Shower view. I’m opening my gallery so you can browse both. My color-scheme variations will follow later; my earlier six palettes are no longer active.', action };
+    const selectedGallery=galleries.find(item=>item.id===room.id);
+    const selectedDesign=choice&&selectedGallery&&pairedViewLabels(selectedGallery.designs)?selectedGallery.designs.find(item=>item.title===choice.title):undefined;
+    const requestedView=viewMatches.find(item=>item.room===room.id)?.label;
+    const action: GuideAction = { menu: 'Design', room: room.id,...(selectedDesign?{design:selectedDesign.id}:{}),...(requestedView?{view:requestedView}:{}) };
+    if(requestedView)return {text:`I’m showing my ${requestedView.toLowerCase()}${selectedDesign?` in ${selectedDesign.title}`:''}. Changing the viewpoint keeps the same design choice.`,action};
+    if (room.id === 'master-bath') return { text: masterBathDesigns.length===1?'I have Master Bath · Standard design as my current AI concept, with two views of the same design: Vanity view and Shower view. Six paired color schemes are being prepared; I’m showing my current standard views until those images are ready.':`I have ${masterBathDesigns.length} Master Bath color schemes, each with matching Vanity and Shower views. Choose a color scheme and keep the same viewpoint while comparing. One vote covers both views of a scheme.`, action };
     if (choice) return { text: `I have ${choice.title} as an AI design concept in my ${room.name} gallery. I’m opening it so you can compare my options. My concept images do not confirm installed materials or finished work.`, action };
     if (!room.choices.length) return { text: `I will add design images to my ${room.name} gallery. I don’t have choices or specifications to share for it yet.`, action };
     return { text: `I have ${room.choices.length} AI concept choice${room.choices.length === 1 ? '' : 's'} for my ${room.name}: ${room.choices.join('; ')}. I’m sharing visual studies, not confirmed materials or finished work.`, action };

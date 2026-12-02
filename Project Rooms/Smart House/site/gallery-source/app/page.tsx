@@ -21,6 +21,9 @@ import { openTargetDisclosures } from '../lib/pondster-disclosures';
 import PondsterLogoArt from './pondster-logo-art';
 import GalleryImageViewer from './gallery-image-viewer';
 import DesignCardImages from './design-card-images';
+import PairedDesignGallery from './paired-design-gallery';
+import { pairedDesignSelection, pairedViewLabels } from '../lib/paired-designs';
+import './paired-designs.css';
 import type { GuideAction } from '../lib/pondster-guide';
 import { getGalleryScrollTop, getSectionRevealTop } from '../lib/gallery-scroll';
 import { getPondsterDestinationId, parsePondsterDestination, type PondsterDestination } from '../lib/pondster-destinations';
@@ -49,6 +52,7 @@ export default function Home() {
   const [failed,setFailed] = useState(false);
   const [retry,setRetry] = useState(0);
   const [zoom,setZoom] = useState<Design|null>(null);
+  const [pairedSelections,setPairedSelections] = useState<Record<string,Design>>({});
   const [zoomExpanded,setZoomExpanded] = useState(false);
   const hoverVoiceStarted=useRef<number|null>(null);
   const [scene,setScene] = useState('day');
@@ -152,7 +156,7 @@ export default function Home() {
     catch(error){setMessage(error instanceof Error ? error.message : 'I couldn’t save your vote. Please try again.');return {status:'failed'};}
     finally{setSaving(false);}
   }
-  function voteCurrentPicture():Promise<GalleryUiResult>{return zoom?vote(zoom.id):Promise.resolve({status:'no-picture'});}
+  function voteCurrentPicture():Promise<GalleryUiResult>{const current=zoom??(menu==='Design'&&pairedViewLabels(gallery.designs)?pairedDesignSelection(gallery.designs,pairedSelections[room]??null):null);return current?vote(current.id):Promise.resolve({status:'no-picture'});}
   function cancelVoiceHover() {
     if(voiceHoverTimer.current!==null){clearTimeout(voiceHoverTimer.current);voiceHoverTimer.current=null;}
   }
@@ -172,9 +176,14 @@ export default function Home() {
     if(hoverAt!==null&&voiceSummary.active&&(voiceSummary.connecting||Date.now()-hoverAt<1500))return;
     guide.current?.activateVoice();
   }
+  function rememberPairedSelection(design:Design) {
+    const owner=galleries.find(item=>item.designs.some(option=>option.id===design.id));
+    if(owner&&pairedViewLabels(owner.designs))setPairedSelections(current=>({...current,[owner.id]:design}));
+  }
   function openDesignImage(design:Design) {
     const owner=galleries.find(item=>item.designs.some(option=>option.id===design.id));
     if(owner)setRoom(owner.id);
+    rememberPairedSelection(design);
     setZoom(design);
   }
   function openVoiceControls(){setZoom(null);guideAction({menu:'Contact',section:'voice'});}
@@ -200,7 +209,7 @@ export default function Home() {
     if(destination.image&&destination.image!=='vote'&&document.querySelector('.virtual-tour-dialog[open]')){
       const labels={next:'Next room',previous:'Previous room',first:'Room 1',close:'Close my virtual tour',enlarge:'Full screen'};
       if(destination.image==='first'){const details=document.querySelector<HTMLDetailsElement>('.virtual-tour-dialog[open] .tour-details');if(details)details.open=true;}
-      return activateSiteControl({kind:'activate',target:labels[destination.image]});
+      const label=labels[destination.image as keyof typeof labels];return label?activateSiteControl({kind:'activate',target:label}):Promise.resolve({status:'unavailable'});
     }
     if(destination.image){
       if(destination.image==='vote')return voteCurrentPicture();
@@ -208,7 +217,17 @@ export default function Home() {
       if(destination.image==='enlarge')setZoomExpanded(true);
       const currentGallery=zoom?galleries.find(item=>item.designs.some(design=>design.id===zoom.id)):undefined;
       const targetRoom=destination.room??currentGallery?.id??room;
-      navigate('Design');setRoom(targetRoom);setZoom(galleryVoiceSelection(zoom,targetRoom,destination.image));return;
+      const targetGallery=galleries.find(item=>item.id===targetRoom);
+      const current=zoom??pairedSelections[targetRoom]??(menu==='Design'&&room===targetRoom&&targetGallery&&pairedViewLabels(targetGallery.designs)?pairedDesignSelection(targetGallery.designs,null):null);
+      const next=galleryVoiceSelection(current,targetRoom,destination.image);
+      navigate('Design');setRoom(targetRoom);if(next)rememberPairedSelection(next);setZoom(next);return;
+    }
+    if(destination.menu==='Design'&&destination.room&&(destination.design||destination.view)){
+      if(saving)return;
+      const owner=galleries.find(item=>item.id===destination.room);if(!owner)return;
+      const current=zoom&&owner.designs.some(item=>item.id===zoom.id)?zoom:pairedSelections[owner.id]??null;
+      const next=pairedDesignSelection(owner.designs,current,destination.design,destination.view);if(!next)return;
+      navigate('Design');setRoom(owner.id);rememberPairedSelection(next);setZoom(next);return;
     }
     setZoom(null);setZoomExpanded(false);navigate(action.menu);
     if(action.tour===true&&action.menu==='View'){setTourRequest(++nextTourRequest.current);return;}
@@ -217,7 +236,7 @@ export default function Home() {
       if(saving && action.menu==='Design')return;
       if(!saving && galleries.some(item=>item.id===action.room))setRoom(action.room);
     }
-    if(destination.menu==='Design'&&(destination.room||destination.section==='gallery')&&!saving)setZoom(galleryVoiceSelection(null,destination.room??room,'first'));
+    if(destination.menu==='Design'&&(destination.room||destination.section==='gallery')&&!saving){const targetRoom=destination.room??room;const next=galleryVoiceSelection(pairedSelections[targetRoom]??null,targetRoom,'first');if(next)rememberPairedSelection(next);setZoom(next);}
     if(action.scene)setScene(action.scene);
     if(getPondsterDestinationId(destination)){
       const request={id:++nextSectionReveal.current,destination};
@@ -241,7 +260,7 @@ export default function Home() {
           </video></ScrollVideo>
           <figcaption id="garage-motion-caption"><span>MY AI MOTION CONCEPT</span>I will feature a center entry section that swings outward and closes before my full door slides left. My film shows a white Tesla driving out, leaving my garage interior in view. This is my illustrative AI/composited concept; my hardware, clearances, and the car’s turning path haven’t been validated.<p className="media-source">Supplied car-model credit: <a href="https://sketchfab.com/3d-models/tesla-model-3-2024-36c52f3f89f6439c90310f14e8ff33f2" target="_blank" rel="noopener noreferrer">2024 Tesla Model 3 Highland</a> by RBLXSupercars (shared by brandonleong28). Adapted and animated for this illustrative film under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Not endorsed by Tesla.</p></figcaption>
         </figure>}
-        {gallery.designs.length ? <><div className={`design-grid ${gallery.designs.length===1?'single':gallery.designs.length===2?'pair':''}`}>{gallery.designs.map((design,index)=>{const votes=results.scores[design.id]??0;const percent=results.total?Math.round(votes/results.total*100):0;const chosen=results.selected===design.id;return <article key={design.id} aria-labelledby={`vote-title-${design.id}`} className={`design-card ${chosen?'chosen':''} ${design.fullImage?'full-scene':''}`}><button className={`vote-button ${chosen?'selected':''}`} disabled={saving||loading||failed||chosen} aria-pressed={chosen} onClick={()=>vote(design.id)}><span className="vote-button-copy"><strong id={`vote-title-${design.id}`}>{design.title}</strong><small>{saving?'I’m saving…':chosen?'✓ Your choice':results.selected?'Change your vote':'Vote for my design'}</small></span><span className="vote-button-icon" aria-hidden="true">{chosen?'':'♡'}</span></button><DesignCardImages design={design} onOpen={openDesignImage} priority={index<3}/><div className="card-content"><span className="option-label">CONCEPT {String(index+1).padStart(2,'0')}</span><p>{design.detail}</p><div className="result-line"><span>{loading?'I’m loading…':failed?'I can’t load totals':`${votes} ${votes===1?'vote':'votes'}`}</span><span>{!loading&&!failed?`${percent}%`:''}</span></div><div className="result-track" aria-hidden="true"><i style={{width:`${percent}%`}} /></div></div></article>;})}</div><p className="vote-explainer">I don’t ask you to sign in. I keep one current choice per gallery in this browser; pick another design to change it. Other browsers or cleared cookies can vote again. I use votes as preferences, not final selections.</p><div className="vote-feedback" role="status" aria-live="polite">{message}{failed && <button className="text-button" onClick={()=>setRetry(retry+1)}>Try again</button>}</div></> : <div className="empty-gallery"><span className="empty-icon" aria-hidden="true">▧</span><p className="eyebrow">MY DESIGNS WILL FOLLOW</p><h3>I will add designs for my {gallery.name}.</h3><p>My design images will appear here. You will be able to browse my options and vote for your favorite.</p><span className="pending-tag">My images are coming</span></div>}
+        {gallery.designs.length ? <>{pairedViewLabels(gallery.designs)?<PairedDesignGallery key={gallery.id} gallery={gallery} selection={pairedSelections[room]??null} onChange={rememberPairedSelection} onOpen={openDesignImage} scores={results.scores} total={results.total} selectedVote={results.selected} loading={loading} failed={failed} saving={saving} onVote={vote}/>:<div className={`design-grid ${gallery.designs.length===1?'single':gallery.designs.length===2?'pair':''}`}>{gallery.designs.map((design,index)=>{const votes=results.scores[design.id]??0;const percent=results.total?Math.round(votes/results.total*100):0;const chosen=results.selected===design.id;return <article key={design.id} aria-labelledby={`vote-title-${design.id}`} className={`design-card ${chosen?'chosen':''} ${design.fullImage?'full-scene':''}`}><button className={`vote-button ${chosen?'selected':''}`} disabled={saving||loading||failed||chosen} aria-pressed={chosen} onClick={()=>vote(design.id)}><span className="vote-button-copy"><strong id={`vote-title-${design.id}`}>{design.title}</strong><small>{saving?'I’m saving…':chosen?'✓ Your choice':results.selected?'Change your vote':'Vote for my design'}</small></span><span className="vote-button-icon" aria-hidden="true">{chosen?'':'♡'}</span></button><DesignCardImages design={design} onOpen={openDesignImage} priority={index<3}/><div className="card-content"><span className="option-label">CONCEPT {String(index+1).padStart(2,'0')}</span><p>{design.detail}</p><div className="result-line"><span>{loading?'I’m loading…':failed?'I can’t load totals':`${votes} ${votes===1?'vote':'votes'}`}</span><span>{!loading&&!failed?`${percent}%`:''}</span></div><div className="result-track" aria-hidden="true"><i style={{width:`${percent}%`}} /></div></div></article>;})}</div>}<p className="vote-explainer">I don’t ask you to sign in. I keep one current choice per gallery in this browser; pick another design to change it. Other browsers or cleared cookies can vote again. I use votes as preferences, not final selections.</p><div className="vote-feedback" role="status" aria-live="polite">{message}{failed && <button className="text-button" onClick={()=>setRetry(retry+1)}>Try again</button>}</div></> : <div className="empty-gallery"><span className="empty-icon" aria-hidden="true">▧</span><p className="eyebrow">MY DESIGNS WILL FOLLOW</p><h3>I will add designs for my {gallery.name}.</h3><p>My design images will appear here. You will be able to browse my options and vote for your favorite.</p><span className="pending-tag">My images are coming</span></div>}
 
         </div></section>
         <section className="pondster-welcome" aria-label="Meet Pondster"><div><p>I’m Pondster, the voice and persona of this house. Ask me about the design ideas and follow my story as it takes shape. {PONDSTER_LOCATION_TEXT} Jean Wright is my SI designer.</p></div><button onClick={openContact}>Talk to me <span aria-hidden="true">↗</span></button></section>

@@ -33,7 +33,7 @@ assert.match(film,/Choose a design &amp; vote/);assert.match(film,/Voice control
 const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 const start=source.indexOf('  function openDesignImage('),end=source.indexOf('  function openVoiceControls',start);
 let room=null,zoom=null;
-const open=new Function('galleries','setRoom','setZoom',stripTypeScriptTypes(source.slice(start,end))+';return openDesignImage;')(galleries,value=>room=value,value=>zoom=value);
+const open=new Function('galleries','setRoom','setZoom','rememberPairedSelection',stripTypeScriptTypes(source.slice(start,end))+';return openDesignImage;')(galleries,value=>room=value,value=>zoom=value,()=>{});
 open(design);assert.equal(room,'media-center');assert.equal(zoom.id,design.id);
 const deck=galleries.find(item=>item.id==='back-deck').designs[0];open(deck);assert.equal(room,'back-deck');assert.equal(zoom.id,deck.id,'Opening outside Design selects the owning vote gallery.');
 const handler=source.match(/onOpenChange=\{(nextOpen=>\{[^\n]+?\})\} onAction/)[1];

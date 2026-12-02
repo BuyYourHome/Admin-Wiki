@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import { galleries, type Design } from '../lib/designs';
-import { designImageSource, galleryPictures, movePicture, pictureIndex, pictureSelection } from '../lib/design-views';
+import { designImageSource, designPictures, galleryPictures, movePicture, pictureIndex, pictureSelection } from '../lib/design-views';
+import { pairedViewLabels } from '../lib/paired-designs';
+import PairedDesignSelectors from './paired-design-selectors';
 import GalleryMediaControls,{type GalleryVoiceControls} from './gallery-media-controls';
 import useHorizontalSwipe from './use-horizontal-swipe';
 
@@ -18,7 +20,9 @@ export default function GalleryImageViewer({ design, onChange, onClose, voting,v
   // A notebook image can share its filename with another room. Its unique
   // voting ID, rather than the currently selected room, identifies this gallery.
   const gallery = design ? galleries.find(item => item.designs.some(itemDesign => itemDesign.id === design.id)) : undefined;
-  const pictures = galleryPictures(gallery?.designs ?? (design ? [design] : []));
+  const paired = Boolean(gallery && pairedViewLabels(gallery.designs));
+  const owner = gallery?.designs.find(item => item.id === design?.id);
+  const pictures = paired && owner ? designPictures(owner) : galleryPictures(gallery?.designs ?? (design ? [design] : []));
   const index = design ? pictureIndex(pictures, design) : -1;
   const picture = pictures[index];
   const canBrowse = pictures.length > 1 && index >= 0;
@@ -69,7 +73,7 @@ export default function GalleryImageViewer({ design, onChange, onClose, voting,v
     advance(event.key === 'ArrowLeft' ? -1 : 1);
   }
 
-  return <dialog ref={dialog} className={`lightbox gallery-image-viewer${expanded?' is-maximized':''}`} aria-labelledby={titleId} aria-describedby={descriptionId}
+  return <dialog ref={dialog} className={`lightbox gallery-image-viewer${paired?' has-paired-designs':''}${expanded?' is-maximized':''}`} aria-labelledby={titleId} aria-describedby={descriptionId}
     onKeyDown={onKeyDown} onCancel={event => { event.preventDefault(); onClose(); }} onClose={() => { restoreFocus(); onClose(); }}>
     {design && <>
       <header className="gallery-viewer-toolbar">
@@ -79,6 +83,7 @@ export default function GalleryImageViewer({ design, onChange, onClose, voting,v
       </header>
       <div className="gallery-viewer-image" {...swipe}><img key={`${design.id}:${picture?.image ?? design.image}`} src={designImageSource(picture?.image ?? design.image)} alt={`My AI design concept: ${design.title}${design.views?.length ? `, ${picture?.label ?? ''}` : ''}`} decoding="async" draggable={false} /></div>
       <GalleryMediaControls name={gallery?.name??'My design'} canBrowse={canBrowse} onPrevious={()=>advance(-1)} onNext={()=>advance(1)} voice={voice}
+        selection={paired&&gallery?<PairedDesignSelectors designs={gallery.designs} selection={design} onChange={onChange} disabled={voting?.saving}/>:undefined}
         counter={<><span className="gallery-viewer-announcement">{design.title}. {design.views?.length ? `${picture?.label ?? ''}. ` : ''}</span><span>{gallery?.name??'My design'}{design.views?.length?` · ${picture?.label??''}`:''}</span><strong>Picture {index+1} of {pictures.length}</strong></>}
         vote={voting?<><button type="button" className="vote-button" disabled={voting.disabled||voting.selected===design.id} aria-pressed={voting.selected===design.id} onClick={()=>voting.onVote(design.id)}><strong>{design.title}</strong><small>{voting.saving?'I’m saving…':voting.selected===design.id?'✓ Your choice':voting.selected?'Change your vote':'Vote for my design'}</small></button><span>I keep one choice per gallery. You can change your vote.</span>{voting.message&&<span role="status">{voting.message}</span>}</>:undefined}/>
       <p className="gallery-viewer-caption" id={descriptionId}>I’m showing an AI concept for my design, not a measured plan or a photo of completed work.</p>

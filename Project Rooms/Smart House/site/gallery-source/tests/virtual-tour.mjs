@@ -37,7 +37,7 @@ assert.equal(zero.filter(scene => scene.roomId === 'back-deck').length, 1, 'Two 
 const media = galleries.find(gallery => gallery.id === 'media-center');
 const garage = galleries.find(gallery => gallery.id === 'garage-barn-door');
 assert.equal(galleries.length, 9);
-assert.equal(galleries.reduce((total, gallery) => total + gallery.designs.length, 0), 26, 'The two Master Bath viewpoints share one design choice.');
+assert.equal(galleries.reduce((total, gallery) => total + gallery.designs.length, 0), 31, 'Six paired Master Bath schemes count as six choices, not twelve.');
 assert.deepEqual(garage.designs.map(({id,image,fullImage})=>({id,image,fullImage})),[
   {id:'garage-06',image:'garage-v18-warm-white.webp',fullImage:true},
   {id:'garage-07',image:'garage-v18-charcoal-green.webp',fullImage:true},
@@ -49,7 +49,7 @@ const front = galleries.find(gallery => gallery.id === 'front-elevation');
 const votes = {
   'front-elevation': { scores: { [front.designs[1].id]: 7, invented: 90000 }, total: 90007 },
   'media-center': { scores: { [media.designs[0].id]: 4, [media.designs[2].id]: 4, [media.designs[1].id]: NaN, [media.designs[3].id]: -8, [media.designs[4].id]: Infinity, invented: 1000 }, total: Infinity },
-  'master-bath': { scores: { [bath.designs[0].id]: 6, 'bath-mushroom-taupe': 900 }, total: 906 },
+  'master-bath': { scores: { [bath.designs[3].id]: 6, 'bath-mushroom-taupe': 900, 'bath-standard-20261202': 900 }, total: 1806 },
   'garage-barn-door': null
 };
 const snapshot = structuredClone(votes);
@@ -64,10 +64,10 @@ assert.equal(mediaScene.designId, media.designs[0].id, 'A positive tie follows s
 assert.equal(mediaScene.status, 'tied'); assert.equal(mediaScene.tieCount, 2); assert.equal(mediaScene.totalVotes, 8);
 assert.match(mediaScene.description, /2 designs tied/);
 const bathScene = tour.find(scene => scene.id === 'master-bath-design');
-assert.equal(bathScene.designId, bath.designs[0].id);
-assert.equal(bathScene.designTitle, bath.designs[0].title);
-assert.equal(bathScene.image, `/concepts/${bath.designs[0].image}`);
-assert.equal(bathScene.totalVotes, 6, 'Retired Master Bath palette votes never transfer to the new standard design.');
+assert.equal(bathScene.designId, bath.designs[3].id);
+assert.equal(bathScene.designTitle, bath.designs[3].title);
+assert.equal(bathScene.image, `/concepts/${bath.designs[3].image}`, 'The leading scheme contributes its primary Vanity view.');
+assert.equal(bathScene.totalVotes, 6, 'Retired Master Bath palette and standard-pair votes never transfer to a new scheme.');
 assert.equal(tour.find(scene => scene.id === 'garage-barn-door-motion').status, 'unavailable');
 assert.deepEqual(votes, snapshot); assert.equal(JSON.stringify(galleries), originalCatalog);
 assert.deepEqual(buildTourScenes(galleries, votes), tour, 'Identical inputs produce identical scene order and selections.');
@@ -164,7 +164,7 @@ assert.equal(tubStill.kind, 'design');
 assert.equal(tubStill.durationSeconds, 8);
 assert.equal(tubStill.video, undefined);
 assert.equal(tubStill.totalVotes, 8, 'A Master Bath ID is ignored in Hall Bath results.');
-assert.equal(tubTour.find(scene => scene.id === 'master-bath-design').designId, 'bath-standard-20261202', 'Master Bath uses its current standard and ignores retired or Hall Bath IDs.');
+assert.equal(tubTour.find(scene => scene.id === 'master-bath-design').designId, bath.designs[0].id, 'Master Bath uses its first current scheme and ignores retired or Hall Bath IDs.');
 assert.equal(tubTour.find(scene => scene.id === 'master-bath-design').totalVotes, 0, 'Old Master Bath votes remain unassigned to the replacement design.');
 assert.equal(tubTour.length, 7, 'The Hall Bath winner occupies its own still scene.');
 assert.equal(tubTour.filter(scene => scene.kind === 'motion').length, 3);
