@@ -1,6 +1,6 @@
 # Jenny's NC GC notes: accuracy review
 
-Checked **2026-12-02**. Jenny's November 23 messages, *NC GC #1* and *NC GC #2*, are background material, not Board guidance or instructions to act. Their archived originals and Wes's pasted text are linked in the [[Project Rooms/General Contractor/working/source-inventory|source inventory]]. This review does not establish permit compliance, license eligibility, or the outcome of any future Board inquiry.
+Checked **2026-12-02**. Jenny's November 23 messages, *NC GC #1* and *NC GC #2*, are background material, not Board guidance or instructions to act. Wes's pasted text is retained and linked in the [[Project Rooms/General Contractor/working/source-inventory|source inventory]]; the two Outlook files were discarded at his request. This review does not establish permit compliance, license eligibility, or the outcome of any future Board inquiry.
 
 ## Confirmed licensing and exam facts
 
