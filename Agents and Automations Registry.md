@@ -1469,6 +1469,16 @@ Use `Connector and Plugin Usage Rules.md` to see which installed plugins/connect
 - WESSTUDIO task ID: `01a1c741-3a28-7850-9554-10df08cedf4b`. Pending messaging registration - not dispatchable. Exact local registration verified; guarded enrollment and unattended validation pending.
 - Definitions: `Project Rooms/General Contractor/README.md` and `skills/general-contractor/SKILL.md`. Binary study sources belong outside Git.
 
+## House Render - Haig Point
+
+- Type: separate Project Room with matching skill and required dedicated chat.
+- Status: clean local package prepared; Pending messaging registration - not dispatchable.
+- Execution machine: WESSTUDIO. Task id: pending until the dedicated chat is created.
+- Trigger: on-demand authorized Haig Point rendering and source intake; no automation.
+- Definitions: `Project Rooms/House Render - Haig Point/README.md`, `skills/house-render-haig-point/SKILL.md`, and pending exact-task manifest `config/pr-messaging-manifests/house-render-haig-point.json`.
+- Scope: Haig Point visual concepts, comparisons, provenance and external deliverable references. Image-generation capability required for future authorized renders. Address, inputs and external storage are not yet provided. Original House Render/Pond Street records remain separate and untouched.
+- Setup restrictions: no renders, Teams copies, dispatcher changes or push; automatic messaging remains pending.
+
 ## Maintenance Rule
 
 When creating, renaming, pausing, deleting, or materially changing an agent-like function, update this registry in the same change.

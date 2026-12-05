@@ -1,0 +1,4 @@
+interface:
+  display_name: "House Render - Haig Point"
+  short_description: "Haig Point render concepts and source provenance"
+  default_prompt: "Use $house-render-haig-point to review the Haig Point sources and prepare the requested visual concept."
