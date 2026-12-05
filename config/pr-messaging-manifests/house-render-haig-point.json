@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "project_room": "House Render - Haig Point",
+  "skill": "house-render-haig-point",
+  "task_id": "01a2478e-38b3-7c70-8c12-b6c0966b3c80",
+  "dispatchable": false,
+  "execution_machine": "WESSTUDIO",
+  "owned_actions": [
+    "Haig Point house visual concepts, authorized render generation/editing, comparison, source provenance and version management"
+  ],
+  "accepted_message_types": [
+    "request",
+    "question",
+    "status",
+    "decision",
+    "result",
+    "improvement"
+  ],
+  "related_project_rooms": [
+    "Jean Wright"
+  ],
+  "limitations": [
+    "No ownership of original House Render or Pond Street assets/history",
+    "No renders, Teams copies, dispatcher changes or push authorized by setup",
+    "No street address, input assets or external archive provided",
+    "No publishing, engineering certification, purchases or device control"
+  ],
+  "messaging_readiness": {
+    "status": "pending",
+    "machine_registration_verified_at_utc": null,
+    "host_access_verified_at_utc": "2026-12-05T18:55:00.5527071Z",
+    "validation_message_id": null,
+    "lifecycle_completed_at_utc": null,
+    "notification_count": 0,
+    "dispatcher_task_id": null,
+    "dispatcher_automation_id": null,
+    "cross_machine_source": null,
+    "manual_intervention": null,
+    "blocker": "Routing-map/client registration, guarded worker enrollment and unattended synthetic validation are not completed. Wes excluded dispatcher changes; keep automatic messaging pending."
+  }
+}

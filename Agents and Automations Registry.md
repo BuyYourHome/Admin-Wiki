@@ -1472,10 +1472,10 @@ Use `Connector and Plugin Usage Rules.md` to see which installed plugins/connect
 ## House Render - Haig Point
 
 - Type: separate Project Room with matching skill and required dedicated chat.
-- Status: clean local package prepared; Pending messaging registration - not dispatchable.
-- Execution machine: WESSTUDIO. Task id: pending until the dedicated chat is created.
+- Status: clean local package and dedicated chat created; Pending messaging registration - not dispatchable.
+- Execution machine: WESSTUDIO. Task id: `01a2478e-38b3-7c70-8c12-b6c0966b3c80`, verified in the canonical local Wiki Files project.
 - Trigger: on-demand authorized Haig Point rendering and source intake; no automation.
-- Definitions: `Project Rooms/House Render - Haig Point/README.md`, `skills/house-render-haig-point/SKILL.md`, and pending exact-task manifest `config/pr-messaging-manifests/house-render-haig-point.json`.
+- Definitions: `Project Rooms/House Render - Haig Point/README.md`, `skills/house-render-haig-point/SKILL.md`, and exact-task manifest `config/pr-messaging-manifests/house-render-haig-point.json` with dispatchable=false. Routing/client registration and unattended validation remain pending under the no-dispatcher-change restriction.
 - Scope: Haig Point visual concepts, comparisons, provenance and external deliverable references. Image-generation capability required for future authorized renders. Address, inputs and external storage are not yet provided. Original House Render/Pond Street records remain separate and untouched.
 - Setup restrictions: no renders, Teams copies, dispatcher changes or push; automatic messaging remains pending.
 

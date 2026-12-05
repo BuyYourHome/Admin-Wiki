@@ -8,8 +8,8 @@ Website/gallery publication, voting and digital-twin implementation, electrical/
 
 ## Current status
 
-- Local package: prepared with empty Haig Point asset inventories.
-- Dedicated chat: pending until the dedicated chat is created.
+- Local package: created with empty Haig Point asset inventories.
+- Dedicated chat: House Render - Haig Point, task `01a2478e-38b3-7c70-8c12-b6c0966b3c80`, verified in the canonical local Wiki Files project.
 - Execution machine: WESSTUDIO; canonical Wiki Files project.
 - Working branch: main. Automation: none; on demand only.
 - Haig Point street address: not provided. Do not infer it from the template.
@@ -19,8 +19,8 @@ Website/gallery publication, voting and digital-twin implementation, electrical/
 ## Messaging Readiness
 
 - Dispatchable: No — Pending messaging registration - not dispatchable.
-- Exact task id: pending until the dedicated chat is created.
-- Destination manifest: `C:\Codex\Wiki Files\config\pr-messaging-manifests\house-render-haig-point.json` (created after the actual task id is returned).
+- Exact task id: `01a2478e-38b3-7c70-8c12-b6c0966b3c80`.
+- Destination manifest: `C:\Codex\Wiki Files\config\pr-messaging-manifests\house-render-haig-point.json`, with `dispatchable: false` and readiness `pending`.
 - Routing-map registration, machine registration and unattended synthetic lifecycle: pending. Jean's routing map and dispatcher configuration remain unchanged under Wes's restriction.
 - This setup must not change the dispatcher or create another handoff. Keep automatic messaging pending until the canonical readiness checks pass; a chat id or startup acknowledgment is not synthetic validation.
 

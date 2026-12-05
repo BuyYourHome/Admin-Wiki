@@ -9,13 +9,13 @@ description: Create, revise, compare, and organize Haig Point house-design rende
 
 - Room: `C:\Codex\Wiki Files\Project Rooms\House Render - Haig Point`.
 - Skill: `C:\Codex\Wiki Files\skills\house-render-haig-point\SKILL.md`.
-- Dedicated task: pending until the dedicated chat is created; WESSTUDIO.
+- Dedicated task: `01a2478e-38b3-7c70-8c12-b6c0966b3c80`; WESSTUDIO, canonical local Wiki Files project.
 - Exact property address and external storage root: not provided. Never substitute the original House Render property's archive.
 - Reusable workflow adapted from House Render; no ownership of that room, its chat or Pond Street history.
 
 ## Messaging Readiness
 
-Dispatchable: No — Pending messaging registration - not dispatchable. Manifest: `C:\Codex\Wiki Files\config\pr-messaging-manifests\house-render-haig-point.json`, to be recorded with the actual task id. Keep routine delegation disabled until the canonical readiness validator and unattended exact-recipient synthetic lifecycle pass. Setup does not authorize dispatcher changes or another handoff.
+Dispatchable: No — Pending messaging registration - not dispatchable. Manifest: `C:\Codex\Wiki Files\config\pr-messaging-manifests\house-render-haig-point.json` records the exact task with readiness `pending`. Routing-map/client registration and unattended validation are pending; no dispatcher changes were made. Keep routine delegation disabled until the canonical readiness validator and unattended exact-recipient synthetic lifecycle pass. Setup does not authorize dispatcher changes or another handoff.
 
 ## Startup and inputs
 
