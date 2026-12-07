@@ -3,10 +3,11 @@
 | Item | Status | Needed before |
 | --- | --- | --- |
 | Exact property/street address | Not provided; do not guess | Property-specific factual claims |
-| Source photos/drawings and selected version | Not supplied | Source-dependent rendering |
-| Requested changes, preservation constraints and output purpose | Await first request | Image generation/editing |
+| Source photos/drawings and selected version | One owner photo supplied 2026-12-07 for the island and pantry door; owner layout instructions and an AI plan preview govern the concept. No measured plan or full-room photo set supplied. | As-built or dimension-verified rendering |
+| Requested changes, preservation constraints and output purpose | Four review-stage kitchen corner concepts authorized; current owner requirements are in [[Project Rooms/House Render - Haig Point/working/kitchen-concept-brief]]. | Complete for current concept previews; reconfirm for a new scope |
+| Finish and ceiling selections | Cream cabinets, pale quartz perimeter counters, oak floor and about 9-foot ceiling are visualization assumptions, not owner-selected specifications. | Finish-accurate or construction-ready output |
 | External source/render archive | Not selected; no Teams folder created | Saving or copying final assets |
 | Dedicated chat and exact identity | Verified: `01a2478e-38b3-7c70-8c12-b6c0966b3c80` on WESSTUDIO | Complete |
 | Automatic messaging | Routing-map/client registration and unattended readiness checks pending; dispatcher changes excluded from this setup | Routine delegation |
 
-These are future intake/readiness gaps, not permission to copy the template's property data or generate placeholder renders.
+These gaps do not permit copying the template property's assets or treating AI concepts as measured/as-built conditions.
