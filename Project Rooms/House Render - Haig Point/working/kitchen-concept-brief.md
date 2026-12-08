@@ -28,8 +28,9 @@ Wes's direct instructions in the dedicated Haig Point chat control this review-s
 
 ## Rendering checks
 
-- The wood island's long axis runs parallel to the north/back wall. In the southwest view, keep this alignment visually clear and render all kitchen floorboards in one continuous direction.
-- In the southwest view, include the south-wall coffee station at the lower-right foreground when the camera framing allows it.
+- The wood island's long axis runs parallel to the north/back wall and the straight sink base-cabinet front. In the southwest view, its long edges and all kitchen floorboards must share that same direction and perspective, with no floor area turning another way.
+- In the southwest view, show the south-wall coffee station at the lower-right foreground on the camera-near side of the pantry door, not in the east-wall run between the range and pantry. The northwest view provides the correct pantry/coffee relationship.
+- In the northwest view, the upper cabinet immediately left of the refrigerator has its front face coplanar with the adjoining over-fridge uppers; it must not project forward.
 - The arched south-wall living passage and the rectangular west-wall garage passage are separate openings. Do not put the arch on the garage wall.
 
 ## Review status
