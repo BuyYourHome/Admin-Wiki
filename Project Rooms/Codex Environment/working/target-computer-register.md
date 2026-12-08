@@ -6,6 +6,19 @@ For the current list of business computers, machine specs, assigned roles, lifec
 
 `C:\Codex\Wiki Files\Project Rooms\Computers\working\computer-register.md`
 
+## GitHub authentication record — 2026-12-07
+
+Wes approved continuing with shared account `BuyYourHome` on **all computers**, replacing the prior separate-account rule for now. This does not change Windows/Microsoft 365 identities or Git author attribution. Store usernames and evidence only, never secrets. This is setup evidence, not the authoritative Computers inventory.
+
+| Computer | GitHub account / evidence | Windows profile evidence | Access verification |
+| --- | --- | --- | --- |
+| WESSTUDIO | `BuyYourHome`; local `git credential-manager github list` under approved normal Windows identity, 2026-12-07 | `C:\Users\wesbr`, verified | Live Admin-Wiki fetch/push succeeded in this session; connector identity not independently checked. |
+| WES-VIDEOEDITOR | `BuyYourHome`; Wes supplied account-list output, 2026-12-07 | Exact profile of command not supplied; earlier `IRAMa` setup history is not proof of its current profile | Saved username only; current live Git and connector identity/access pending. |
+| OFFICEASSIST | `BuyYourHome`; Wes supplied account-list output, 2026-12-07 | Exact profile of command not supplied | Saved username only; current live Git and connector identity/access pending. |
+| JENNYS | `BuyYourHome` designated by Wes; target sign-in not yet verified | Wes supplied computer `JENNYS`, user `Jenny`, profile `C:\Users\Jenny`; business identity `Jenny@BuyYourHomeLLC.com` confirmed | Git/repo/connector checks pending. Remote Desktop observed; WinRM command access not configured. No security setting changed. |
+
+## Historical setup runs
+
 | Computer | User | Status | Remote access authorized | Last run | Apps/config changed | Verification | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | WesStudio | Wes | baseline documented | n/a | 2026-07-21 | none; read-only inventory | core baseline recorded; installed skills match canonical source | See `outputs/WesStudio Baseline Inventory.md`; authentication and connector functions were not tested or recorded. |
