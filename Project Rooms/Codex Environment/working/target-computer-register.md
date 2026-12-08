@@ -15,7 +15,11 @@ Wes approved continuing with shared account `BuyYourHome` on **all computers**, 
 | WESSTUDIO | `BuyYourHome`; local `git credential-manager github list` under approved normal Windows identity, 2026-12-07 | `C:\Users\wesbr`, verified | Live Admin-Wiki fetch/push succeeded in this session; connector identity not independently checked. |
 | WES-VIDEOEDITOR | `BuyYourHome`; Wes supplied account-list output, 2026-12-07 | Exact profile of command not supplied; earlier `IRAMa` setup history is not proof of its current profile | Saved username only; current live Git and connector identity/access pending. |
 | OFFICEASSIST | `BuyYourHome`; Wes supplied account-list output, 2026-12-07 | Exact profile of command not supplied | Saved username only; current live Git and connector identity/access pending. |
-| JENNYS | `BuyYourHome` designated by Wes; target sign-in not yet verified | Wes supplied computer `JENNYS`, user `Jenny`, profile `C:\Users\Jenny`; business identity `Jenny@BuyYourHomeLLC.com` confirmed | Git/repo/connector checks pending. Remote Desktop observed; WinRM command access not configured. No security setting changed. |
+| JENNYS | `BuyYourHome`; Wes supplied Credential Manager output and successful fetch; local Codex independently reported connector username/repository read access, 2026-12-07/08 | `JENNYS\Jenny`, `C:\Users\Jenny`; business identity `Jenny@BuyYourHomeLLC.com` confirmed | Saved Git username and connector access verified separately; fetch alone is not proof of its credential. See current setup report for desktop versus connector identities and remaining gates. |
+
+## Current JENNYS setup run
+
+December 7–8, 2026: core installation, canonical project default cwd, managed command execution, local skill hashes and synthetic DOCX/XLSX tests passed. LibreOffice PDF conversion passed only through the approved outside-sandbox retry; managed conversion failed with `0xC0000409`. Word and Teams desktop identities were directly observed as Jenny; business and personal OneDrive each reported Backed up and synced. Full role/workflow readiness remains pending. See [[Project Rooms/Codex Environment/outputs/JENNYS Setup Verification 2026-12-08]]. No additional installation or business execution is needed merely to repeat these passed checks.
 
 ## Historical setup runs
 

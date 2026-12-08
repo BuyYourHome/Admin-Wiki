@@ -2,6 +2,7 @@
 
 | Source | Type | Status | Notes |
 | --- | --- | --- | --- |
+| `outputs/JENNYS Setup Verification 2026-12-08.md` | Wes-supplied local verification/install/smoke-test reports and direct remote UI | authoritative setup evidence with stated limits | Records corrected default cwd, 46 local installed skill folders, desktop/connector identity distinctions, app versions and LibreOffice outside-sandbox limitation; full role readiness pending. |
 | `outputs/WesStudio Replication Baseline 2026-12-07.md` | Fresh local inventory and installed-file verification | authoritative current observation | Supplements the historical July inventory; 46 managed skill folders / 111 files matched after approved sync. Separates core target setup from account, role and unattended-operation gates; publication pending. |
 | `working/handoff-repair-rollout-2026-10-08.md` | Authorized cross-machine repair investigation | authoritative migration evidence | One rollout checklist for WESSTUDIO, OFFICEASSIST, and WES-VIDEOEDITOR; reference invoice evidence remains read-only, owner corrections and installed-file/synthetic validation tracked separately from business execution. |
 | Wes instruction to create Codex environment deployment PR | User instruction | authoritative | Creates a Project Room whose job is to remote into other authorized computers and install apps needed to replicate the Codex environment from WesStudio. |
