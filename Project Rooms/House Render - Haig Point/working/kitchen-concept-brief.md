@@ -22,7 +22,7 @@ Wes's direct instructions in the dedicated Haig Point chat control this review-s
 ## Eating island and visual assumptions
 
 - One 7 ft by 30 in eating island is a freestanding warm-brown solid-wood worktable modeled on the owner photo: plank top, substantial legs and apron, and open lower shelf. It has no enclosing cabinet base or quartz top.
-- Show concealed warm-white LED strips below the island tabletop/apron and below its lower shelf. Show matching under-cabinet LED light under upper cabinets above perimeter countertops. These are visual concepts, not an electrical or component specification.
+- Show concealed warm-white LED strips below the island tabletop/apron and below its lower shelf. Show matching under-cabinet LED light under upper cabinets above perimeter countertops, plus a continuous warm-white strip above the upper cabinets to wash the ceiling. Place **six recessed can lights over the island** in two rows of three aligned with its long axis; avoid extra ceiling cans elsewhere in the kitchen concept views. These are visual concepts, not an electrical or component specification.
 - Exactly two stools sit opposite each other across the long sides at the island's north/left end in the drawing. No separate dining table or couch.
 - Cream Shaker perimeter cabinets, pale quartz perimeter counters, oak flooring, restrained hardware and roughly 9 ft ceiling are concept-render assumptions pending Wes's finish and field measurements.
 
@@ -42,4 +42,4 @@ Wes's direct instructions in the dedicated Haig Point chat control this review-s
 
 ## Review status
 
-The northeast and southeast AI corner previews remain accepted as review references. Wes rejected the earlier southwest and northwest photorealistic previews for warped perspective and wrong corner angles. The western geometry studies in [[Project Rooms/House Render - Haig Point/outputs/README]] establish camera positions and straight axes but are simplified review guides. The 2026-12-08 northwest photo-anchored concept is a new review candidate, not a shared 3D model or a dimension-verified render. Owner instructions and the labeled plan govern over every generated perspective. No external render archive has been selected or copied to.
+The four 2026-12-08 lighting concept views are indexed in [[Project Rooms/House Render - Haig Point/outputs/README]]. The northeast and southeast views derive from earlier accepted compositions; the northwest uses Wes's viewpoint photo, and the southwest is a new plan-guided concept. The western geometry studies remain camera and axis checks. These views are review candidates, not one verified shared 3D model or dimension-accurate output. The proposed refrigerator and pantry corner angles remain visual approximations in the photorealistic views. Owner instructions and the labeled plan govern over every generated perspective. No external render archive has been selected or copied to.
