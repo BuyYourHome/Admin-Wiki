@@ -3,7 +3,7 @@
 | Item | Status | Needed before |
 | --- | --- | --- |
 | Exact property/street address | Not provided; do not guess | Property-specific factual claims |
-| Source photos/drawings and selected version | One owner photo supplied 2026-12-07 for the island and pantry door; owner layout instructions and an AI plan preview govern the concept. No measured plan or full-room photo set supplied. | As-built or dimension-verified rendering |
+| Source photos/drawings and selected version | Owner photos supplied 2026-12-07 for the island/pantry appearance and 2026-12-08 for the northwest camera viewpoint; owner layout instructions and an AI plan preview govern the proposed concept. No measured plan or full-room photo set supplied. | As-built or dimension-verified rendering |
 | Requested changes, preservation constraints and output purpose | Four review-stage kitchen corner concepts authorized; current owner requirements are in [[Project Rooms/House Render - Haig Point/working/kitchen-concept-brief]]. | Complete for current concept previews; reconfirm for a new scope |
 | Finish and ceiling selections | Cream cabinets, pale quartz perimeter counters, oak floor and about 9-foot ceiling are visualization assumptions, not owner-selected specifications. | Finish-accurate or construction-ready output |
 | Appliance garage placement | A pair left of the sink is shown as a trial; Wes is still deciding final position and size. | Cabinet order or finalized layout |
