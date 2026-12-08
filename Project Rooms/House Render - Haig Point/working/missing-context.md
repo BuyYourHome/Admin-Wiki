@@ -8,7 +8,7 @@
 | Finish and ceiling selections | Cream cabinets, pale quartz perimeter counters, oak floor and about 9-foot ceiling are visualization assumptions, not owner-selected specifications. | Finish-accurate or construction-ready output |
 | Appliance garage placement | A pair left of the sink is shown as a trial; Wes is still deciding final position and size. | Cabinet order or finalized layout |
 | Mudroom dimensions and door placement | Wes describes the room beyond the kitchen passage as roughly 5 ft wide, with a nearby wall and another door visible; the actual garage door is off to the left in the southeast view. Exact depth, door position and framing are not measured. | Dimension-verified mudroom or door layout |
-| Living-room geometry | Owner says the room extends deeper away from the kitchen; no measured living-room dimensions or photos supplied. | Measured living-room rendering |
+| Living-room geometry | Owner says the room extends deeper away from the kitchen. Photo `1000008388.jpg` shows the staircase, dark sofa and lamp beyond the current rectangular opening, but no measured dimensions or exact northeast camera sightline. | Measured living-room rendering |
 | LED and ceiling-light system details | Warm-white strips under the island tabletop and shelf, under upper cabinets, and above cabinet tops are authorized for visualization. Six recessed can lights are shown over the island in two rows of three. Strip products, can dimensions, spacing, drivers, controls and wiring are unspecified. | Electrical/component design |
 | External source/render archive | Not selected; no Teams folder created | Saving or copying final assets |
 | Dedicated chat and exact identity | Verified: `01a2478e-38b3-7c70-8c12-b6c0966b3c80` on WESSTUDIO | Complete |
