@@ -7,6 +7,7 @@
 | Requested changes, preservation constraints and output purpose | Four review-stage kitchen corner concepts authorized; current owner requirements are in [[Project Rooms/House Render - Haig Point/working/kitchen-concept-brief]]. | Complete for current concept previews; reconfirm for a new scope |
 | Finish and ceiling selections | Cream cabinets, pale quartz perimeter counters, oak floor and about 9-foot ceiling are visualization assumptions, not owner-selected specifications. | Finish-accurate or construction-ready output |
 | Appliance garage placement | A pair left of the sink is shown as a trial; Wes is still deciding final position and size. | Cabinet order or finalized layout |
+| Mudroom dimensions and door placement | Wes describes the room beyond the kitchen passage as roughly 5 ft wide, with a nearby wall and another door visible; the actual garage door is off to the left in the southeast view. Exact depth, door position and framing are not measured. | Dimension-verified mudroom or door layout |
 | Living-room geometry | Owner says the room extends deeper away from the kitchen; no measured living-room dimensions or photos supplied. | Measured living-room rendering |
 | LED system details | Under-island tabletop and shelf and under-upper-cabinet warm-white lighting is authorized for visualization only; strips, drivers, controls and wiring are unspecified. | Electrical/component design |
 | External source/render archive | Not selected; no Teams folder created | Saving or copying final assets |
