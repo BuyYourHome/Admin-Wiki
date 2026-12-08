@@ -2,6 +2,8 @@
 
 Approved baseline date: 2026-07-21
 
+Current observational supplement: [[Project Rooms/Codex Environment/outputs/WesStudio Replication Baseline 2026-12-07]]. Historical source-machine versions are not mandatory target versions or new installation authority.
+
 Use this checklist only after Wes authorizes the specific target computer and setup session. Record results in a copy of `Target Computer Verification Report Template.md` and update `working\target-computer-register.md`.
 
 ## Run Identification
@@ -115,6 +117,8 @@ If an existing `C:\Codex\Wiki Files` repo contains uncommitted work, is on an un
 
 - [ ] Confirm the wiki-managed skill source is `C:\Codex\Wiki Files\skills`.
 - [ ] Confirm the installed runtime copies are under the authorized user's `.codex\skills` folder.
+- [ ] Compare every file in each required installed skill folder against the canonical source using SHA-256; report missing, differing and extra files. Counts alone do not prove synchronization.
+- [ ] Do not copy another user's `.codex` profile, credentials, connector sessions, runtime/plugin caches, worker state, task IDs or machine-specific SID pins as the target setup.
 - [ ] Confirm the installed Sync Github skill is `C:\Users\<Windows-user>\.codex\skills\sync-github\SKILL.md` and matches the canonical repo source; do not leave only the old `sync-gethub` skill installed.
 - [ ] Start a fresh Codex session after skill sync.
 - [ ] Confirm Codex can open the Admin wiki and read the current project-room and matching skill instructions.

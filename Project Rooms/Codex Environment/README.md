@@ -228,6 +228,8 @@ Record material Codex Environment setup/readiness results in `working\target-com
 
 ## Current Status
 
+Replication preparation refreshed 2026-12-07: see [[Project Rooms/Codex Environment/outputs/WesStudio Replication Baseline 2026-12-07]]. All 46 canonical installed skill folders matched their 111 source files after approved sync. The source machine inventory is refreshed; latest-source publication and the new target's identity/role remain pending. This does not certify unattended messaging or target connector access. The following July status is historical.
+
 Status: `Wes-VideoEditor` core Admin wiki environment and Codex Desktop project connection installed and verified on 2026-07-22; connector sign-ins, plugin cache, and live workflow execution remain unverified.
 
 WesStudio's non-secret hardware, Windows, Codex, repo, runtime, application, skill, plugin, and remote-access baseline was inventoried on 2026-07-21. Wes approved the Step 2 Core, Business, Optional, and Safety Groups on 2026-07-21. Step 3 created the setup/verification package, and Step 4 authorized the exact `Wes-VideoEditor` scope. Step 5 connected over the private LAN, verified the session identity, and completed a read-only inventory in `outputs\Wes-VideoEditor Initial Inventory.md`. Storage initially blocked installation because `C:` had 4.8 GB free. After cleanup, Git, the canonical Admin wiki repo, LibreOffice, Obsidian, wiki-managed skills, and Codex Desktop were installed and verified. The `Wiki Files` Codex project was created against `C:\Codex\Wiki Files` and passed a read-only repo check. Final core verification is recorded in `outputs\Wes-VideoEditor Core Environment Verification.md`. Durable migration lessons are recorded in `working\migration-lessons-learned.md`.
