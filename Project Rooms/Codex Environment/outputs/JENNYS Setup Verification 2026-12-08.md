@@ -12,6 +12,12 @@ Status: core installation and synthetic local document tests passed with a Libre
 - Local target report: all 109 files across 46 installed managed skill folders matched that target checkout by SHA-256. This is not proof of matching newer unpublished WESSTUDIO commits.
 - Normal managed PowerShell, Git, reads and hashes passed without elevation. Windows 11 Pro; initial Codex 26.1201.5006.0; Git 2.56.1.windows.2. Latest reported free space: 299.16 GiB of 473.68 GiB.
 
+## Confirmed workstation role
+
+Wes specified general office administration, Jenny's Drawings and property work on December 8, with access to everything and **no specialized Project Room hosted on JENNYS**. Treat this as a general interactive workstation with access to all wiki-managed skills and approved business resources, not a new dedicated owner/dispatcher destination for every room. Do not duplicate or relocate specialized PR ownership, register substitute tasks, or install workflow workers/schedules merely to provide access. No new unattended job was requested by this role decision.
+
+The shared Wiki Files project remains the source context for user-initiated work. Specialized durable edits and cross-PR handoffs continue to follow existing ownership/routing rules. Broad access does not override resource permissions, source-specific privacy, action approvals, or platform safeguards. Existing connector identities remain recorded separately and unchanged; their effective resource scopes still need verification. This decision does not authorize account, sharing, permission or tenant changes.
+
 ## Apps and desktop account observations
 
 | Component | Evidence/result |
@@ -41,9 +47,9 @@ Classify conversion as **verified through the approved outside-sandbox path**, n
 
 - Read-only verification of repo ownership/ACLs, Git author settings, security status and Obsidian canonical vault; record unknowns rather than assuming failure.
 - Target source/installed-skill refresh only after the approved publication/update procedure; no pull over dirty target work.
-- Settle Jenny's intended Codex connector identity/use and assigned workflow/chat set. Create PR owns Min PR Set; no new chats, routing cutover, worker, schedule or automation has been created by this report.
+- Workstation role is confirmed above. No specialized hosted PR/Min PR Set ownership duplication is needed. Verify approved connector resource scopes and disclose their actual identities before business use; do not silently substitute a Jenny identity or expand permissions.
 - Verify role-required browser, SharePoint, calendar and presentation capabilities as applicable with synthetic or least-sensitive checks. No email, payment or workbook posting smoke test is authorized.
 - Unattended cross-machine messaging remains a separate validation gate; prior assisted recovery is not proof of automatic wake-up.
 - Computers owns authoritative inventory/readiness. Prepare its handoff after reconciling remaining facts; this report does not mark JENNYS fully Ready.
 
-Next source action: obtain the remaining local read-only check results and Jenny's workflow/connector decision, integrate them here, then prepare the scoped Computers/Create PR handoffs. No repeated installation is needed for the already verified apps.
+Next source action: obtain remaining local read-only checks and connector-scope results, integrate them here, then prepare the Computers inventory/readiness handoff. A Create PR handoff is needed only if Wes later requests dedicated room/chat setup. No repeated installation is needed for the already verified apps.
