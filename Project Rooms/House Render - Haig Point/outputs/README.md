@@ -1,5 +1,18 @@
 # Haig Point outputs
 
+## Sixth review: eye-level views using corrected plan geometry
+
+Wes directed a return to the established human-height camera views, using the corrected Home Designer plan only for geometry. The four images below are current eye-level photo-style review concepts. Each was generated with its matching Home Designer corner export as the geometry reference and the earlier fourth eye-level view as the camera and finish reference. The AI process did not hold every angle exactly: the southwest refrigerator still reads too flat relative to the model's 45-degree corner. The Home Designer plan and unaltered 3D exports control geometry if these images disagree. These are not measured or construction-ready images.
+
+| View | Local review file | SHA-256 | Source lineage |
+| --- | --- | --- | --- |
+| Northeast | haig-point-ne-eye-review6-20261209.png | 448263DC42FAC47698BD68126C53C920B1938727760B65CD3B15964286AEE288 | Corrected plan → northeast Home Designer corner export + fourth eye-level view → built-in imagegen exec-7840be06-fd9b-4df4-b268-c16e2b2fde7e.png |
+| Southeast | haig-point-se-eye-review6-20261209.png | 04575C7CD1FB73FC061BF2CFF8C5800C67917A3C55746A534D87BE8C99F55F6C | Corrected plan → southeast Home Designer corner export + fourth eye-level view → built-in imagegen exec-ad9b1fa5-ee84-4c2b-8a1a-6b91798b9f77.png |
+| Southwest | haig-point-sw-eye-review6-20261209.png | 3145A9E13CDD2862681272842227F8126BF0992D9F628E4191AF5671C2A852DC | Corrected plan → southwest Home Designer corner export + fourth eye-level view → built-in imagegen exec-633bf024-91d7-4f93-827b-06204ad2ec5a.png |
+| Northwest | haig-point-nw-eye-review6-20261209.png | CFB427F6B9181A3D340D86C9F304DD2BB8521EC4F15682A2D2DE9F719ABF5FD4 | Corrected plan → northwest Home Designer corner export + fourth eye-level view → built-in imagegen exec-ea86c353-f328-4f11-b8f8-6cc3b1bb28b4.png |
+
+All files are in the local review folder below. Prompt set: render each named corner at eye level using its prior camera framing and finishes, while treating the matching Home Designer export as the authoritative placement of walls, openings, pantry, angled refrigerator, both stoves, sink, coffee station and island. Preserve the rectangular room, parallel floor and island axes, centered marble shelf and warm lighting. The earlier roofless fifth set below is now a geometry check, not the presentation set.
+
 ## Fifth review: corrected Home Designer plan
 
 Wes's corrected Home Designer plan now controls the four-corner kitchen review. The fifth set below consists of roofless 3D corner overviews exported from one Home Designer model, with a separate AI finish pass on each export. These are model-anchored visual concepts, not eye-level photos, measured as-built views, or construction documents. Compare any detail that appears to drift with the unaltered Home Designer export. The fourth review set below remains superseded history; none of the views is owner-selected as final.
