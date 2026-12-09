@@ -24,7 +24,7 @@ The shared Wiki Files project remains the source context for user-initiated work
 | --- | --- |
 | Git, Chrome, Word, Excel, PowerPoint, classic Outlook, OneDrive, Teams | Present according to Jenny's local read-only verification. |
 | LibreOffice | Local installation report verified 26.8.3.1 machine-wide after Wes answered its exact approval question. |
-| Obsidian | Local installation report verified 1.15.1.0 in Jenny's profile. Canonical vault opening still requires verification. |
+| Obsidian | Local installation report verified 1.15.1.0 in Jenny's profile. Wes confirmed opening the canonical `C:\Codex\Wiki Files` vault and Admin Home after the guided steps. |
 | Word | Direct remote UI showed Jenny Hollinger Browning / Jenny@BuyYourHomeLLC.com and Microsoft 365 Apps for business subscribed to that identity, with no visible activation warning. Version 2610, build 20527.20194, Monthly Enterprise Channel. No account/license change made. |
 | Classic Outlook | Jenny's local report verified Jenny's address in the running desktop app and default profile. |
 | Teams | Direct remote profile menu showed Jenny Hollinger Browning / Jenny@BuyYourHomeLLC.com in Buy Your Home. No sign-in/status setting changed. |
@@ -39,17 +39,25 @@ Wes supplied Jenny's local Codex results on December 8:
 - Bundled workspace dependency load, Node.js and Python execution: PASS.
 - Synthetic DOCX creation/reopen with exact text verification: PASS.
 - Synthetic XLSX creation/reopen with text/numeric verification: PASS.
+- Browser: local report confirmed the in-app browser opened public Example Domain without sign-in or submitting data. This does not prove Chrome-control availability.
+- Presentations: local report confirmed a synthetic one-slide PPTX was created outside Git, reopened, text checked, rendered to PNG and visually inspected: PASS.
 - LibreOffice DOCX-to-PDF: managed attempt failed with exit 3221226505 (`0xC0000409`). An approved outside-sandbox retry used a fresh temp folder outside Git and an isolated LibreOffice profile; LibreOffice 26.8.3.1 exited 0. PDF reopened with one page and expected text.
 
 Classify conversion as **verified through the approved outside-sandbox path**, not managed-only success or proof of unattended automation. Preserve the specific execution-path limitation; no security weakening, global runtime installation, real business document, or repo modification was needed for the tests. Exact scratch paths/logs were not supplied here, so a later automated workflow must verify its own supported path rather than assume this test grants blanket unsandboxed authority.
 
+## Final local configuration and protection reports
+
+- Local Git author was set and verified as `Jenny Hollinger Browning <Jenny@BuyYourHomeLLC.com>` using repository-local settings. Git author identity is separate from shared GitHub authentication. Target working tree remained clean; no commit/push occurred there.
+- Active Malwarebytes protection: local report confirmed its service and protection, file-filter, web-protection and anti-exploit drivers were running. Separate `fltmc` inspection was denied (`0x80070005`), so that inspection is not claimed as passed. Defender was stopped with real-time protection off; no security setting was changed, and Defender being off is not by itself treated as failure when the reported third-party protection is active.
+- Calendar connector: unavailable in Jenny's chat. Default desktop Outlook Calendar folder presence was previously confirmed, but no appointments were opened and no calendar operation was tested. Do not claim calendar connector capability or install a substitute without authorization.
+
 ## Remaining gates and continuation
 
-- Read-only verification of repo ownership/ACLs, Git author settings, security status and Obsidian canonical vault; record unknowns rather than assuming failure.
+- Obtain explicit read-only repo ownership/ACL and firewall status results before closing those checklist items; the partial report supplied here does not include their values. Git author and canonical Obsidian vault checks are now confirmed above.
 - Target source/installed-skill refresh only after the approved publication/update procedure; no pull over dirty target work.
 - Workstation role is confirmed above. No specialized hosted PR/Min PR Set ownership duplication is needed. Verify approved connector resource scopes and disclose their actual identities before business use; do not silently substitute a Jenny identity or expand permissions.
-- Verify role-required browser, SharePoint, calendar and presentation capabilities as applicable with synthetic or least-sensitive checks. No email, payment or workbook posting smoke test is authorized.
+- Browser and presentation smoke tests passed above. Connector access was reported verified for the resources checked, not universally for every resource. Calendar connector remains unavailable; no email, payment or workbook posting smoke test is authorized.
 - Unattended cross-machine messaging remains a separate validation gate; prior assisted recovery is not proof of automatic wake-up.
-- Computers owns authoritative inventory/readiness. Prepare its handoff after reconciling remaining facts; this report does not mark JENNYS fully Ready.
+- Computers owns authoritative inventory/readiness. Its expected `config\pr-messaging-manifests\computers.json` was absent when inspected; no automatic handoff/delivery is claimed and no substitute task or manifest was created. Prepare the handoff after reconciling remaining facts; this report does not mark JENNYS fully Ready.
 
 Next source action: obtain remaining local read-only checks and connector-scope results, integrate them here, then prepare the Computers inventory/readiness handoff. A Create PR handoff is needed only if Wes later requests dedicated room/chat setup. No repeated installation is needed for the already verified apps.

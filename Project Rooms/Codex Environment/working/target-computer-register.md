@@ -19,6 +19,8 @@ Wes approved continuing with shared account `BuyYourHome` on **all computers**, 
 
 ## Current JENNYS setup run
 
+Latest December 8 reports: repository-local Git author verified as Jenny Hollinger Browning / Jenny@BuyYourHomeLLC.com; Wes confirmed the canonical Obsidian vault; synthetic in-app browser and presentation tests passed. Malwarebytes service and protection drivers were running; independent `fltmc` listing was denied. Calendar connector is unavailable. Explicit repo ACL/firewall results, final source refresh and authoritative Computers handoff remain outstanding; do not claim universal connector or unattended readiness.
+
 Role confirmed by Wes on 2026-12-08: general office administration, Jenny's Drawings and property work, with all approved workflow/resources accessible. No specialized PR is hosted on JENNYS; existing owner tasks and registrations stay unchanged. Do not duplicate specialized chats/ownership or create workers/automations merely for access. Existing resource permissions and action-time approvals remain controlling.
 
 December 7–8, 2026: core installation, canonical project default cwd, managed command execution, local skill hashes and synthetic DOCX/XLSX tests passed. LibreOffice PDF conversion passed only through the approved outside-sandbox retry; managed conversion failed with `0xC0000409`. Word and Teams desktop identities were directly observed as Jenny; business and personal OneDrive each reported Backed up and synced. Full role/workflow readiness remains pending. See [[Project Rooms/Codex Environment/outputs/JENNYS Setup Verification 2026-12-08]]. No additional installation or business execution is needed merely to repeat these passed checks.
