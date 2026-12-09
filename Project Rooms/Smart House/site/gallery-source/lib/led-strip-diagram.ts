@@ -1,4 +1,14 @@
 /** User-supplied, byte-preserved LED example; separate from the AC lighting example. */
+export const rgbcctWiringDiagram = {
+  title: 'My 12-volt RGB+CCT wiring reference',
+  pdf: '/documents/rgbcct-12v-wiring-20261209.pdf',
+  image: '/documents/rgbcct-12v-wiring-20261209.png',
+  summary: 'My separate 12-volt example connects a BTF-LIGHTING 5050 RGB+CCT 5-in-1 strip to a Shelly Pro RGBWW PM and a matching regulated 12-volt DC supply.',
+  caption: 'I use the RGB and CCT profile. The common positive feeds the strip and controller; supply negative feeds the controller GND. Outputs O1, O2, O3, O4 and O5 connect to R, G, B, warm white and cool white respectively. Follow printed terminal names rather than lead colors or the drawing positions.',
+  limits: 'This example requires a 12-volt-rated strip. The separate BTF strip sample identified by my owner is 24 volts and requires a matching 24-volt supply. My diagram does not change the current house circuit schedule. Supply wattage, fuse protection and wire size still require actual strip loads and cable lengths. All five outputs are used; never parallel PWM outputs. A separate load relay is not required for this direct connection.',
+  knowledge: 'My separate 12-volt BTF RGB+CCT wiring reference is on Belong, section rgbcct-wiring, inside My LED-strip diagrams and controls. Its public PDF is /documents/rgbcct-12v-wiring-20261209.pdf. It shows a 12-volt-rated analog six-wire 5050 RGB+CCT strip, a regulated 12-volt DC supply and a Shelly Pro RGBWW PM in RGB and CCT profile. Supply positive feeds strip common positive and controller +; supply negative feeds controller GND. O1 goes to R, O2 to G, O3 to B, O4 to warm white and O5 to cool white. This strip occupies all five outputs and does not require a separate load relay. Controller limits are 6 amps per output and 16 amps total; supply, cable and protection sizing remain open. Never parallel PWM outputs or feed the DC supply through an AC wall dimmer. The BTF strip sample separately identified by my owner is 24 volts, so this 12-volt reference is not its supply arrangement. The house circuit schedule and older single-channel BLU/native-input example remain separate; do not infer installed wiring or change any group voltage or allocations from this reference.',
+} as const;
+
 export const ledStripDiagram = {
   title: 'LED strips: two controls, one controller',
   pdf: '/documents/generic-led-strip-control.pdf',

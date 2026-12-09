@@ -35,6 +35,8 @@ On 2026-10-28 Wes supplied eufy S4 Max and Sony AN1000 packaging photos and reit
 
 ## Status And Ownership
 
+- 12 V RGB+CCT reference, version 108, December 9: Belong includes the separate BTF 5050 / Pro RGBWW PM wiring PDF and preview, with a precise Pondster destination. The shown strip sample remains confirmed 24 V; the 12 V sheet is a separate example. Old BLU/native references and the source circuit schedule are preserved. Tests, build, public asset hashes and live typed navigation passed. See [[Project Rooms/Smart House/working/btf-rgbcct-shelly-wiring-20261209]].
+
 - Corrected Master Bath showers, version 107, December 2: six supplied Shower v2 renders replace only the Shower images under versioned URLs. Existing Vanity views, six scheme vote IDs, paint references and the twelve-picture sequence are preserved. All source/public hashes, visual pairs, focused checks, build and local/live gallery inspection passed. See [[Project Rooms/Smart House/working/master-bath-shower-v2-20261202]].
 
 - House paint references and complete Master Bath picture cycle, version 106, December 2: 23 additional rendered options carry linked paint references, and sixteen first-floor room plans show coordinating suggestions in Explore. Source paint/material boundaries remain qualified. Master Bath main/modal/swipe/voice Next/Previous traverses all twelve images with wrap; dropdown and next-scheme commands remain independent and votes stay per scheme. Data, navigation, build and local/live browser checks passed. The final correction gives room paint disclosures a distinct key during room switching. See [[Project Rooms/Smart House/working/house-paint-and-bath-picture-cycle-20261202]].
