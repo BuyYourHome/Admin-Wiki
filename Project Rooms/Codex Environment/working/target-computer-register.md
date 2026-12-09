@@ -19,6 +19,8 @@ Wes approved continuing with shared account `BuyYourHome` on **all computers**, 
 
 ## Current JENNYS setup run
 
+Closing local checks, December 8: JENNYS\Jenny owns repo and `.git`, has Modify plus owner ACL rights in a normal session; Domain/Private/Public firewall profiles are enabled. Local interactive installation is verified with documented LibreOffice/calendar limitations. Publication, clean target source/skill refresh and Computers inventory handoff remain pending; see the prepared handoff/continuation in the report. No specialized workflow hosting is being enabled.
+
 Latest December 8 reports: repository-local Git author verified as Jenny Hollinger Browning / Jenny@BuyYourHomeLLC.com; Wes confirmed the canonical Obsidian vault; synthetic in-app browser and presentation tests passed. Malwarebytes service and protection drivers were running; independent `fltmc` listing was denied. Calendar connector is unavailable. Explicit repo ACL/firewall results, final source refresh and authoritative Computers handoff remain outstanding; do not claim universal connector or unattended readiness.
 
 Role confirmed by Wes on 2026-12-08: general office administration, Jenny's Drawings and property work, with all approved workflow/resources accessible. No specialized PR is hosted on JENNYS; existing owner tasks and registrations stay unchanged. Do not duplicate specialized chats/ownership or create workers/automations merely for access. Existing resource permissions and action-time approvals remain controlling.

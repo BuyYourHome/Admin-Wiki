@@ -1,6 +1,6 @@
 # JENNYS setup verification — 2026-12-08
 
-Status: core installation and synthetic local document tests passed with a LibreOffice execution-path limitation; full role/workflow readiness remains pending. This report combines Wes-supplied output from Jenny's local Codex with directly observed remote UI. It is not a claim of unrestricted or unattended readiness.
+Status: **local interactive installation verified with documented capability limits**. Publication, target source refresh and authoritative Computers handoff remain pending before the replication rollout is closed. This report combines Wes-supplied local Codex results with directly observed remote UI; it does not certify unrestricted resource access, every workflow or unattended operation.
 
 ## Confirmed identity and repository
 
@@ -50,14 +50,22 @@ Classify conversion as **verified through the approved outside-sandbox path**, n
 - Local Git author was set and verified as `Jenny Hollinger Browning <Jenny@BuyYourHomeLLC.com>` using repository-local settings. Git author identity is separate from shared GitHub authentication. Target working tree remained clean; no commit/push occurred there.
 - Active Malwarebytes protection: local report confirmed its service and protection, file-filter, web-protection and anti-exploit drivers were running. Separate `fltmc` inspection was denied (`0x80070005`), so that inspection is not claimed as passed. Defender was stopped with real-time protection off; no security setting was changed, and Defender being off is not by itself treated as failure when the reported third-party protection is active.
 - Calendar connector: unavailable in Jenny's chat. Default desktop Outlook Calendar folder presence was previously confirmed, but no appointments were opened and no calendar operation was tested. Do not claim calendar connector capability or install a substitute without authorization.
+- Repository/ACL check: local report confirmed `JENNYS\Jenny` owns both `C:\Codex\Wiki Files` and `.git`, has Modify through Authenticated Users and owner rights to read/change ACLs in the normal non-elevated Windows session. Administrators Full Control is inactive in that session; sandbox `.git` write restrictions are separate. No permission repair is needed from this evidence.
+- Firewall: local report confirmed Domain, Private and Public profiles all enabled. The query succeeded outside the sandbox. No firewall/security settings were changed.
 
 ## Remaining gates and continuation
 
-- Obtain explicit read-only repo ownership/ACL and firewall status results before closing those checklist items; the partial report supplied here does not include their values. Git author and canonical Obsidian vault checks are now confirmed above.
+- Local installation checklist checks for repo ownership/ACLs, firewall, Git author and canonical Obsidian vault are now verified above. Calendar connector and managed LibreOffice limitations remain disclosed; no unattended service-host role is requested for JENNYS.
 - Target source/installed-skill refresh only after the approved publication/update procedure; no pull over dirty target work.
 - Workstation role is confirmed above. No specialized hosted PR/Min PR Set ownership duplication is needed. Verify approved connector resource scopes and disclose their actual identities before business use; do not silently substitute a Jenny identity or expand permissions.
 - Browser and presentation smoke tests passed above. Connector access was reported verified for the resources checked, not universally for every resource. Calendar connector remains unavailable; no email, payment or workbook posting smoke test is authorized.
 - Unattended cross-machine messaging remains a separate validation gate; prior assisted recovery is not proof of automatic wake-up.
-- Computers owns authoritative inventory/readiness. Its expected `config\pr-messaging-manifests\computers.json` was absent when inspected; no automatic handoff/delivery is claimed and no substitute task or manifest was created. Prepare the handoff after reconciling remaining facts; this report does not mark JENNYS fully Ready.
+- Computers owns authoritative inventory/readiness. Its expected `config\pr-messaging-manifests\computers.json` was absent when inspected; no automatic handoff/delivery is claimed and no substitute task or manifest was created. The handoff below is prepared, not delivered.
 
-Next source action: obtain remaining local read-only checks and connector-scope results, integrate them here, then prepare the Computers inventory/readiness handoff. A Create PR handoff is needed only if Wes later requests dedicated room/chat setup. No repeated installation is needed for the already verified apps.
+## Prepared Computers handoff and publication continuation
+
+- Destination: existing Computers task `019f96e9-c663-7550-bf20-5829f6cb6c88`, per current routing map. Request: reconcile its JENNYS inventory using this report; preserve unknown hardware details and distinguish local verification from unrestricted/automated readiness. No owner files were edited here.
+- Outcome to record: JENNYS / Jenny / `C:\Users\Jenny`; Windows 11 Pro; intended business identity Jenny@BuyYourHomeLLC.com; shared GitHub BuyYourHome; general office/Jenny's Drawings/property workstation, no specialized hosted PR. Core apps, canonical Wiki Files project/vault, managed commands, exact local skill checks, synthetic document/spreadsheet/browser/presentation tests, active third-party protection and enabled firewall verified with the specific limitations above.
+- Remaining rollout step: publish the approved shared-main queue, then perform a safe target fetch/fast-forward and skill sync only from a clean target checkout, and verify the fresh default-cwd session/hashes. Do not repeat installations or change accounts/security/automation merely to update source instructions.
+- Publication decision `CE-JENNYS-PUBLISH-20261208-001`: source main was 16 ahead / 0 behind after live fetch before this closing evidence commit. The next queue includes this commit: 17 total, comprising Jenny/Codex Environment setup evidence/shared-account policy and existing Haig Point documentation. Dashboard edits remain uncommitted and excluded. No push is authorized by this report itself. If the queue changes, re-review before publishing.
+- Resume on exact approval: revalidate queue and remote ancestry, push without force, verify GitHub, then guide the clean target update and reconcile the Computers delivery path. Calendar access is not invented and the original assisted wake tests are not replayed.
