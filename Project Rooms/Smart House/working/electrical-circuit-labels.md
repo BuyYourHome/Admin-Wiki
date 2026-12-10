@@ -33,7 +33,7 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 | 21 | Laundry room ground-fault receptacle | Identified by Wes in later November 16 dictation. Supersedes the original pantry label. |
 | 22 | Right kitchen outlets | Identified by Wes on November 23, replacing the earlier tentative additional-kitchen-outlets label. |
 | 23 | AC compressor | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 25; pole/handle arrangement remains unverified. |
-| 24 | Hall Bath; vanity light controlled by the middle switch in the bathroom's three-gang switch box | Confirmed by Wes in the later November 16 test and reconfirmed on November 23. On December 10 Wes added that the bathroom has a three-gang switch box and its middle switch controls the vanity light. Left/right switch functions and other served lights/receptacles remain unspecified. |
+| 24 | Hall Bath; vanity light controlled by the middle switch and fan controlled by the third switch in the bathroom's three-gang switch box | Confirmed by Wes in the later November 16 test and reconfirmed on November 23. On December 10 Wes identified the middle switch as the vanity light and the third switch as the fan, explicitly confirming the fan is on the same circuit 24. The first switch's function and other served lights/receptacles remain unspecified. |
 | 25 | AC compressor | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 23; pole/handle arrangement remains unverified. |
 | 26 | Jacuzzi tub | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. |
 | 27 | Clothes dryer | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 29; pole/handle arrangement remains unverified. |
@@ -43,7 +43,7 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 
 ## Circuit detail intake — 2026-12-10
 
-Wes explicitly added this note to circuit 24: the Hall Bath has a three-gang light-switch box, with the middle switch controlling the vanity light. No function was supplied for the left or right switches; their loads and circuit assignments are not inferred. This updates the internal record only; no new printout, email, website publication or device action was requested.
+Wes explicitly added these notes to circuit 24: the Hall Bath has a three-gang light-switch box, with the middle switch controlling the vanity light and the third switch controlling the fan. When asked whether to add the fan to circuit 24, Wes confirmed, “Yes, same circuit.” The first switch's function remains unspecified. Preserve “third” as dictated; physical left/right orientation was not separately established. This updates the internal record only; no new printout, email, website publication or device action was requested.
 
 ## Label revision intake — 2026-11-23
 
