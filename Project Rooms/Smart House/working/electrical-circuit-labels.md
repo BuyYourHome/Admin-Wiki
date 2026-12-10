@@ -25,7 +25,7 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 | 13 | Stove | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 15; pole/handle arrangement remains unverified. |
 | 14 | Kitchen counter | Initial label remains unconfirmed. On November 23 Wes said this circuit has not been found coming out anywhere; print the unresolved note below in red. |
 | 15 | Stove | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 13; pole/handle arrangement remains unverified. |
-| 16 | Light in front of the stairs; discussed attic switch; Master Bath fan; office fan and lights; lights in back bedrooms 2 and 3; backyard outdoor lights; right kitchen light | Confirmed by Wes, replacing the initial kitchen-counter GFI label. November 16 additions: Master Bath fan; office fan and lights (corrected from “foyer”); back-bedroom lights, explicitly numbered bedrooms 2 and 3. On November 18 he added the backyard outdoor lights. On November 23 he retained everything already listed and added the right kitchen light. GFI protection has not been confirmed. |
+| 16 | Light in front of the stairs; discussed attic switch; Master Bath fan / Master Water Closet fan switch and wire for its planned light; office fan and lights; lights in back bedrooms 2 and 3; backyard outdoor lights; right kitchen light | Confirmed by Wes, replacing the initial kitchen-counter GFI label. November 16 additions: Master Bath fan; office fan and lights (corrected from “foyer”); back-bedroom lights, explicitly numbered bedrooms 2 and 3. On November 18 he added the backyard outdoor lights. On November 23 he retained everything already listed and added the right kitchen light. On December 10 he recorded a Master Water Closet switch controlling the fan and a loose wire to be used for its light, clarifying that these Master Bathroom notes belong to circuit 16. The light connection is planned. GFI protection has not been confirmed. |
 | 17 | Dining room receptacle | Identified by Wes on November 23; he explicitly noted that this replaces the previously unidentified entry. |
 | 18 | Unknown | On November 23 Wes explicitly said this circuit is still unknown, superseding the original tentative dining-room-receptacles guess. Not designated spare or disconnected. |
 | 19 | Furnace | Identified by Wes on November 23, replacing the previously unknown entry. Furnace type/fuel not specified. |
@@ -50,6 +50,10 @@ Wes identified the Hall Bath three-gang switch box under circuit 24. The second 
 | 1 | Reserved for future Hall Bath LED lights. |
 | 2 (middle) | Controls the vanity light. |
 | 3 | Previously controlled the fan; planned change to two can lights over the tub and one light in the water closet (three lights total). |
+
+### Master Water Closet — circuit 16
+
+Wes reported a switch in the Master Water Closet that controls its fan, and a loose wire that will be used to control the light there. When the assistant initially treated the light wire's circuit as unconfirmed, Wes corrected it: “No, you already confirmed the circuit 16 is for the master bathroom.” Keep both notes under circuit 16 as Wes clarified. The fan switch is an identified use; the loose wire's light-control use is planned, not a completed light connection. No switch-position or gang count was supplied for this box.
 
 ## Label revision intake — 2026-11-23
 
