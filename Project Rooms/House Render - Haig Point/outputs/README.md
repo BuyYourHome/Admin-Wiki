@@ -1,8 +1,21 @@
 # Haig Point outputs
 
+## Seventh review: southeast pantry and southwest perspective
+
+Wes reviewed the sixth eye-level set and said the northwest perspective is the strongest reference. He asked for a southeast pantry door wall at 45 degrees between the west-wall coffee station and the perpendicular south-wall cabinet run, and for a southwest view with a square east/window wall, parallel island and floor axes, and less left-to-right compression. The southeast and southwest views below are new photo-style concept studies using the corrected Home Designer plan and the shared geometry guides. Northeast and northwest are carried forward unchanged from the sixth review.
+
+| View | Local review file | SHA-256 | Lineage and status |
+| --- | --- | --- | --- |
+| Northeast | haig-point-ne-eye-review6-20261209.png | 448263DC42FAC47698BD68126C53C920B1938727760B65CD3B15964286AEE288 | Sixth review, unchanged. |
+| Southeast | haig-point-se-eye-review7b-20261210.png | 158CFA870A97EF3A781C30CBA3622A4FBF6A34CC5B724BF796FD8BB045C7DC15 | Sixth southeast + Home Designer plan + southeast geometry guide → imagegen `exec-a2fbafe5-d2b6-46fe-baf4-435804c9b3f1.png` → far-end stool study `exec-36791490-b6b3-44bb-902b-d1677ed732a1.png`; new review candidate. |
+| Southwest | haig-point-sw-eye-review7b-20261210.png | D5437A20072856CB066DE5AB1C61E9119E178DF3383E10EC8F2405952E4F6870 | Southwest geometry guide + Home Designer plan → photo study `exec-02b840a4-db14-4ef6-95e4-99d2ed9abe0b.png` → second range/mudroom `exec-400d821c-1c08-4868-9c49-460a3b08046d.png` → far-end stools `exec-76bb90e8-48c3-4ead-9633-a7e926be5dbc.png`; new review candidate. |
+| Northwest | haig-point-nw-eye-review6-20261209.png | CFB427F6B9181A3D340D86C9F304DD2BB8521EC4F15682A2D2DE9F719ABF5FD4 | Sixth review, unchanged; Wes called this perspective the most accurate. |
+
+The seventh-review files are in the local review folder listed below. The southeast image shows a distinct pantry door plane and adjacent cabinet turns, but its angle is an AI visual approximation, not a verified 45-degree projection. The southwest image reads more square and includes both opposing ranges and the mudroom passage, but the refrigerator still reads too flat for its required 45-degree corner. Do not treat either image as measured geometry; the Home Designer plan controls placement. The earlier sixth review remains available for comparison. No owner selection, external archive migration, Teams copy, or GitHub push has occurred.
+
 ## Sixth review: eye-level views using corrected plan geometry
 
-Wes directed a return to the established human-height camera views, using the corrected Home Designer plan only for geometry. The four images below are current eye-level photo-style review concepts. Each was generated with its matching Home Designer corner export as the geometry reference and the earlier fourth eye-level view as the camera and finish reference. The AI process did not hold every angle exactly: the southwest refrigerator still reads too flat relative to the model's 45-degree corner. The Home Designer plan and unaltered 3D exports control geometry if these images disagree. These are not measured or construction-ready images.
+Wes directed a return to the established human-height camera views, using the corrected Home Designer plan only for geometry. The four images below are prior eye-level photo-style review concepts. Each was generated with its matching Home Designer corner export as the geometry reference and the earlier fourth eye-level view as the camera and finish reference. The AI process did not hold every angle exactly: the southwest refrigerator still reads too flat relative to the model's 45-degree corner. The Home Designer plan and unaltered 3D exports control geometry if these images disagree. These are not measured or construction-ready images.
 
 | View | Local review file | SHA-256 | Source lineage |
 | --- | --- | --- | --- |
