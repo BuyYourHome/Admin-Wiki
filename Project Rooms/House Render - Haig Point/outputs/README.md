@@ -1,5 +1,18 @@
 # Haig Point outputs
 
+## Ninth review: aligned four-view presentation
+
+Wes reviewed the eighth set and called northeast perfect and southwest very good. Those two images are carried forward unchanged so their approved composition is not lost. He asked for southeast to put the French doors on the correct side of the sink, align the wood tabletop with its legs and lower shelf, show the pantry and refrigerator on their 45-degree corners, and show only a wall through the living arch. He asked for northwest to restore actual French doors and matching stools, and reduce the exaggerated coffee station. Built-in image generation revised southeast and northwest using the corrected Home Designer plan and approved views as references. The four files form one local eye-level review set; none is owner-selected as final.
+
+| View | Local review file | SHA-256 | Lineage and review status |
+| --- | --- | --- | --- |
+| Northeast | haig-point-ne-eye-review9-20261210.png | 91584823076B25F0F5875705CA9413FA694ECFFA13B6D79008FBF4120A006775 | Eighth northeast carried forward unchanged; Wes called it perfect. |
+| Southeast | haig-point-se-eye-review9-20261210.png | A8ADF0BB02D51858D95A8DBF8982A98984E64E4B7B2EE05135673678F4D448B7 | Eighth southeast + corrected Home Designer plan + approved southwest finish reference → `exec-ee45b4a8-0948-4550-b12a-aa6430efddc7.png` → focused corner-angle study `exec-9b45e333-846d-4081-bae7-a294b4315b4c.png`. French doors now read beyond the sink on the same wall, the arch shows a plain wall, and the island reads straighter. Pantry and refrigerator angles remain visually uncertain. |
+| Southwest | haig-point-sw-eye-review9-20261210.png | C0D16424BD1F8DD8AEF8854F9429D9D2F3C632A2AD45CFE20700278D47F15FBF | Eighth southwest carried forward unchanged; Wes called it very good. |
+| Northwest | haig-point-nw-eye-review9-20261210.png | E71C1A381FB9457CE9934A41F102C7DBCB71FEB88148A448D46DDCF858F36F9A | Eighth northwest + approved northeast stool reference + corrected Home Designer plan → `exec-681c10d8-be0e-4e5d-a8d0-1eef3a7eff12.png`. Standard-height French doors, round padded stools, and a compact coffee station are visible. |
+
+The local review folder is `C:\Users\wesbr\.codex\visualizations\2026\12\05\01a2478e-38b3-7c70-8c12-b6c0966b3c80`. A new eye-level Home Designer geometry reference, `haig-point-se-hd-eye-geometry-20261210.png`, was exported there from the current autosaved plan for comparison, not as a presentation render. The AI southeast image still does not convincingly show the pantry door and refrigerator at their measured 45-degree positions. The northwest pantry also reads flatter than the plan. These are photo-style concept studies, not exact model projections or construction documents; the corrected Home Designer plan governs geometry. No Teams copy, external archive migration or GitHub push occurred.
+
 ## Eighth review: corrected view directions and diagonal cameras
 
 Wes clarified the camera directions after reviewing the seventh set. The prior file named southwest is mainly a west-to-east view, and the prior file named northwest is mainly a north-to-south view; those filenames are preserved for lineage, but neither image is a true diagonal corner camera. Wes said the prior northwest image has the most accurate components. The eighth set uses the shared 3D camera guides for new diagonal southwest and northwest photo-style studies, revises southeast for a compact coffee station and a more distinct pantry face, and removes the extra mudroom bay from northeast. The Home Designer plan remains the placement reference. These images are review concepts, not measured geometry or owner-selected designs.
