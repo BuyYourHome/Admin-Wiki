@@ -1,0 +1,42 @@
+# Release 0.4.14 — pinned manager bundle
+
+Local candidate built on 5576b851. Not pushed or deployed. Retains destination-scoped ConditionalClaim with case-insensitive task-ID matching, full fresh in-lock queue read, target hash validation, atomic attempts, destination holds, ambiguous-submission protections, candidate order and existing time limits.
+
+## Runtime package
+
+The installer creates a new version directory rather than updating 0.4.13 in place. Existing 0.4.14 config makes UpgradeLive fail ReleaseAlreadyInstalled, avoiding overwrite of the active package. The installed worker config points to `releases\0.4.14\manager-bundle\Manage-ProjectRoomMessage.ps1`.
+
+The complete executable dependency set for that manager is included with the same relative layout: Message-Integrity.ps1, low-token/Common.ps1, low-token/Canary.Guards.ps1, and low-token/Manager.Extensions.ps1. None of these loads code from the checkout. The bundle digest is SHA-256 over the ordered filenames and each file's SHA-256. Missing files and reparse points are rejected. Config pins manager_bundle_sha256 and the top-level manager SHA-256; the installed worker's package hash also includes the bundle digest.
+
+The worker validates the bundle during preflight, before queue List or claim, and again before each manager call. Invoke-ManagerCommand validates the expected local bundle path and digest before executing it. The production adapter validates it before its final manager read. A missing/changed dependency fails closed. Installed config and package pins remain protected local runtime state; ordinary ticks never regenerate them.
+
+The signed Codex executable remains a separate guard. UpgradeLive reviews its normal-user registered package identity, location, manifest, Authenticode signer, version behavior and stable hash via Get-LtReviewedCli. Its exact path and SHA-256 remain pinned independently. Adapter invocation continues to reject CliExecutableMissing and CliReleaseMismatch before submission. No binary is copied to an obsolete path and no pin is hand-edited.
+
+After verified installation of 0.4.14, changes to executable code in the Git checkout cannot change this worker's loaded manager or dependencies. The manifest/client registration data remain intentionally live data subject to existing claim-time checks. This guarantee does not apply to another worker still running 0.4.13.
+
+## First OFFICEASSIST upgrade from 0.4.13 — future authorized maintenance only
+
+1. Keep OFFICEASSIST paused at the upgrade step now. Do not run this sequence without separate rollout authorization. Do not change its task, pull its checkout, or stop a running tick during candidate preparation.
+2. Before changing any active checkout file, capture the old scheduled action/XML, config/package hashes, CLI path/hash, manager and dependency bytes/hashes, owner/generation, destination pins and production state/journal paths. Keep existing journal and markers in place.
+3. In the authorized maintenance window, disable new triggers for `BYH PR Messaging Worker - OFFICEASSIST`. Let every running instance finish. Do not call Stop-ScheduledTask or kill PowerShell. A disabled task is not necessarily idle: verify Task Scheduler registered-task GetInstances(0).Count is zero, and verify any child manager process is finished. Do not close SMB handles. If a manager is still active or evidence is uncertain, stop the rollout at this gate.
+4. Reconcile every uncertain claim against the exact authoritative record, attempts, receipts and local journal/submission markers before resuming transport. Zero reported claims is not proof of zero central writes. Do not retry an uncertain message or modify attempts as a test. An unresolved condition blocks resumption.
+5. Only after quiescence and reconciliation, update the active checkout to the separately approved published release commit. The old 0.4.13 worker must not run across this change: its canonical dependency files are unpinned and a pull can activate them immediately.
+6. Under normal OfficeAssistLogin, verify the separate old CLI pin exists and hashes correctly. Review the currently installed registered signed CLI with the guarded installer. If the path is missing or review fails, leave the upgrade blocked. Refresh a CLI pin only via guarded UpgradeLive.
+7. Run canonical Install-LowTokenWorker.ps1 with `-Action UpgradeLive -ExpectedMachine OFFICEASSIST -DispatcherTaskId 01a09d84-a309-7591-a790-e770fcb53dee -LegacyAutomationId officeassist-morning-email-summary-and-instruction-monitor`. This version recognizes 0.4.13 as a source, preserves owner/generation/state/journal/pins and uses a new 0.4.14 directory. The installer disables new ticks and waits for registered running instances before switching the task action. It enables the task after a successful switch, so all uncertainty must already be reconciled before invoking it.
+8. Require LiveUpgraded, release 0.4.14, manager_path beneath the new version directory, correct bundle/package/manager/adapter hashes and independently reviewed CLI path/hash. Compare the captured owner generation, state/journal, destinations, task principal/identity, hidden launcher, Live mode and one-minute schedule. Verify canonical queue access under the normal user and two natural ticks. Do not force runs, create test production records or retry invoices. Successful empty ticks do not establish recipient delivery or business completion.
+
+An installer failure during the first transition can restore the old action and re-enable it. Because 0.4.13 loads checkout dependencies, the maintenance owner must keep the old checkout unchanged until quiescence, retain a complete old-code snapshot, and keep transport gated if failure leaves that old action pointing at a changed checkout. Automatic old-action restoration alone is not safe recovery across this boundary.
+
+## Verified-package restoration
+
+For future bundle-based versions, `RestorePrevious -PreviousConfigPath <exact previous version's low-token\config.json>` validates the previous bundle, worker package, manager, adapter, CLI hash, current normal-user signed CLI review, identity/generation/state location and exact destination pins before switching only the task action. It waits for active task instances and revalidates the previous package immediately before switching. No owner, queue, journal or submission-marker reset occurs. Missing or changed previous dependencies/CLI block restoration. A failed switch restores the original action; no package is overwritten.
+
+This action deliberately refuses an unbundled 0.4.13 config (PreviousPackageNotBundled). First-transition recovery to 0.4.13 therefore requires a separately reviewed maintenance recovery restoring the complete captured checkout dependency set plus the old package/config/action while new ticks remain prevented. Reconcile uncertainty and verify the old CLI before resuming. If those checks cannot pass, remain gated and repair forward. Do not use legacy `Rollback`, which removes the worker/owner, as a previous-package restore.
+
+## Verification scope
+
+Test-ManagerBundle uses isolated version directories and a synthetic queue. It tests checkout changes versus installed behavior, Live preflight rejection of every missing/changed bundled dependency with zero queue reads/claims/submissions, previous-package selection and successful reads after current-package damage, and rejection of a damaged previous bundle. It also executes the installer RestorePrevious block with mocked task APIs and verifies that only the task action switches to the verified previous package after the idle gate. No live Scheduled Task is switched by tests. Installer package/CLI and preservation guards are covered by the dispatcher suites.
+
+Windows PowerShell 5.1.26100.10248 verification: **353 passed, 0 failed**. Totals: worker 69, serialized recovery/concurrency 42, integrity/closure 77, one-shot canary guards 34, diagnostics 8, enrollment 26, destination enrollment 19, installer/CLI 16, newest-first 3, obsolete retirement 30, destination-scoped claims 7, readiness evidence 8, manager-bundle/restoration 14. The final worker and serialized suites ran against unchanged source. Initial sandbox package-access/long-path issues and tests invalidated by concurrent source edits were corrected and rerun. Timings remain fixture-only evidence.
+
+Local fixture improvements do not prove the production SMB timeout is fixed. No OFFICEASSIST action or production queue access is part of this release preparation.

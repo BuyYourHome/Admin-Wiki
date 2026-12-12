@@ -56,7 +56,53 @@ function Assert-LtUnder([string]$Path,[string]$Root) {
 function Get-LtPackageHash([string]$Directory) {
     $parts=@(Get-ChildItem -LiteralPath $Directory -File|Where-Object {$_.Extension -in @('.ps1','.vbs')}|Sort-Object Name|ForEach-Object{$_.Name+':'+(Get-FileHash -LiteralPath $_.FullName).Hash})
     $parts+=@('Message-Integrity.ps1:'+(Get-FileHash -LiteralPath (Join-Path $Directory '..\Message-Integrity.ps1')).Hash)
+    $bundle=Join-Path $Directory '..\manager-bundle'
+    if(Test-Path -LiteralPath $bundle){$parts+=@('manager-bundle:'+(Get-LtManagerBundleHash $bundle))}
     Get-LtSha256 ($parts -join "`n")
+}
+function Get-LtManagerBundleHash([string]$Directory) {
+    $root=[IO.Path]::GetFullPath($Directory)
+    $parts=@()
+    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1')){
+        $path=Join-Path $root $relative
+        if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'ManagerDependencyMissing'}
+        $walk=$path
+        while($walk.Length -ge $root.Length){
+            if((Get-Item -LiteralPath $walk -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'ManagerDependencyReparsePoint'}
+            $walk=Split-Path -Parent $walk
+        }
+        $parts+=@($relative+':'+(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)
+    }
+    Get-LtSha256 ($parts -join "`n")
+}
+function Assert-LtManagerBundle($Config,[string]$Package) {
+    $bundle=[IO.Path]::GetFullPath((Join-Path $Package '..\manager-bundle'))
+    $expected=Join-Path $bundle 'Manage-ProjectRoomMessage.ps1'
+    if([string]$Config.manager_path -cne $expected -or [string]$Config.manager_bundle_sha256 -cnotmatch '^[0-9a-f]{64}$'){throw 'ManagerBundleIdentityMismatch'}
+    if((Get-LtManagerBundleHash $bundle) -cne $Config.manager_bundle_sha256){throw 'ManagerDependencyMismatch'}
+}
+function Install-LtManagerBundle([string]$Source,[string]$ReleaseRoot) {
+    $bundle=Join-Path $ReleaseRoot 'manager-bundle'
+    New-Item -ItemType Directory -Path (Join-Path $bundle 'low-token') -Force|Out-Null
+    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1')){
+        Copy-Item -LiteralPath (Join-Path $Source $relative) -Destination (Join-Path $bundle $relative) -Force
+    }
+    [pscustomobject]@{path=[IO.Path]::GetFullPath((Join-Path $bundle 'Manage-ProjectRoomMessage.ps1'));sha256=Get-LtManagerBundleHash $bundle}
+}
+function Get-LtVerifiedPreviousPackage([string]$ConfigPath,$Current) {
+    $previous=Read-LtJson $ConfigPath
+    $package=Split-Path -Parent ([IO.Path]::GetFullPath($ConfigPath))
+    if(!$previous.manager_bundle_sha256){throw 'PreviousPackageNotBundled'}
+    foreach($field in @('owner','generation','expected_machine','expected_sid','dispatcher_task_id','state_directory','queue_path','client_path','manifest_directory')){
+        if([string]$previous.$field -cne [string]$Current.$field){throw 'PreviousPackageIdentityMismatch'}
+    }
+    if(($previous.destinations|ConvertTo-Json -Depth 12 -Compress) -cne ($Current.destinations|ConvertTo-Json -Depth 12 -Compress)){throw 'PreviousPackagePinsMismatch'}
+    Assert-LtManagerBundle $previous $package
+    if((Get-LtPackageHash $package) -cne $previous.package_sha256 -or (Get-FileHash -LiteralPath $previous.manager_path).Hash -ine $previous.manager_sha256 -or
+        $previous.adapter_path -cne (Join-Path $package 'Invoke-CodexQueueAdapter.ps1') -or (Get-FileHash -LiteralPath $previous.adapter_path).Hash -ine $previous.adapter_sha256){throw 'PreviousPackageHashMismatch'}
+    if(!(Test-Path -LiteralPath $previous.cli_path -PathType Leaf)){throw 'CliExecutableMissing'}
+    if((Get-FileHash -LiteralPath $previous.cli_path).Hash -ine $previous.cli_sha256){throw 'CliReleaseMismatch'}
+    $previous
 }
 function Assert-LtFixture([string]$Root,[string[]]$Paths) {
     if ([string]::IsNullOrWhiteSpace($Root) -or $Root.StartsWith('\\')) { throw 'FixtureRootRequired' }

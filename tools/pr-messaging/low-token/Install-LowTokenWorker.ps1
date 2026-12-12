@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Stage','StartValidation','PromoteLive','UpgradeLive','EnrollValidationDestination','Rollback')]
+    [ValidateSet('Plan','Stage','StartValidation','PromoteLive','UpgradeLive','RestorePrevious','EnrollValidationDestination','Rollback')]
     [string]$Action='Plan',
     [string]$ExpectedMachine='WES-VIDEOEDITOR',
     [string]$DispatcherTaskId='01a05d0c-8031-7d92-9474-ab2330008ddb',
@@ -12,10 +12,11 @@ param(
     [string]$ExpectedManifestSha256,
     [string]$ExpectedValidationPayloadHash,
     [string]$ExpectedConfigSha256,
-    [string]$ExpectedOwnerGeneration
+    [string]$ExpectedOwnerGeneration,
+    [string]$PreviousConfigPath
 )
 $ErrorActionPreference='Stop'
-$release='0.4.13'
+$release='0.4.14'
 $queue='\\WES-VIDEOEDITOR\BYH-PRMessaging$'
 $task="BYH PR Messaging Worker - $ExpectedMachine"
 $root=Join-Path $env:LOCALAPPDATA "BuyYourHome\PRMessaging\low-token\releases\$release"
@@ -45,6 +46,16 @@ function Get-LtTaskStructure($ScheduledTask) {
         principal=[ordered]@{user_id=[string]$ScheduledTask.Principal.UserId;logon_type=[string]$ScheduledTask.Principal.LogonType;run_level=[string]$ScheduledTask.Principal.RunLevel}
         settings=[ordered]@{hidden=[bool]$ScheduledTask.Settings.Hidden;multiple_instances=[string]$ScheduledTask.Settings.MultipleInstances;execution_time_limit=[string]$ScheduledTask.Settings.ExecutionTimeLimit;start_when_available=[bool]$ScheduledTask.Settings.StartWhenAvailable}
     }
+}
+function Wait-LtWorkerTaskIdle([string]$TaskName) {
+    # A disabled task can still have a running instance. Query the instances,
+    # rather than treating the task's Disabled state as evidence of quiescence.
+    $scheduler=New-Object -ComObject 'Schedule.Service'
+    $scheduler.Connect()
+    $registered=$scheduler.GetFolder('\').GetTask($TaskName)
+    $deadline=[DateTime]::UtcNow.AddSeconds(60)
+    while($registered.GetInstances(0).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 250}
+    if($registered.GetInstances(0).Count -gt 0){throw 'LiveWorkerDidNotBecomeIdle'}
 }
 
 if($Action -eq 'Plan'){
@@ -91,8 +102,33 @@ if($Action -eq 'EnrollValidationDestination'){
     return
 }
 
+if($Action -eq 'RestorePrevious'){
+    $scheduled=Get-ScheduledTask -TaskName $task -ErrorAction Stop
+    $current=Read-LtJson $configPath
+    $releases=Join-Path $env:LOCALAPPDATA 'BuyYourHome\PRMessaging\low-token\releases'
+    Assert-LtUnder $PreviousConfigPath $releases
+    if([IO.Path]::GetFullPath($PreviousConfigPath) -ceq [IO.Path]::GetFullPath($configPath)){throw 'PreviousPackageMustDiffer'}
+    if([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $current.expected_sid){throw 'LiveSourceWindowsIdentityMismatch'}
+    $owner=Read-LtJson $ownerPath
+    if($owner.mode -cne 'Live' -or $owner.owner -cne $current.owner -or $owner.generation -cne $current.generation -or $owner.task_id -cne $DispatcherTaskId -or $current.expected_machine -cne $ExpectedMachine -or $owner.sid -cne $current.expected_sid){throw 'LiveSourceOwnerMismatch'}
+    $previous=Get-LtVerifiedPreviousPackage $PreviousConfigPath $current
+    # Reuse the signed normal-user review; rollback cannot resurrect a vanished CLI.
+    $reviewedCli=Get-LtReviewedCli
+    if($reviewedCli.path -cne $previous.cli_path -or $reviewedCli.sha256 -ine $previous.cli_sha256){throw 'PreviousCliReviewMismatch'}
+    Disable-ScheduledTask -TaskName $task|Out-Null
+    try{
+        Wait-LtWorkerTaskIdle $task
+        $previous=Get-LtVerifiedPreviousPackage $PreviousConfigPath $current
+        $restoredAction=New-LtWorkerTaskAction (Split-Path -Parent $PreviousConfigPath) $PreviousConfigPath 'Live'
+        Set-ScheduledTask -TaskName $task -Action $restoredAction|Out-Null
+    }catch{Set-ScheduledTask -TaskName $task -Action $scheduled.Actions|Out-Null;throw}
+    finally{Enable-ScheduledTask -TaskName $task|Out-Null}
+    [pscustomobject]@{status='PreviousPackageRestored';config_path=$PreviousConfigPath;release=$previous.release;generation_preserved=$previous.generation;state_directory=$previous.state_directory}|ConvertTo-Json
+    return
+}
 if($Action -eq 'UpgradeLive'){
-    $sourceRelease=@($release,'0.4.11','0.4.10','0.4.9','0.4.8','0.4.7','0.4.6','0.4.5','0.4.4','0.4.3','0.4.2','0.4.1','0.4.0')|Where-Object {Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "BuyYourHome\PRMessaging\low-token\releases\$_\low-token\config.json")}|Select-Object -First 1
+    if(Test-Path -LiteralPath $configPath){throw 'ReleaseAlreadyInstalled'}
+    $sourceRelease=@($release,'0.4.13','0.4.12','0.4.11','0.4.10','0.4.9','0.4.8','0.4.7','0.4.6','0.4.5','0.4.4','0.4.3','0.4.2','0.4.1','0.4.0')|Where-Object {Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "BuyYourHome\PRMessaging\low-token\releases\$_\low-token\config.json")}|Select-Object -First 1
     if([string]::IsNullOrWhiteSpace($sourceRelease)){throw 'LiveSourceConfigMissing'}
     $oldRoot=Join-Path $env:LOCALAPPDATA "BuyYourHome\PRMessaging\low-token\releases\$sourceRelease"
     $oldPkg=Join-Path $oldRoot 'low-token';$oldConfigPath=Join-Path $oldPkg 'config.json'
@@ -108,21 +144,19 @@ if($Action -eq 'UpgradeLive'){
     $scheduledBefore=Get-LtTaskStructure $scheduled
     $reviewedCli=Get-LtReviewedCli
     Disable-ScheduledTask -TaskName $task|Out-Null
-    $deadline=[DateTime]::UtcNow.AddSeconds(60)
-    while((Get-ScheduledTask -TaskName $task).State -eq 'Running' -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 250}
-    if((Get-ScheduledTask -TaskName $task).State -eq 'Running'){
-        Enable-ScheduledTask -TaskName $task|Out-Null
-        throw 'LiveWorkerDidNotBecomeIdle'
-    }
+    try{Wait-LtWorkerTaskIdle $task}catch{Enable-ScheduledTask -TaskName $task|Out-Null;throw}
     try{
         New-Item -ItemType Directory -Path $pkg -Force|Out-Null
         foreach($f in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $pkg $f) -Force}
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1') -Force
+        $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
         . (Join-Path $pkg 'Common.ps1')
         $cfg=$oldCfg
         $cfg.release=$release
         $cfg.max_tick_seconds=180
-        $cfg.manager_sha256=(Get-FileHash 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1').Hash
+        $cfg.manager_path=$managerBundle.path
+        $cfg|Add-Member manager_bundle_sha256 $managerBundle.sha256 -Force
+        $cfg.manager_sha256=(Get-FileHash -LiteralPath $cfg.manager_path).Hash
         $cfg.adapter_path=Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1'
         $cfg.adapter_sha256=(Get-FileHash $cfg.adapter_path).Hash
         $cfg.cli_path=$reviewedCli.path
@@ -187,8 +221,12 @@ if($Action -eq 'Stage'){
     New-Item -ItemType Directory -Path $pkg,$state -Force|Out-Null
     foreach($f in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $pkg $f) -Force}
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1') -Force
+    $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
     . (Join-Path $pkg 'Common.ps1')
     $cfg=[ordered]@{schema_version=1;release=$release;expected_machine=$ExpectedMachine;expected_sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;owner=('low-token-'+$ExpectedMachine.ToLowerInvariant());generation=$release;dispatcher_task_id=$DispatcherTaskId;queue_path=$queue;manager_path='C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1';manager_sha256=(Get-FileHash 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1').Hash;client_path=$clientPath;manifest_directory=$manifestDirectory;state_directory=$state;powershell_path=$ps;max_tick_seconds=180;queued_receipt_warning_seconds=600;adapter_kind='CodexQueue';adapter_path=(Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1');adapter_sha256=(Get-FileHash (Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1')).Hash;cli_path=$cli;cli_sha256=$reviewedCli.sha256;destinations=@($destinations|Sort-Object project_room,task_id)}
+    $cfg.manager_path=$managerBundle.path
+    $cfg.manager_sha256=(Get-FileHash -LiteralPath $cfg.manager_path).Hash
+    $cfg.manager_bundle_sha256=$managerBundle.sha256
     $cfg.package_sha256=Get-LtPackageHash $pkg
     Write-LtJson $configPath $cfg
     $taskAction=New-LtWorkerTaskAction $pkg $configPath 'Paused'

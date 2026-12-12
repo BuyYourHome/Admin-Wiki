@@ -1,5 +1,7 @@
 # Destination-scoped ConditionalClaim release candidate
 
+Historical candidate 5576b851. Superseded locally by the versioned candidate described in [[RELEASE-0.4.14]]. The load-path gap described below applies to 0.4.13, not to the new packaged manager.
+
 Candidate based on release 0.4.13 at ddcac37398175c8ea2c524d122ae7cbacff6f035. Local review only; no publication or deployment. Runtime version identifiers remain unchanged so this is a source candidate, not an installable independently versioned package. Assign a distinct release and verify installer source-version selection before eventual deployment; do not overwrite an installed 0.4.13 package.
 
 The manager keeps its full fresh queue read inside the exclusive lock, then uses `-ieq` to select records for the target task before constructing the fresh hold index. This matches the existing PowerShell hashtable's case-insensitive task-ID keys. Target hash, duplicate-attempt, version/configuration, atomic write, timeouts and candidate ordering remain unchanged.
