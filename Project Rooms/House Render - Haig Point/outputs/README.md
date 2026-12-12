@@ -1,5 +1,18 @@
 # Haig Point outputs
 
+## Eleventh review: two revised views, two preserved
+
+Wes approved the tenth southwest view and the corrected northwest candidate. This set carries both forward byte-for-byte and changes only northeast and southeast. The corrected Home Designer plan remains the placement reference; these are eye-level AI photo concepts, not Home Designer camera exports or measured projections.
+
+| View | Local review file | SHA-256 | Review status and lineage |
+| --- | --- | --- | --- |
+| Northeast | haig-point-ne-eye-review11-20261211.png | 018D5BE4FD066C733DBF4087246A2E5F3AD17213064E3860D27FC91ED1D0E009 | Tenth northeast → focused built-in imagegen edit `exec-9b3daeb1-6def-47be-8c82-f58228d75c5e.png`; one narrow stove-side cabinet, two-door coffee station and a closer stairwell beyond the arch. New review candidate. |
+| Southeast | haig-point-se-eye-review11-20261211.png | 6C41136E500569C166C87261D73D7621B2ADF2D336911656D674E2F309F0ACF2 | New built-in imagegen concept `exec-47771f41-5f19-45f4-a7ae-0692cecce8ad.png`, prompted from the corrected plan and owner corner instructions. Shows the pantry door on a distinct diagonal wall between the compact straight coffee wall and the perpendicular range wall, with the arch visible. French doors and mudroom passage are beyond this camera's frame; neither was moved in the plan. New review candidate; exact angles and clearances remain unverified in the AI image. |
+| Southwest | haig-point-sw-eye-review11-20261211.png | 9CAF402AEDC1FFCF6D10091F9A9BE72186C99184560174A68152AC63563EEE08 | Exact copy of tenth southwest, which Wes called perfect. No image change. |
+| Northwest | haig-point-nw-eye-review11-20261211.png | 90D1A80A80032FC167AE30004EE0A6D0DEB79F9EDDBE912E1A9A7E609B37C7A3 | Exact copy of the corrected wall-angle candidate `exec-e2ddfb79-beeb-4f68-92b9-0d11ab30937b.png`, which Wes then called correct. No further image change. |
+
+The four files are in `C:\Users\wesbr\.codex\visualizations\2026\12\05\01a2478e-38b3-7c70-8c12-b6c0966b3c80`. The southeast refrigerator's 45-degree setting and the pantry's precise 25-inch returns, 53-inch back walls and 24-inch door are plan/field dimensions, not verifiable from the photo concept. The straight wall openings are not visible in the new southeast crop. No Teams copy, external archive migration or GitHub push occurred.
+
 ## Tenth review: proportion and opening corrections
 
 Wes reviewed all four ninth-review images and authorized a rebuild. In northeast, shorten the back cabinet run right of the stove by one double-door section, reduce the coffee station from three base doors to two, and bring the stairwell seen through the living arch closer. In southeast, show a true diagonal pantry, remove the invented corner and false mudroom placement beside it, place the mudroom passage right of the visible stove and left of the French doors, use only two French-door leaves, and narrow the coffee station. In southwest, allow only one cabinet door left of the stove, remove glass sidelights from the two French-door leaves, narrow the refrigerator, and contract the apparent room. In northwest, restore the living arch right of the coffee station. The corrected Home Designer plan is the placement reference; imagegen produced one new eye-level photo-style image for each view.
