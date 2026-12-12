@@ -1,6 +1,11 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
+# This suite exercises an OFFICEASSIST-only guard using disposable files.
+# Child manager processes inherit this fixture machine identity; no live host is contacted.
+$savedFixtureMachine=$env:COMPUTERNAME
+$env:COMPUTERNAME='OFFICEASSIST'
+try {
 $source=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $root=Join-Path ([IO.Path]::GetTempPath()) ('byh-retirement-test-'+[guid]::NewGuid().ToString('N'))
 $queue=Join-Path $root 'queue';$code=Join-Path $root 'code'
@@ -95,3 +100,4 @@ foreach($fault in @('actor','owner','generation','mode','sid','machine','hash','
     $passed++;Write-Host ('PASS guard '+$fault)
 }
 [pscustomobject]@{passed=$passed;failed=0;fixture_root=$root;production_queue_accessed=$false}|ConvertTo-Json
+} finally { $env:COMPUTERNAME=$savedFixtureMachine }

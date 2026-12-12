@@ -349,7 +349,10 @@ function Invoke-LtManagerOperation {
         Start-PrIntegritySnapshot
         try{
             $freshIntegrity=@{}
-            $destinationHoldIndex=Get-LtDestinationHoldIndex $all $freshIntegrity
+            # Match the case-insensitive task-ID keys of the existing hold index.
+            # The complete inventory was freshly read under this exclusive lock.
+            $destinationRecords=@($all | Where-Object { [string]$_.destination.task_id -ieq [string]$r.destination.task_id })
+            $destinationHoldIndex=Get-LtDestinationHoldIndex $destinationRecords $freshIntegrity
             $reason=Test-LtRecord $r $client $manifests $env:COMPUTERNAME $Mode $MessageId $all $freshIntegrity $destinationHoldIndex
         }
         finally{Stop-PrIntegritySnapshot}

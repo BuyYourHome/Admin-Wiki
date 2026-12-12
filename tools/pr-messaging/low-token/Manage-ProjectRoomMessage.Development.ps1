@@ -113,6 +113,7 @@ function Write-JsonAtomic {
 
 function Invoke-WithQueueLock {
     param([scriptblock]$Operation)
+    $diagWait=[Diagnostics.Stopwatch]::StartNew()
     if (-not (Test-Path -LiteralPath $QueuePath)) { throw "Central PR messaging host is unavailable: $QueuePath" }
     $lockPath = Join-Path $QueuePath ".queue.lock"
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -124,8 +125,14 @@ function Invoke-WithQueueLock {
         catch [IO.IOException] { Start-Sleep -Milliseconds 200 }
     }
     if ($null -eq $stream) { throw "Timed out waiting for the cross-machine PR messaging lock." }
+    $diagWait.Stop()
+    $diagHold=[Diagnostics.Stopwatch]::StartNew()
+    $script:PrHashMetrics=[pscustomobject]@{calls=0;calculations=0;cache_hits=0;elapsed_ms=0.0}
     try { & $Operation }
-    finally { $stream.Dispose() }
+    finally {
+        $diagHold.Stop();$stream.Dispose()
+        $global:CCMetrics=[pscustomobject]@{lock_wait_ms=$diagWait.Elapsed.TotalMilliseconds;lock_hold_ms=$diagHold.Elapsed.TotalMilliseconds;hash_calls=$script:PrHashMetrics.calls;hash_calculations=$script:PrHashMetrics.calculations}
+    }
 }
 
 function Add-Event {
