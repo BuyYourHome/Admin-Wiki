@@ -1,0 +1,102 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
+$codeSource=Split-Path $release -Parent
+$installerText=Get-Content -Raw (Join-Path $release 'Install-LowTokenWorker.ps1')
+$blockStart=$installerText.IndexOf("if(`$Action -eq 'UpgradeLive')")
+$blockEnd=$installerText.IndexOf("if(`$Action -eq 'Rollback')",$blockStart)
+$upgradeBlock=$installerText.Substring($blockStart,$blockEnd-$blockStart)
+$script:transitionEvidence=@()
+foreach($scenario in @('success','bundle-failure','post-action-failure','idle-failure')){
+    Check ('first 0.4.13 upgrade has no trigger window '+$scenario) {
+        $f=Fixture
+        $checkout=Join-Path $f.root 'changed-checkout'
+        Copy-Item -LiteralPath $codeSource -Destination $checkout -Recurse
+        [IO.File]::AppendAllText((Join-Path $checkout 'low-token\Manager.Extensions.ps1'),"`r`n# checkout changed before upgrade")
+        $oldRoot=Join-Path $f.root 'BuyYourHome\PRMessaging\low-token\releases\0.4.13'
+        $oldPkg=Join-Path $oldRoot 'low-token'
+        New-Item -ItemType Directory -Path $oldPkg -Force|Out-Null
+        $files=@('Common.ps1','Process.ps1','Canary.Guards.ps1','Invoke-LowTokenWorker.ps1','Invoke-CodexQueueAdapter.ps1','Invoke-ManagerCommand.ps1','Invoke-LowTokenWorkerHidden.vbs')
+        # Materialize real 0.4.13 code; all runtime data and identities are synthetic.
+        foreach($relative in @('Message-Integrity.ps1')+@($files|ForEach-Object{'low-token/'+$_})){
+            $text=(& git -C (Split-Path (Split-Path $codeSource -Parent) -Parent) show ('5576b851^:tools/pr-messaging/'+$relative)) -join "`r`n"
+            if($LASTEXITCODE){throw 'LegacyFixtureSourceMissing'}
+            [IO.File]::WriteAllText((Join-Path $oldRoot $relative),$text,[Text.UTF8Encoding]::new($false))
+        }
+        $old=Read-LtJson $f.config;$old.release='0.4.13'
+        $old.manager_path=Join-Path $checkout 'Manage-ProjectRoomMessage.ps1';$old.manager_sha256=(Get-FileHash $old.manager_path).Hash
+        $old|Add-Member cli_path (Join-Path $f.root 'missing-old-codex.exe')
+        $old|Add-Member cli_sha256 ('A'*64)
+        $old.package_sha256=Get-LtPackageHash $oldPkg
+        $oldConfigPath=Join-Path $oldPkg 'config.json';Write-LtJson $oldConfigPath $old
+        $ownerPath=Join-Path $f.root 'owner.json'
+        Write-LtJson $ownerPath @{owner=$old.owner;generation=$old.generation;mode='Live';machine=$env:COMPUTERNAME;task_id=$f.source;sid=$old.expected_sid}
+        $recordPath=Join-Path $f.queue ('records\'+$f.id+'.json')
+        $r=Read-LtJson $recordPath;$r.state='Delivery Attempted';$r.attempt_count=1
+        $r.attempts=@(@{attempt_id='original-uncertain';outcome='Pending'})
+        Write-LtJson $recordPath $r
+        $journalPath=Join-Path $f.state 'journal.json';$markerPath=Join-Path $f.state 'original-marker.json'
+        Write-LtJson $journalPath @{entries=@(@{attempt_id='original-uncertain';phase='unresolved'})}
+        Write-LtJson $markerPath @{attempt_id='original-uncertain';submitted=$true}
+        $evidence=@{};foreach($path in @($recordPath,$journalPath,$markerPath,$oldConfigPath,$ownerPath)){$evidence[$path]=(Get-FileHash $path).Hash}
+        $newCli=Join-Path $f.root 'current-reviewed-cli.exe';[IO.File]::WriteAllText($newCli,'fixture only; never execute')
+        $reviewedHash=(Get-FileHash $newCli).Hash
+        $script:operations=[System.Collections.Generic.List[object]]::new()
+        $script:fixtureEnabled=$false;$script:fixtureStarts=0;$script:fixtureStructureReads=0
+        $script:fixtureAction=[pscustomobject]@{config='old-0.4.13'}
+        function Record-TaskOperation($Operation){
+            $script:operations.Add([pscustomobject]@{operation=$Operation;enabled=$script:fixtureEnabled})
+            if($script:fixtureEnabled){$script:fixtureStarts++}
+        }
+        function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=$script:fixtureAction;Settings=[pscustomobject]@{Enabled=$script:fixtureEnabled}}}
+        function Get-LtTaskStructure($ScheduledTask){
+            $script:fixtureStructureReads++
+            if($scenario -ceq 'post-action-failure' -and $script:fixtureStructureReads -eq 2){throw 'InjectedPostActionFailure'}
+            @{triggers='same';principal='same';settings='same'}
+        }
+        function Get-LtReviewedCli{[pscustomobject]@{path=$newCli;sha256=$reviewedHash;trust_model='fixture-review';package_full_name='fixture';version_output='fixture'}}
+        function Disable-ScheduledTask($TaskName){$script:fixtureEnabled=$false;Record-TaskOperation 'Disable'}
+        function Enable-ScheduledTask($TaskName){$script:fixtureEnabled=$true;Record-TaskOperation 'Enable'}
+        function Register-ScheduledTask($TaskName,$Action,$Settings){
+            $script:fixtureEnabled=if($Settings){[bool]$Settings.Enabled}else{$true};Record-TaskOperation 'Register'
+        }
+        function Set-ScheduledTask($TaskName,$Action){$script:fixtureAction=$Action;Record-TaskOperation 'SetAction'}
+        function Start-ScheduledTask($TaskName){$script:fixtureStarts++;Record-TaskOperation 'Start'}
+        function Wait-LtWorkerTaskIdle($TaskName){Record-TaskOperation 'WaitIdle';if($scenario -ceq 'idle-failure'){throw 'InjectedIdleFailure'}}
+        function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{config=$WorkerConfig;mode=$Mode}}
+        $installBundleBody=${function:Install-LtManagerBundle}
+        function Install-LtManagerBundle($Source,$ReleaseRoot){
+            if($scenario -ceq 'bundle-failure'){throw 'InjectedBundleFailure'}
+            & $installBundleBody $Source $ReleaseRoot
+        }
+        $savedLocalAppData=$env:LOCALAPPDATA
+        try{
+            $env:LOCALAPPDATA=$f.root
+            $release='0.4.14';$ExpectedMachine=$env:COMPUTERNAME;$DispatcherTaskId=$f.source;$task='fixture only'
+            $root=Join-Path $f.root 'BuyYourHome\PRMessaging\low-token\releases\0.4.14'
+            $pkg=Join-Path $root 'low-token';$configPath=Join-Path $pkg 'config.json'
+            $block=$upgradeBlock.Replace('$PSScriptRoot',("'"+(Join-Path $checkout 'low-token')+"'"))
+            [string]$Action='UpgradeLive';$failure=$null;$answer=$null
+            try{$answer=(& ([scriptblock]::Create($block)))|ConvertFrom-Json}catch{$failure=$_.Exception.Message}
+            if($scenario -ceq 'success'){
+                Assert (!$failure) ([string]$failure)
+                Assert ($answer.status -ceq 'LiveUpgraded' -and !$answer.task_enabled -and $answer.resume_requires_authorization)
+                $installed=Read-LtJson $configPath;Assert-LtManagerBundle $installed $pkg
+                Assert ($installed.cli_path -ceq $newCli -and $installed.cli_sha256 -ceq $reviewedHash)
+            }else{
+                $expectedFailure=switch($scenario){'bundle-failure'{'InjectedBundleFailure'}'post-action-failure'{'InjectedPostActionFailure'}'idle-failure'{'InjectedIdleFailure'}}
+                Assert ($failure -ceq $expectedFailure) ('Unexpected failure: '+$failure)
+                Assert ($script:fixtureAction.config -ceq 'old-0.4.13')
+            }
+            Assert (!$script:fixtureEnabled -and $script:fixtureStarts -eq 0)
+            Assert (@($script:operations|Where-Object {$_.operation -in @('Enable','Register','Start') -or $_.enabled}).Count -eq 0) 'Trigger window opened'
+            foreach($path in $evidence.Keys){Assert ((Get-FileHash $path).Hash -ceq $evidence[$path]) ('Evidence changed: '+$path)}
+            Assert (!(Test-Path -LiteralPath $old.cli_path))
+            $script:transitionEvidence+=@{scenario=$scenario;operations=@($script:operations);trigger_windows=0;worker_starts=0;claim_evidence_unchanged=$true;old_cli_missing=$true;replays=0}
+        }finally{$env:LOCALAPPDATA=$savedLocalAppData}
+    }
+}
+$summary=@{passed=@($results|Where-Object passed).Count;failed=@($results|Where-Object {!$_.passed}).Count;evidence=$script:transitionEvidence;production_access=$false}
+$summary|ConvertTo-Json -Depth 8
+if($summary.failed){exit 1}

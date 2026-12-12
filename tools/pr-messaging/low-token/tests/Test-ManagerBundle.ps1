@@ -63,7 +63,8 @@ Check 'rollback selects previous verified package and preserves runtime state' {
     Assert ((PausedTick $previous).status -ceq 'Paused')
     Assert ((Get-FileHash (Join-Path $f.queue ('records\'+$f.id+'.json'))).Hash -ceq $recordHash)
 }
-Check 'RestorePrevious switches only the mocked action to the verified previous package' {
+foreach($restoreFault in @($false,$true)){
+Check ('RestorePrevious never enables scheduling failure='+$restoreFault) {
     $installerText=Get-Content -Raw -LiteralPath (Join-Path $release 'Install-LowTokenWorker.ps1')
     $start=$installerText.IndexOf("if(`$Action -eq 'RestorePrevious')")
     $end=$installerText.IndexOf("if(`$Action -eq 'UpgradeLive')",$start)
@@ -77,15 +78,25 @@ Check 'RestorePrevious switches only the mocked action to the verified previous 
     function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=[pscustomobject]@{config='current'}}}
     $fixtureCliPath=$previous.cfg.cli_path;$fixtureCliHash=$previous.cfg.cli_sha256
     function Get-LtReviewedCli{[pscustomobject]@{path=$fixtureCliPath;sha256=$fixtureCliHash}}
-    function Disable-ScheduledTask($TaskName){$script:restoreDisabled=$true}
-    function Enable-ScheduledTask($TaskName){$script:restoreEnabled=$true}
+    $script:restoreEnabled=$false;$script:restoreCalls=@();$script:restoreSetCount=0
+    function Disable-ScheduledTask($TaskName){$script:restoreDisabled=$true;$script:restoreCalls+='Disable'}
+    function Enable-ScheduledTask($TaskName){$script:restoreEnabled=$true;$script:restoreCalls+='Enable'}
+    function Register-ScheduledTask{$script:restoreEnabled=$true;$script:restoreCalls+='Register'}
+    function Start-ScheduledTask{$script:restoreCalls+='Start'}
     function Wait-LtWorkerTaskIdle($TaskName){$script:restoreWaited=$true}
     function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{package=$Package;config=$WorkerConfig;mode=$Mode}}
-    function Set-ScheduledTask($TaskName,$Action){Assert ($Action -is [pscustomobject]);$script:restoredMockAction=$Action}
-    $answer=(& $block)|ConvertFrom-Json
-    Assert ($answer.status -ceq 'PreviousPackageRestored')
-    Assert ($script:restoreDisabled -and $script:restoreWaited -and $script:restoreEnabled)
-    Assert ($script:restoredMockAction.config -ceq $previous.config -and $script:restoredMockAction.mode -ceq 'Live')
+    function Set-ScheduledTask($TaskName,$Action){
+        Assert ($Action -is [pscustomobject]);$script:restoreCalls+='SetAction';$script:restoreSetCount++
+        if($restoreFault -and $script:restoreSetCount -eq 1){throw 'InjectedRestoreSwitchFailure'}
+        $script:restoredMockAction=$Action
+    }
+    $restoreError=$null
+    try{$answer=(& $block)|ConvertFrom-Json}catch{$restoreError=$_.Exception.Message}
+    if($restoreFault){Assert ($restoreError -ceq 'InjectedRestoreSwitchFailure');Assert ($script:restoredMockAction.config -ceq 'current')}
+    else{Assert (!$restoreError -and $answer.status -ceq 'PreviousPackageRestored');Assert ($script:restoredMockAction.config -ceq $previous.config -and $script:restoredMockAction.mode -ceq 'Live')}
+    Assert ($script:restoreDisabled -and $script:restoreWaited -and !$script:restoreEnabled)
+    Assert (@($script:restoreCalls|Where-Object {$_ -in @('Enable','Register','Start')}).Count -eq 0)
+}
 }
 Check 'rollback rejects corrupt previous dependency' {
     [IO.File]::AppendAllText((Join-Path $previous.root 'manager-bundle\Message-Integrity.ps1'),"`r`n# damaged")

@@ -122,8 +122,8 @@ if($Action -eq 'RestorePrevious'){
         $restoredAction=New-LtWorkerTaskAction (Split-Path -Parent $PreviousConfigPath) $PreviousConfigPath 'Live'
         Set-ScheduledTask -TaskName $task -Action $restoredAction|Out-Null
     }catch{Set-ScheduledTask -TaskName $task -Action $scheduled.Actions|Out-Null;throw}
-    finally{Enable-ScheduledTask -TaskName $task|Out-Null}
-    [pscustomobject]@{status='PreviousPackageRestored';config_path=$PreviousConfigPath;release=$previous.release;generation_preserved=$previous.generation;state_directory=$previous.state_directory}|ConvertTo-Json
+    finally{Disable-ScheduledTask -TaskName $task|Out-Null}
+    [pscustomobject]@{status='PreviousPackageRestored';task_enabled=$false;resume_requires_authorization=$true;config_path=$PreviousConfigPath;release=$previous.release;generation_preserved=$previous.generation;state_directory=$previous.state_directory}|ConvertTo-Json
     return
 }
 if($Action -eq 'UpgradeLive'){
@@ -144,7 +144,7 @@ if($Action -eq 'UpgradeLive'){
     $scheduledBefore=Get-LtTaskStructure $scheduled
     $reviewedCli=Get-LtReviewedCli
     Disable-ScheduledTask -TaskName $task|Out-Null
-    try{Wait-LtWorkerTaskIdle $task}catch{Enable-ScheduledTask -TaskName $task|Out-Null;throw}
+    Wait-LtWorkerTaskIdle $task
     try{
         New-Item -ItemType Directory -Path $pkg -Force|Out-Null
         foreach($f in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $pkg $f) -Force}
@@ -165,17 +165,16 @@ if($Action -eq 'UpgradeLive'){
         Write-LtJson $configPath $cfg
         $taskAction=New-LtWorkerTaskAction $pkg $configPath 'Live'
         Set-ScheduledTask -TaskName $task -Action $taskAction|Out-Null
-        Enable-ScheduledTask -TaskName $task|Out-Null
         $scheduledAfter=Get-LtTaskStructure (Get-ScheduledTask -TaskName $task -ErrorAction Stop)
         foreach($field in @('triggers','principal','settings')){
             if(($scheduledBefore[$field]|ConvertTo-Json -Depth 12 -Compress) -cne ($scheduledAfter[$field]|ConvertTo-Json -Depth 12 -Compress)){throw ('LiveTaskStructureChanged: '+$field)}
         }
     }catch{
         if($scheduled -and $scheduled.Actions){Set-ScheduledTask -TaskName $task -Action $scheduled.Actions -ErrorAction SilentlyContinue|Out-Null}
-        Enable-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue|Out-Null
         throw
     }
-    [pscustomobject]@{release=$release;status='LiveUpgraded';task=$task;task_enabled=$true;config_path=$configPath;owner=$owner.owner;generation_preserved=$owner.generation;state_directory=$cfg.state_directory;journal_preserved=$true;cli_path=$reviewedCli.path;cli_sha256=$reviewedCli.sha256;cli_trust_model=$reviewedCli.trust_model;cli_package_full_name=$reviewedCli.package_full_name;cli_version=$reviewedCli.version_output;task_structure_preserved=$true}|ConvertTo-Json -Depth 8
+    finally{Disable-ScheduledTask -TaskName $task|Out-Null}
+    [pscustomobject]@{release=$release;status='LiveUpgraded';task=$task;task_enabled=$false;resume_requires_authorization=$true;config_path=$configPath;owner=$owner.owner;generation_preserved=$owner.generation;state_directory=$cfg.state_directory;journal_preserved=$true;cli_path=$reviewedCli.path;cli_sha256=$reviewedCli.sha256;cli_trust_model=$reviewedCli.trust_model;cli_package_full_name=$reviewedCli.package_full_name;cli_version=$reviewedCli.version_output;task_structure_preserved=$true}|ConvertTo-Json -Depth 8
     return
 }
 
