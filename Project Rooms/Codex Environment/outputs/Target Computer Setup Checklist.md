@@ -15,6 +15,8 @@ Use this checklist only after Wes authorizes the specific target computer and se
 - Assigned human user:
 - Intended business Microsoft 365 identity:
 - Designated GitHub identity for this computer:
+- Actual GitHub login, verification method/date, and Windows profile:
+- Live Git access result and separate GitHub connector account/access result:
 - GitHub access to `BuyYourHome/Admin-Wiki` confirmed by:
 - Setup date and time:
 - Remote-access method:
@@ -31,8 +33,9 @@ Do not put passwords, MFA codes, license keys, tokens, recovery codes, or other 
 - [ ] The exact target computer and authorized user are identified.
 - [ ] The intended Windows sign-in account, Windows profile, assigned human user, and business Microsoft 365 identity are confirmed before profile-specific setup.
 - [ ] `WesBrowning1@Outlook.com` is not assumed as the implementation login unless Wes explicitly designates it for this machine.
-- [ ] The target computer has its own designated GitHub identity with access to `BuyYourHome/Admin-Wiki`.
-- [ ] Wes's personal GitHub identity, another user's GitHub identity, and another machine's GitHub credentials are not reused unless Wes explicitly approves that exact exception for this machine.
+- [ ] Use shared GitHub account `BuyYourHome`, approved by Wes for all computers on 2026-12-07, unless he directs otherwise. This replaces the earlier separate-account requirement.
+- [ ] Record actual GitHub login, machine, Windows profile, verification method/date and live repository-access result. Verify the GitHub connector separately; a saved username or Git author email is not proof of its active identity/access.
+- [ ] Preserve user-specific Windows/Microsoft 365 identities and Git author attribution. Have the authorized user complete fresh sign-in/MFA; never copy credentials from another machine.
 - [ ] Wes authorized this specific setup session.
 - [ ] The remote-access method is approved for this target and session.
 - [ ] Wes or the authorized user is available to enter credentials, MFA, and license information directly.

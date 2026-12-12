@@ -1,7 +1,7 @@
 import type { GuideReply } from './pondster-guide';
 import { lightingDocuments } from './lighting-controls';
 import { lightingDiagram } from './lighting-diagram';
-import { ledStripDiagram } from './led-strip-diagram';
+import { ledStripDiagram, rgbcctWiringDiagram } from './led-strip-diagram';
 import { LIGHTING_SEED_SNAPSHOT } from './lighting-source-fallback';
 import type { LightingGroup, LightingSnapshot } from './lighting-source-model';
 
@@ -49,15 +49,23 @@ export function answerLightingReference(input:string,normalizedWords:string,prov
     || (/\b(six|6) (?:wall )?(?:switches|controls|control locations)\b/.test(words)&&/\b(four|4) lights?\b/.test(words));
   const ledReference=(/\b(diagram|schematic|pdf|example|reference|generic|supplied)\b/.test(words)&&/\b(led|strips?|12v|12 v|twelve volt|blu|bluetooth|rgbww|pwm)\b/.test(words))
     || /\b(two|2) controls? (?:and )?(one|1) controller\b/.test(words);
-  if(!diagram&&!ledReference&&!schedule&&!review&&!(loadQuestion&&lightingTopic&&group)&&!zoneId)return null;
+  const rgbcctReference=(/\b(diagrams?|schematics?|pdf|examples?|references?|generic|supplied|wiring)\b/.test(words)
+    && /\b(rgbcct|rgb cct|btf(?: lighting)?|5 ?in ?1|five in one)\b/.test(words))
+    || (/\b(12v|12 v|12 volt|twelve volt)\b/.test(words)&&/\bwiring\b/.test(words));
+  if(!diagram&&!ledReference&&!rgbcctReference&&!schedule&&!review&&!(loadQuestion&&lightingTopic&&group)&&!zoneId)return null;
   const reference='My lighting schedule, Shelly review and separate AC and LED-strip examples are public planning references on Belong.';
   const quoted=/["“”«»]|(?:^|\s)['‘]|['’](?:$|\s)/.test(input);
-  const declined=/\b(don t|do not|dont|never|stop|cancel|not now)\b/.test(words);
+  const declined=/\b(don t|do not|dont|never|stop|cancel|not now)\b/.test(words)
+    || (rgbcctReference&&/\b(no|not)\b/.test(words));
   const compound=/\b(?:and|then|also|but)\b.*\b(?:show|open|go|play|send|email|buy|unlock|turn|switch|activate|enable|disable)\b/.test(words)
     || (/\b(and|plus|with)\b/.test(words)&&/\b(cameras?|sony|receiver|audio|tour|gallery|galleries)\b/.test(words));
   if(quoted||declined||compound)return {text:reference+' Ask directly for the reference you want to see.'};
   if(/\b(installed|as built|approved|actual wiring|serial number)\b/.test(words))return {text:reference+' My equipment installation, wiring and final approvals are not confirmed here.'};
-  if(diagram&&group&&!/\b(example|generic|supplied)\b/.test(words))return {text:proposal(group)+(group.kind==='strip'?stripLoad(group):'')+' My current Shelly review includes source-based group sketches. Separate generic examples do not change this group’s quantities or prove its wiring.',action:{menu:'Own',section:'shelly-review'}};
+  if((diagram||rgbcctReference)&&group&&!/\b(example|generic|supplied)\b/.test(words))return {text:proposal(group)+(group.kind==='strip'?stripLoad(group):'')+' My current Shelly review includes source-based group sketches. Separate generic examples do not change this group’s quantities or prove its wiring.',action:{menu:'Own',section:'shelly-review'}};
+  if(rgbcctReference){
+    if(/\b(24v|24 v|24 volt|twenty four volt)\b/.test(words))return {text:'My public BTF RGB+CCT wiring reference is a separate 12-volt example for a 12-volt-rated strip. It is not the supply arrangement for the separately confirmed 24-volt sample, and does not change my source schedule.'};
+    return {text:`${rgbcctWiringDiagram.summary} ${rgbcctWiringDiagram.caption} ${rgbcctWiringDiagram.limits} My public 12-volt RGB+CCT PDF is ${rgbcctWiringDiagram.pdf}.`,action:{menu:'Own',section:'rgbcct-wiring'}};
+  }
   if(ledReference)return {text:`${ledStripDiagram.summary} ${ledStripDiagram.caption} ${ledStripDiagram.limits} The supplied public PDF is ${ledStripDiagram.pdf}.`,action:{menu:'Own',section:'led-strip-diagram'}};
   if(diagram)return {text:`${lightingDiagram.summary} ${lightingDiagram.limits} The example does not assign a particular lighting group; my current source schedule controls those assignments. The public PDF is ${lightingDiagram.pdf}.`,action:{menu:'Own',section:'lighting-diagram'}};
   const action={menu:'Own' as const,section:schedule||group||zoneId?'lighting-schedule' as const:'shelly-review' as const};

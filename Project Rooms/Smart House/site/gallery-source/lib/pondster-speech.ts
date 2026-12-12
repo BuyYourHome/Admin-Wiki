@@ -50,6 +50,7 @@ export function getPondsterSpeechText(question:string, reply:GuideReply):string 
     if(permit)return `Here’s my saved ${permit.title.toLowerCase()} reference in Belong.`;
     if(section==='lighting-diagram')return 'Here’s my example control diagram in Belong.';
     if(section==='led-strip-diagram')return 'Here’s my supplied LED-strip control example in Belong.';
+    if(section==='rgbcct-wiring')return 'Here’s my 12-volt RGB+CCT wiring example in Belong.';
     if(section==='lighting-schedule')return 'Here’s my lighting circuit schedule in Belong.';
     if(section==='shelly-review')return /\b(why|need|necessary|required)\b/.test(words(question))
       ? 'Here’s my Shelly controls review. I count integral relays with their smart devices; additional relay quantities are separate.'

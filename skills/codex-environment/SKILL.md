@@ -79,7 +79,7 @@ Before making profile-specific changes, confirm and record:
 
 Do not continue when the signed-in Windows profile or GitHub identity does not match the implementation plan. Profile-specific setup includes Codex Desktop, Git global identity, `%USERPROFILE%\.codex\skills`, OneDrive, Outlook, Teams, browser sessions, GitHub authentication, and connectors.
 
-Each target computer should have its own designated GitHub account or machine-specific GitHub identity with access to `BuyYourHome/Admin-Wiki`. Do not reuse Wes's personal GitHub identity, another user's GitHub identity, or a prior machine's GitHub credentials unless Wes explicitly approves that exact exception for the target computer. Do not store GitHub passwords, personal access tokens, recovery codes, or credential-manager secrets in the wiki, scripts, Git history, or chat notes.
+Wes approved shared GitHub account `BuyYourHome` for all computers on 2026-12-07, superseding the earlier per-computer-account requirement until further instruction. Record the actual GitHub login, machine, Windows profile, verification method/date and live repository-access result in `working\target-computer-register.md`. A safe `git credential-manager github list` result proves only a saved username, not current access or a connector's account. Verify Git and any required GitHub connector separately. Preserve each person's Windows/Microsoft 365 identity and appropriate Git commit author name/email. Have the authorized user complete fresh sign-in/MFA directly; never copy credential stores or record passwords, tokens, recovery codes or secrets.
 
 ### Canonical Admin Wiki Project Setup
 

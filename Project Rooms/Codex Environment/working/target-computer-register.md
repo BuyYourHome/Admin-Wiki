@@ -6,6 +6,29 @@ For the current list of business computers, machine specs, assigned roles, lifec
 
 `C:\Codex\Wiki Files\Project Rooms\Computers\working\computer-register.md`
 
+## GitHub authentication record — 2026-12-07
+
+Wes approved continuing with shared account `BuyYourHome` on **all computers**, replacing the prior separate-account rule for now. This does not change Windows/Microsoft 365 identities or Git author attribution. Store usernames and evidence only, never secrets. This is setup evidence, not the authoritative Computers inventory.
+
+| Computer | GitHub account / evidence | Windows profile evidence | Access verification |
+| --- | --- | --- | --- |
+| WESSTUDIO | `BuyYourHome`; local `git credential-manager github list` under approved normal Windows identity, 2026-12-07 | `C:\Users\wesbr`, verified | Live Admin-Wiki fetch/push succeeded in this session; connector identity not independently checked. |
+| WES-VIDEOEDITOR | `BuyYourHome`; Wes supplied account-list output, 2026-12-07 | Exact profile of command not supplied; earlier `IRAMa` setup history is not proof of its current profile | Saved username only; current live Git and connector identity/access pending. |
+| OFFICEASSIST | `BuyYourHome`; Wes supplied account-list output, 2026-12-07 | Exact profile of command not supplied | Saved username only; current live Git and connector identity/access pending. |
+| JENNYS | `BuyYourHome`; Wes supplied Credential Manager output and successful fetch; local Codex independently reported connector username/repository read access, 2026-12-07/08 | `JENNYS\Jenny`, `C:\Users\Jenny`; business identity `Jenny@BuyYourHomeLLC.com` confirmed | Saved Git username and connector access verified separately; fetch alone is not proof of its credential. See current setup report for desktop versus connector identities and remaining gates. |
+
+## Current JENNYS setup run
+
+Closing local checks, December 8: JENNYS\Jenny owns repo and `.git`, has Modify plus owner ACL rights in a normal session; Domain/Private/Public firewall profiles are enabled. Local interactive installation is verified with documented LibreOffice/calendar limitations. Publication, clean target source/skill refresh and Computers inventory handoff remain pending; see the prepared handoff/continuation in the report. No specialized workflow hosting is being enabled.
+
+Latest December 8 reports: repository-local Git author verified as Jenny Hollinger Browning / Jenny@BuyYourHomeLLC.com; Wes confirmed the canonical Obsidian vault; synthetic in-app browser and presentation tests passed. Malwarebytes service and protection drivers were running; independent `fltmc` listing was denied. Calendar connector is unavailable. Explicit repo ACL/firewall results, final source refresh and authoritative Computers handoff remain outstanding; do not claim universal connector or unattended readiness.
+
+Role confirmed by Wes on 2026-12-08: general office administration, Jenny's Drawings and property work, with all approved workflow/resources accessible. No specialized PR is hosted on JENNYS; existing owner tasks and registrations stay unchanged. Do not duplicate specialized chats/ownership or create workers/automations merely for access. Existing resource permissions and action-time approvals remain controlling.
+
+December 7–8, 2026: core installation, canonical project default cwd, managed command execution, local skill hashes and synthetic DOCX/XLSX tests passed. LibreOffice PDF conversion passed only through the approved outside-sandbox retry; managed conversion failed with `0xC0000409`. Word and Teams desktop identities were directly observed as Jenny; business and personal OneDrive each reported Backed up and synced. Full role/workflow readiness remains pending. See [[Project Rooms/Codex Environment/outputs/JENNYS Setup Verification 2026-12-08]]. No additional installation or business execution is needed merely to repeat these passed checks.
+
+## Historical setup runs
+
 | Computer | User | Status | Remote access authorized | Last run | Apps/config changed | Verification | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | WesStudio | Wes | baseline documented | n/a | 2026-07-21 | none; read-only inventory | core baseline recorded; installed skills match canonical source | See `outputs/WesStudio Baseline Inventory.md`; authentication and connector functions were not tested or recorded. |
