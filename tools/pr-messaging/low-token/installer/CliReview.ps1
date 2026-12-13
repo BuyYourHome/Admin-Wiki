@@ -53,22 +53,26 @@ function Get-LtRegisteredPackagedCliPath($Packages) {
     [IO.Path]::GetFullPath((Join-Path $install 'app\resources\codex.exe'))
 }
 
-function Get-LtReviewedCli {
-    $command=Get-Command codex.exe -ErrorAction SilentlyContinue
-    if($command -and ![string]::IsNullOrWhiteSpace([string]$command.Source)){
-        $path=[IO.Path]::GetFullPath($command.Source)
-    } else {
-        # Microsoft Store installs need not expose codex.exe through PATH/App Execution
-        # Aliases. Resolve only the exact normal-user AppX registration; the complete
-        # package, manifest, signature, behavior, and stable-hash review still follows.
+function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly) {
+    if($StoreOnly){
         $path=Get-LtRegisteredPackagedCliPath @(Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction Stop)
+    }else{
+        $command=Get-Command codex.exe -ErrorAction SilentlyContinue
+        if($command -and ![string]::IsNullOrWhiteSpace([string]$command.Source)){
+            $path=[IO.Path]::GetFullPath($command.Source)
+        } else {
+            # Microsoft Store installs need not expose codex.exe through PATH/App Execution
+            # Aliases. Resolve only the exact normal-user AppX registration; the complete
+            # package, manifest, signature, behavior, and stable-hash review still follows.
+            $path=Get-LtRegisteredPackagedCliPath @(Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction Stop)
+        }
     }
     if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'CliExecutableMissing'}
     $item=Get-Item -LiteralPath $path -Force -ErrorAction Stop
     if($item.Name -cne 'codex.exe' -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'UnreviewedCliLocation'}
 
     $localRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin')).TrimEnd('\')+'\'
-    if($path.StartsWith($localRoot,[StringComparison]::OrdinalIgnoreCase)){
+    if(!$StoreOnly -and $path.StartsWith($localRoot,[StringComparison]::OrdinalIgnoreCase)){
         if($item.Directory.Name -cnotmatch '^[0-9a-f]{8,64}$'){throw 'UnreviewedCliLocation'}
         return [pscustomobject]@{path=$path;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash;trust_model='ReviewedLocalCodexBin';package_full_name=$null;version_output=$null}
     }
@@ -81,6 +85,8 @@ function Get-LtReviewedCli {
     })
     if($packages.Count -ne 1){throw 'UnreviewedCliPackageIdentity'}
     $package=$packages[0]
+    if($StoreOnly -and ([string]$package.SignatureKind -cne 'Store' -or
+        $package.InstallLocation -cne (Join-Path 'C:\Program Files\WindowsApps' $package.PackageFullName))){throw 'UnreviewedCliStoreRegistration'}
     $manifest=Get-AppxPackageManifest -Package $package.PackageFullName -ErrorAction Stop
     $signature=Get-AuthenticodeSignature -LiteralPath $path
     $before=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
@@ -95,10 +101,21 @@ function Get-LtReviewedCli {
         sha256_before=$before;version_exit_code=$null;version_output=$null;sha256_after=$null
     }
     Assert-LtPackagedCliStaticEvidence $evidence
+    if($StaticOnly){
+        return [pscustomobject]@{path=$path;sha256=$before;package_full_name=$evidence.package_full_name}
+    }
     $versionOutput=(& $path --version 2>&1 | Out-String).Trim()
     $evidence.version_exit_code=$LASTEXITCODE
     $evidence.version_output=$versionOutput
     $evidence.sha256_after=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     Assert-LtPackagedCliEvidence $evidence
     [pscustomobject]@{path=$path;sha256=$evidence.sha256_after;trust_model='RegisteredSignedOpenAICodexPackage';package_full_name=$evidence.package_full_name;version_output=$versionOutput}
+}
+
+function Assert-LtOfficeCliPin($Config){
+    if($Config.cli_trust_model -cne 'RegisteredSignedOpenAICodexPackage' -or
+        [string]$Config.cli_sha256 -cnotmatch '^[a-fA-F0-9]{64}$'){throw 'UntrustedCliPin'}
+    $current=Get-LtReviewedCli -StoreOnly -StaticOnly
+    if($current.path -cne $Config.cli_path -or $current.package_full_name -cne $Config.cli_package_full_name -or
+        $current.sha256 -ine $Config.cli_sha256){throw 'CliReleaseMismatch'}
 }

@@ -363,6 +363,7 @@ function Invoke-LtManagerOperation {
         Write-JsonAtomic $path $r
         return [pscustomobject]@{claimed=$true;idempotent=$false;may_submit=$true;attempt_id=$AttemptId;record=$r}
     }
+    if ($ExpectedVersion -and (Get-LtVersion $r) -cne $ExpectedVersion) { throw 'RecoveryRecordChanged' }
     if ($existing.Count -ne 1) { throw 'AttemptNotUnique' }
     $attempt=$existing[0]
     if ($attempt.transport_owner -cne $TransportOwner -or $attempt.transport_generation -cne $Generation) { throw 'AttemptOwnerMismatch' }

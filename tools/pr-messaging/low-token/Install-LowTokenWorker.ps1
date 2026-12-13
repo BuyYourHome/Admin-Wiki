@@ -90,7 +90,7 @@ if($Action -eq 'EnrollValidationDestination'){
         }
     }
     $readValidation={param($c,$id) & $c.manager_path -Action Get -QueuePath $c.queue_path -MessageId $id | ConvertFrom-Json}
-    $reviewedCli=Get-LtReviewedCli
+    $reviewedCli=Get-LtReviewedCli -StoreOnly:($ExpectedMachine -ceq 'OFFICEASSIST')
     Invoke-LtValidationEnrollment -ConfigPath $configPath -StateDirectory $state -ManifestPath $manifestPath -OwnerPath $ownerPath `
         -Machine $ExpectedMachine -Sid ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -DispatcherTaskId $DispatcherTaskId `
         -ProjectRoom $DestinationProjectRoom -DestinationTaskId $DestinationTaskId `
@@ -113,7 +113,8 @@ if($Action -eq 'RestorePrevious'){
     if($owner.mode -cne 'Live' -or $owner.owner -cne $current.owner -or $owner.generation -cne $current.generation -or $owner.task_id -cne $DispatcherTaskId -or $current.expected_machine -cne $ExpectedMachine -or $owner.sid -cne $current.expected_sid){throw 'LiveSourceOwnerMismatch'}
     $previous=Get-LtVerifiedPreviousPackage $PreviousConfigPath $current
     # Reuse the signed normal-user review; rollback cannot resurrect a vanished CLI.
-    $reviewedCli=Get-LtReviewedCli
+    $reviewedCli=Get-LtReviewedCli -StoreOnly:($ExpectedMachine -ceq 'OFFICEASSIST')
+    if($ExpectedMachine -ceq 'OFFICEASSIST'){Assert-LtOfficeCliPin $previous}
     if($reviewedCli.path -cne $previous.cli_path -or $reviewedCli.sha256 -ine $previous.cli_sha256){throw 'PreviousCliReviewMismatch'}
     Disable-ScheduledTask -TaskName $task|Out-Null
     try{
@@ -142,13 +143,14 @@ if($Action -eq 'UpgradeLive'){
     if([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $oldCfg.expected_sid){throw 'LiveSourceWindowsIdentityMismatch'}
     $scheduled=Get-ScheduledTask -TaskName $task -ErrorAction Stop
     $scheduledBefore=Get-LtTaskStructure $scheduled
-    $reviewedCli=Get-LtReviewedCli
+    $reviewedCli=Get-LtReviewedCli -StoreOnly:($ExpectedMachine -ceq 'OFFICEASSIST')
     Disable-ScheduledTask -TaskName $task|Out-Null
     Wait-LtWorkerTaskIdle $task
     try{
         New-Item -ItemType Directory -Path $pkg -Force|Out-Null
         foreach($f in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $pkg $f) -Force}
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1') -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\CliReview.ps1') -Destination (Join-Path $pkg 'CliReview.ps1') -Force
         $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
         . (Join-Path $pkg 'Common.ps1')
         $cfg=$oldCfg
@@ -161,6 +163,8 @@ if($Action -eq 'UpgradeLive'){
         $cfg.adapter_sha256=(Get-FileHash $cfg.adapter_path).Hash
         $cfg.cli_path=$reviewedCli.path
         $cfg.cli_sha256=$reviewedCli.sha256
+        $cfg|Add-Member cli_trust_model $reviewedCli.trust_model -Force
+        $cfg|Add-Member cli_package_full_name $reviewedCli.package_full_name -Force
         $cfg.package_sha256=Get-LtPackageHash $pkg
         Write-LtJson $configPath $cfg
         $taskAction=New-LtWorkerTaskAction $pkg $configPath 'Live'
@@ -215,15 +219,18 @@ if($Action -eq 'Stage'){
         if($matches.Count -eq 1){$destinations+=@{project_room=$reg.project_room;task_id=$reg.task_id;machine=$ExpectedMachine}}
     }
     if(!$destinations.Count){throw 'NoDispatchableLocalDestinations'}
-    $reviewedCli=Get-LtReviewedCli
+    $reviewedCli=Get-LtReviewedCli -StoreOnly:($ExpectedMachine -ceq 'OFFICEASSIST')
     $cli=$reviewedCli.path
     New-Item -ItemType Directory -Path $pkg,$state -Force|Out-Null
     foreach($f in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $pkg $f) -Force}
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1') -Force
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\CliReview.ps1') -Destination (Join-Path $pkg 'CliReview.ps1') -Force
     $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
     . (Join-Path $pkg 'Common.ps1')
     $cfg=[ordered]@{schema_version=1;release=$release;expected_machine=$ExpectedMachine;expected_sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;owner=('low-token-'+$ExpectedMachine.ToLowerInvariant());generation=$release;dispatcher_task_id=$DispatcherTaskId;queue_path=$queue;manager_path='C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1';manager_sha256=(Get-FileHash 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1').Hash;client_path=$clientPath;manifest_directory=$manifestDirectory;state_directory=$state;powershell_path=$ps;max_tick_seconds=180;queued_receipt_warning_seconds=600;adapter_kind='CodexQueue';adapter_path=(Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1');adapter_sha256=(Get-FileHash (Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1')).Hash;cli_path=$cli;cli_sha256=$reviewedCli.sha256;destinations=@($destinations|Sort-Object project_room,task_id)}
     $cfg.manager_path=$managerBundle.path
+    $cfg.cli_trust_model=$reviewedCli.trust_model
+    $cfg.cli_package_full_name=$reviewedCli.package_full_name
     $cfg.manager_sha256=(Get-FileHash -LiteralPath $cfg.manager_path).Hash
     $cfg.manager_bundle_sha256=$managerBundle.sha256
     $cfg.package_sha256=Get-LtPackageHash $pkg

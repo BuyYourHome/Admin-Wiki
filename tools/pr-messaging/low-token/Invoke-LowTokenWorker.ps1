@@ -77,11 +77,29 @@ function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
     $parsed=$p.stdout | ConvertFrom-Json
     foreach($item in $parsed){$item}
 }
+function Assert-NoSubmissionEvidence($Entry) {
+    if($Entry.outcome -or $Entry.submission_started_at_utc -or $Entry.submission_completed_at_utc -or $null -ne $Entry.submission_evidence){
+        throw 'JournalSubmissionEvidenceConflict'
+    }
+    # Enumerate rather than treating an inaccessible file as absent. Even an
+    # empty, malformed or locked marker is evidence that submission was possible.
+    $marker=Get-LtSubmissionMarkerPath $cfg.state_directory $Entry.message_id $Entry.attempt_id
+    $dir=Split-Path -Parent $marker
+    if([IO.Directory]::GetFileSystemEntries($cfg.state_directory,'submissions').Length){
+        if([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint){throw 'SubmissionDirectoryUntrusted'}
+        if([IO.Directory]::GetFileSystemEntries($dir,[IO.Path]::GetFileName($marker)).Length){throw 'SubmissionMarkerConflict'}
+    }
+}
 function Recover-Entry($Entry,$Record) {
     if (!$Record) { throw 'JournalRecordMissing' }
     if ($Record.message_id -cne $Entry.message_id -or $Record.dispatch_id -cne $Entry.dispatch_id -or
         $Record.payload_hash -cne $Entry.payload_hash -or !(Get-PrMessageHashEvidence $Record).valid -or
         $Record.destination.task_id -cne $Entry.destination_task_id -or $Record.destination.machine -cne $cfg.expected_machine) { throw 'JournalHashOrDestinationMismatch' }
+    $early=$Entry.phase -in @('planned','claimed')
+    if($early){
+        if($Record.authoritative -ne $true -or @($Record.attempts).Count -ne $Record.attempt_count){throw 'RecoveryRecordConflict'}
+        Assert-NoSubmissionEvidence $Entry
+    }
     $a=@($Record.attempts | Where-Object attempt_id -CEQ $Entry.attempt_id)
     if (!$a.Count) {
         if ($Entry.phase -ne 'planned' -and $Entry.outcome -ne 'NotClaimed') { throw 'JournalAttemptMissing' }
@@ -113,14 +131,22 @@ function Recover-Entry($Entry,$Record) {
         if($Entry.phase -eq 'unresolved'){$health.attention+=@{message_id=$Entry.message_id;reason='SubmissionUnresolved'}}
         return
     }
-    elseif ($Entry.phase -in @('planned','claimed')) { $outcome='NotDelivered'; $detail='Journal proves submission-start marker was never written; do not submit recovered attempt.' }
+    elseif ($early) {
+        if($Record.state -cne 'Delivery Attempted' -or $Record.attempts[-1].attempt_id -cne $Entry.attempt_id -or
+            $a[0].completed_at_utc -or @($Record.attempts | Where-Object {$_.attempt_id -cne $Entry.attempt_id -and $_.outcome -ne 'NotDelivered'}).Count){
+            throw 'RecoveryRecordConflict'
+        }
+        $outcome='NotDelivered'; $detail='Pre-submission journal, absent exact marker and matching pending attempt.'
+    }
     elseif ($Entry.submission_evidence.queue_acknowledged -eq $true) {
         $age=([DateTime]::UtcNow-[DateTime]::Parse($a[0].started_at_utc).ToUniversalTime()).TotalSeconds
         $reason=if($age -ge $cfg.queued_receipt_warning_seconds){'QueuedReceiptOverdue'}else{'QueuedAwaitingReceipt'}
         $health.attention+=@{message_id=$Entry.message_id;reason=$reason;age_seconds=[int]$age};return
     }
     else { $outcome='DeliveryAmbiguous'; $detail='Submission may have happened without a durable verified queue acknowledgment. Hold destination; never resubmit.' }
-    $answer=Invoke-Manager 'ReconcileAttempt' @{MessageId=$Entry.message_id;ExpectedHash=$Entry.payload_hash;AttemptId=$Entry.attempt_id;AttemptOutcome=$outcome;Detail=$detail}
+    $request=@{MessageId=$Entry.message_id;ExpectedHash=$Entry.payload_hash;AttemptId=$Entry.attempt_id;AttemptOutcome=$outcome;Detail=$detail}
+    if($early){$request.ExpectedVersion=Get-LtVersion $Record}
+    $answer=Invoke-Manager 'ReconcileAttempt' $request
     $script:centralRecordChanged=$true
     $Entry.phase=if($answer.outcome -eq 'NotDelivered'){'closed'}else{'unresolved'}; $Entry.outcome=$answer.outcome; Save-Journal
     $health.reconciled+=@{message_id=$Entry.message_id;outcome=$answer.outcome}
@@ -224,6 +250,9 @@ try {
         if($FailurePoint -eq 'AfterPlan'){throw 'InjectedAfterPlan'}
         Set-LtPhase 'claim_and_submission';Save-LtCheckpoint
         Stop-PrIntegritySnapshot
+        if($Mode -eq 'Live' -and $env:COMPUTERNAME -ieq 'OFFICEASSIST'){
+            & { . "$PSScriptRoot\CliReview.ps1"; Assert-LtOfficeCliPin $cfg }
+        }
         $health.claim_attempts++
         $claim=Invoke-Manager 'ConditionalClaim' @{MessageId=$r.message_id;ExpectedHash=$r.payload_hash;ExpectedVersion=(Get-LtVersion $r);ExpectedConfigHash=$configurationHash;AttemptId=$entry.attempt_id}
         if(!$claim.claimed){$entry.phase='closed';$entry.outcome='NotClaimed';$entry|Add-Member claim_denial $claim.reason -Force;Save-Journal;continue}

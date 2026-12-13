@@ -70,6 +70,9 @@ if($LiveConfigPath){
     if(!(Test-Path -LiteralPath $markerDir)){New-Item -ItemType Directory -Path $markerDir -Force|Out-Null}
     $marker=Get-LtSubmissionMarkerPath $cfg.state_directory $MessageId $AttemptId
     if(Test-Path -LiteralPath $marker){throw 'LiveSubmissionAlreadyMarked'}
+    if($env:COMPUTERNAME -ceq 'OFFICEASSIST' -and $cfg.release -ceq '0.4.14'){
+        & { . "$PSScriptRoot\CliReview.ps1"; Assert-LtOfficeCliPin $cfg }
+    }
     New-LtCanarySubmissionMarker $marker @{message_id=$MessageId;attempt_id=$AttemptId;created_at_utc=[DateTime]::UtcNow.ToString('o');executable=$CliPath;arguments=$argv}
     $result=Invoke-ReviewedQueueSubmission
     Write-LtJson (Join-Path $cfg.state_directory 'last-cli-result.json') $result
