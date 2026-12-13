@@ -296,7 +296,8 @@ if ($Action -eq "List") {
 }
 
 Assert-MessageId -Id $MessageId
-if ($Action -in @("Inspect","ConditionalClaim","ReconcileAttempt")) { Invoke-WithQueueLock { Invoke-LtManagerOperation | ConvertTo-Json -Depth 30 }; return }
+if ($Action -eq "ConditionalClaim") { Invoke-LtClaimWithProof; return }
+if ($Action -in @("Inspect","ReconcileAttempt")) { Invoke-WithQueueLock { Invoke-LtManagerOperation | ConvertTo-Json -Depth 30 }; return }
 Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath

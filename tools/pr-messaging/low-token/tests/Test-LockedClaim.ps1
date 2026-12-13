@@ -22,11 +22,15 @@ function LiveArgs($f){
 }
 try{
     $env:COMPUTERNAME='OFFICEASSIST'
-    Check 'binary drift while reading inventory under lock leaves record byte-identical' {
+    foreach($fault in @('registration','identity','write','rename')){
+    Check ("CLI "+$fault+" during inventory leaves record byte-identical") {
         $fake=[pscustomobject]@{path='fixture';sha256=(Get-LtSha256 'approved');package_full_name='fixture'}
         $f=OfficeFixture $fake
         $binary=Join-Path $f.root 'fixture.bin'
         [IO.File]::WriteAllText($binary,'approved',[Text.UTF8Encoding]::new($false))
+        $cfg=Read-LtJson $f.config;$cfg.cli_path=$binary;Write-LtJson $f.config $cfg
+        $replacement=Join-Path $f.root 'different-file.bin'
+        Copy-Item $binary $replacement
         $copy=Join-Path $f.root 'low-token'
         New-Item -ItemType Directory -Path (Join-Path $copy 'installer') -Force|Out-Null
         Copy-Item (Join-Path $release '..\Message-Integrity.ps1') $f.root
@@ -36,12 +40,17 @@ try{
         # Stub only Store discovery. Keep the actual pin comparison and hash a real fixture file.
         $review=Join-Path $copy 'installer\CliReview.ps1'
         Add-Content $review @'
-function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly){
-    if(!$StoreOnly -or !$StaticOnly){throw 'IncorrectReviewMode'}
-    [pscustomobject]@{path='fixture';package_full_name='fixture';sha256=(Get-FileHash $binary).Hash}
+function Get-LtCurrentStorePath($Pin){
+    if($fault -eq 'identity' -and (Test-Path -LiteralPath ($binary+'.swapped'))){return $replacement}
+    if(Test-Path -LiteralPath ($binary+'.deregistered')){throw 'CliRegistrationChanged'}
+    return $binary
+}
+function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly,[IO.FileStream]$HeldFile){
+    if(!$StoreOnly -or !$StaticOnly -or !$HeldFile){throw 'IncorrectReviewMode'}
+    [pscustomobject]@{path=$binary;package_full_name='fixture';sha256=(Get-FileHash -InputStream $HeldFile).Hash}
 }
 '@
-        & { . $review; Assert-LtOfficeCliPin (Read-LtJson $f.config) }
+
         $a=LiveArgs $f
         $target=Join-Path $f.queue ('records\'+$f.id+'.json')
         $before=(Get-FileHash $target).Hash
@@ -50,7 +59,19 @@ function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly){
         $hook=@'
     if($Action -eq 'ConditionalClaim' -and $Path.EndsWith('inventory-trigger.json')){
         if(!$stream -or !$stream.CanWrite){throw 'InventoryOutsideLock'}
-        [IO.File]::AppendAllText($binary,'changed')
+        if(!$proof.file.CanRead){throw 'HandleNotHeld'}
+        if($fault -eq 'identity'){[IO.File]::WriteAllText($binary+'.swapped','changed')}
+        if($fault -eq 'registration'){[IO.File]::WriteAllText($binary+'.deregistered','changed')}
+        if($fault -in @('write','rename')){
+            try{
+                if($fault -eq 'write'){[IO.File]::AppendAllText($binary,'changed')}
+                else{[IO.File]::Move($binary,$binary+'.renamed')}
+            }catch [IO.IOException]{
+                if(($_.Exception.GetBaseException().HResult -band 65535) -ne 32){throw}
+                throw 'SharingDenied'
+            }
+            throw 'ReplacementAllowed'
+        }
     }
 '@
         $testManager=Join-Path $copy 'Manage-ProjectRoomMessage.Development.ps1'
@@ -59,8 +80,21 @@ function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly){
         [IO.File]::WriteAllText($testManager,$source.Insert($at,$hook+[char]10))
         $caught=$null
         try{& $testManager @a|Out-Null}catch{$caught=$_.Exception.Message}
-        Assert ($caught -ceq 'CliReleaseMismatch') ("Unexpected decision: "+$caught)
+        $expected=@{registration='CliRegistrationChanged';identity='CliFileIdentityChanged';write='SharingDenied';rename='SharingDenied'}
+        Assert ($caught -ceq $expected[$fault]) ("Unexpected decision: "+$caught)
         Assert ((Get-FileHash $target).Hash -ceq $before -and (Record $f).attempt_count -eq 0 -and !(CountSubmissions $f))
+    }
+    }
+    Check 'registration switches to a different approved Store version' {
+        & {
+            . "$release\installer\CliReview.ps1"
+            $old=Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop
+            $pin=[pscustomobject]@{cli_package_full_name=$old.PackageFullName;cli_path=(Get-LtRegisteredPackagedCliPath @($old));cli_trust_model='RegisteredSignedOpenAICodexPackage'}
+            function Get-AppxPackage {
+                [pscustomobject]@{Name=$old.Name;Publisher=$old.Publisher;PackageFamilyName=$old.PackageFamilyName;Architecture=$old.Architecture;PackageFullName='OpenAI.Codex_99.0.0.0_x64__2p2nqsd0c76g0';InstallLocation='C:\Program Files\WindowsApps\OpenAI.Codex_99.0.0.0_x64__2p2nqsd0c76g0';SignatureKind='Store'}
+            }
+            try{Get-LtCurrentStorePath $pin|Out-Null;throw 'RegistrationChangeAccepted'}catch{Assert ($_.Exception.Message -ceq 'CliRegistrationChanged') $_.Exception.Message}
+        }
     }
     Check 'measure locked verification with local signed Store CLI, no invocation' {
         $cli=& { . "$release\installer\CliReview.ps1"; Get-LtReviewedCli -StoreOnly -StaticOnly }

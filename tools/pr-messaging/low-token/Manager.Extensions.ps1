@@ -320,7 +320,7 @@ function Invoke-LtReconcileProvenPreSubmissionFailure($Record,[string]$RecordPat
     Write-JsonAtomic $RecordPath $Record
     return $Record
 }
-function Get-LtLockedWorkerConfig {
+function Get-LtVerifiedWorkerConfig {
     if($QueuePath.StartsWith('\\')){
         $package=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\low-token'))
         if($WorkerConfigPath -cne (Join-Path $package 'config.json')){throw 'WorkerConfigPathMismatch'}
@@ -344,7 +344,7 @@ function Assert-LtLockedRecovery($Record,$Attempt){
         $Attempt.completed_at_utc -or @($Record.attempts|Where-Object {$_.attempt_id -cne $AttemptId -and $_.outcome -ne 'NotDelivered'}).Count){
         throw 'RecoveryRecordConflict'
     }
-    $pin=Get-LtLockedWorkerConfig
+    $pin=Get-LtVerifiedWorkerConfig
     $j=Read-LtJson (Join-Path $pin.state_directory 'journal.json')
     $entries=@($j.entries|Where-Object attempt_id -CEQ $AttemptId)
     if($j.schema_version -ne 2 -or $j.machine -cne $pin.expected_machine -or $j.sid -cne $pin.expected_sid -or
@@ -354,11 +354,22 @@ function Assert-LtLockedRecovery($Record,$Attempt){
     $conflict=Get-LtSubmissionConflict $pin.state_directory $entries[0]
     if($conflict){throw $conflict}
 }
-function Invoke-LtManagerOperation {
+function Invoke-LtClaimWithProof {
+    $proof=$null
+    try{
+        if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -and $Mode -in @('Live','Validation')){
+            $pin=Get-LtVerifiedWorkerConfig
+            $proof=& { . "$PSScriptRoot\installer\CliReview.ps1"; Open-LtVerifiedCli $pin }
+        }
+        Invoke-WithQueueLock { Invoke-LtManagerOperation -CliProof $proof | ConvertTo-Json -Depth 30 }
+    }finally{if($proof){$proof.file.Dispose()}}
+}
+function Invoke-LtManagerOperation($CliProof) {
     Assert-LtId $MessageId
     $path = Get-RecordPath -Root $QueuePath -Id $MessageId
     if (!(Test-Path -LiteralPath $path)) { return [pscustomobject]@{claimed=$false;reason='MissingTarget'} }
     $r = Read-Record $path
+    if($Action -eq 'ConditionalClaim' -and $r.administrative_closure.disposition -ceq 'ObsoleteRollbackRetired'){throw 'MessageAdministrativelyRetired'}
     if ($Action -eq 'Inspect') { return [pscustomobject]@{record=$r;version=(Get-LtVersion $r)} }
     Assert-LtOwner
     if($Mode -ceq 'Canary'){Assert-LtCanaryRecord $r -ForSubmission:($Action -eq 'ConditionalClaim')}
@@ -397,8 +408,8 @@ function Invoke-LtManagerOperation {
         $cliMs=0
         if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -and $Mode -in @('Live','Validation')){
             $timer=[Diagnostics.Stopwatch]::StartNew()
-            $pin=Get-LtLockedWorkerConfig
-            & { . "$PSScriptRoot\installer\CliReview.ps1"; Assert-LtOfficeCliPin $pin }
+            $pin=Get-LtVerifiedWorkerConfig
+            & { . "$PSScriptRoot\installer\CliReview.ps1"; Assert-LtCurrentCli $pin $CliProof }
             $cliMs=$timer.Elapsed.TotalMilliseconds
         }
         Write-JsonAtomic $path $r

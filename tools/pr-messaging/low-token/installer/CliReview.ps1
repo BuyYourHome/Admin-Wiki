@@ -53,7 +53,7 @@ function Get-LtRegisteredPackagedCliPath($Packages) {
     [IO.Path]::GetFullPath((Join-Path $install 'app\resources\codex.exe'))
 }
 
-function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly) {
+function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly,[IO.FileStream]$HeldFile) {
     if($StoreOnly){
         $path=Get-LtRegisteredPackagedCliPath @(Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction Stop)
     }else{
@@ -89,7 +89,10 @@ function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly) {
         $package.InstallLocation -cne (Join-Path 'C:\Program Files\WindowsApps' $package.PackageFullName))){throw 'UnreviewedCliStoreRegistration'}
     $manifest=Get-AppxPackageManifest -Package $package.PackageFullName -ErrorAction Stop
     $signature=Get-AuthenticodeSignature -LiteralPath $path
-    $before=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    if($HeldFile){
+        if($HeldFile.Name -cne $path -or $HeldFile.Position -ne 0){throw 'CliHandleMismatch'}
+        $before=(Get-FileHash -InputStream $HeldFile -Algorithm SHA256).Hash
+    }else{$before=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
     $evidence=[pscustomobject]@{
         exists=$true;path=$path;file_name=$item.Name;is_reparse=[bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
         package_name=[string]$package.Name;package_publisher=[string]$package.Publisher;package_family_name=[string]$package.PackageFamilyName
@@ -112,10 +115,78 @@ function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly) {
     [pscustomobject]@{path=$path;sha256=$evidence.sha256_after;trust_model='RegisteredSignedOpenAICodexPackage';package_full_name=$evidence.package_full_name;version_output=$versionOutput}
 }
 
-function Assert-LtOfficeCliPin($Config){
+function Assert-LtOfficeCliPin($Config,[IO.FileStream]$HeldFile){
     if($Config.cli_trust_model -cne 'RegisteredSignedOpenAICodexPackage' -or
         [string]$Config.cli_sha256 -cnotmatch '^[a-fA-F0-9]{64}$'){throw 'UntrustedCliPin'}
-    $current=Get-LtReviewedCli -StoreOnly -StaticOnly
+    $current=Get-LtReviewedCli -StoreOnly -StaticOnly -HeldFile $HeldFile
     if($current.path -cne $Config.cli_path -or $current.package_full_name -cne $Config.cli_package_full_name -or
         $current.sha256 -ine $Config.cli_sha256){throw 'CliReleaseMismatch'}
+}
+
+function Get-LtFileIdentity([IO.FileStream]$Stream){
+    if(!('Byh.PrMessaging.FileIdentity014' -as [type])){
+        # Concurrent PowerShell runspaces can share the same AppDomain.
+        [Threading.Monitor]::Enter([AppDomain]::CurrentDomain)
+        try{
+            if(!('Byh.PrMessaging.FileIdentity014' -as [type])){
+                Add-Type -TypeDefinition @'
+using System;
+using System.Linq;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace Byh.PrMessaging {
+    public static class FileIdentity014 {
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int infoClass,
+            [Out] byte[] data, uint length);
+        public static string Read(SafeFileHandle h) {
+            // FileIdInfo = 18. FILE_ID_INFO is an 8-byte volume serial and 16-byte file ID.
+            byte[] data = new byte[24];
+            if (!GetFileInformationByHandleEx(h, 18, data, 24))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (Array.TrueForAll(new ArraySegment<byte>(data,8,16).ToArray(), b => b == 0))
+                throw new InvalidOperationException("FileIdentityUnavailable");
+            return BitConverter.ToString(data);
+        }
+    }
+}
+'@
+            }
+        }finally{[Threading.Monitor]::Exit([AppDomain]::CurrentDomain)}
+    }
+    [Byh.PrMessaging.FileIdentity014]::Read($Stream.SafeFileHandle)
+}
+
+function Get-LtCurrentStorePath($Pin){
+    $packages=@(Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction Stop)
+    $path=Get-LtRegisteredPackagedCliPath $packages
+    if($packages.Count -ne 1 -or [string]$packages[0].SignatureKind -cne 'Store' -or
+        $packages[0].PackageFullName -cne $Pin.cli_package_full_name -or
+        $packages[0].InstallLocation -cne (Join-Path 'C:\Program Files\WindowsApps' $Pin.cli_package_full_name) -or
+        $path -cne $Pin.cli_path -or $Pin.cli_trust_model -cne 'RegisteredSignedOpenAICodexPackage'){
+        throw 'CliRegistrationChanged'
+    }
+    Assert-LtUnder $path 'C:\Program Files\WindowsApps'
+    return $path
+}
+function Open-LtVerifiedCli($Pin){
+    $path=Get-LtCurrentStorePath $Pin
+    # Deny write and delete sharing from before Authenticode through publication.
+    $file=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try{
+        $identity=Get-LtFileIdentity $file
+        Assert-LtOfficeCliPin $Pin -HeldFile $file
+        [pscustomobject]@{file=$file;identity=$identity;path=$path;sha256=$Pin.cli_sha256;package=$Pin.cli_package_full_name}
+    }catch{$file.Dispose();throw}
+}
+function Assert-LtCurrentCli($Pin,$Proof){
+    if(!$Proof -or !$Proof.file.CanRead -or $Proof.sha256 -ine $Pin.cli_sha256 -or
+        $Proof.package -cne $Pin.cli_package_full_name -or $Proof.path -cne $Pin.cli_path){throw 'CliProofMismatch'}
+    $path=Get-LtCurrentStorePath $Pin
+    $fresh=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try{
+        if((Get-LtFileIdentity $fresh) -cne $Proof.identity -or
+            (Get-LtFileIdentity $Proof.file) -cne $Proof.identity){throw 'CliFileIdentityChanged'}
+    }finally{$fresh.Dispose()}
 }

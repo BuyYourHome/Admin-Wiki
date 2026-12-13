@@ -280,6 +280,13 @@ if ($Action -eq "List") {
 }
 
 Assert-MessageId -Id $MessageId
+if($Action -eq 'ConditionalClaim' -and $Mode -in @('Validation','Live') -and $QueuePath -ceq '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){
+    . "$PSScriptRoot\low-token\Common.ps1"
+    . "$PSScriptRoot\low-token\Canary.Guards.ps1"
+    . "$PSScriptRoot\low-token\Manager.Extensions.ps1"
+    Invoke-LtClaimWithProof
+    return
+}
 Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath
