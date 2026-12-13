@@ -370,7 +370,13 @@ function Get-LtSubmissionConflict($State,$Entry) {
         # negative or timed-out result does not prove the request was not sent.
         return 'SubmissionResultConflict'
     }
-    if($Entry.phase -notin @('planned','claimed') -or $Entry.outcome -or $Entry.submission_started_at_utc -or
-        $Entry.submission_completed_at_utc -or $null -ne $Entry.submission_evidence){return 'JournalSubmissionEvidenceConflict'}
+    if($Entry.phase -notin @('planned','claimed')){return 'JournalSubmissionEvidenceConflict'}
+    # Missing JSON properties also read as $null in PowerShell. Never infer
+    # a pre-submission state from an incomplete journal or a false-like value.
+    foreach($name in @('outcome','submission_started_at_utc','submission_completed_at_utc','submission_evidence')){
+        $property=$Entry.PSObject.Properties[$name]
+        if($null -eq $property -or $property.Name -cne $name){return 'JournalSubmissionEvidenceMissing'}
+        if($null -ne $property.Value){return 'JournalSubmissionEvidenceConflict'}
+    }
     return $null
 }
