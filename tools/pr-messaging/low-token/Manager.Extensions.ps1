@@ -320,6 +320,40 @@ function Invoke-LtReconcileProvenPreSubmissionFailure($Record,[string]$RecordPat
     Write-JsonAtomic $RecordPath $Record
     return $Record
 }
+function Get-LtLockedWorkerConfig {
+    if($QueuePath.StartsWith('\\')){
+        $package=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\low-token'))
+        if($WorkerConfigPath -cne (Join-Path $package 'config.json')){throw 'WorkerConfigPathMismatch'}
+    }else{Assert-LtFixture $FixtureRoot @($WorkerConfigPath,$QueuePath)}
+    if($ExpectedWorkerConfigHash -notmatch '^[a-f0-9]{64}$'){throw 'WorkerConfigPinMissing'}
+    $bytes=[IO.File]::ReadAllBytes($WorkerConfigPath)
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$digest=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
+    if($digest -ine $ExpectedWorkerConfigHash){throw 'WorkerConfigChanged'}
+    $pin=[Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xfeff)|ConvertFrom-Json
+    if($pin.expected_machine -cne $env:COMPUTERNAME -or $pin.expected_sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
+        $pin.owner -cne $TransportOwner -or $pin.generation -cne $Generation -or $pin.dispatcher_task_id -cne $ActorTaskId -or
+        $pin.queue_path -cne $QueuePath){throw 'WorkerConfigIdentityMismatch'}
+    if(!$QueuePath.StartsWith('\\')){Assert-LtFixture $FixtureRoot @($pin.state_directory)}
+    $pin
+}
+function Assert-LtLockedRecovery($Record,$Attempt){
+    if(!$ExpectedVersion -or $Record.authoritative -ne $true -or $Record.state -cne 'Delivery Attempted' -or
+        $Record.message_id -cne $MessageId -or $Record.destination.machine -cne $env:COMPUTERNAME -or
+        $Record.attempt_count -ne @($Record.attempts).Count -or $Record.attempts[-1].attempt_id -cne $AttemptId -or
+        $Attempt.completed_at_utc -or @($Record.attempts|Where-Object {$_.attempt_id -cne $AttemptId -and $_.outcome -ne 'NotDelivered'}).Count){
+        throw 'RecoveryRecordConflict'
+    }
+    $pin=Get-LtLockedWorkerConfig
+    $j=Read-LtJson (Join-Path $pin.state_directory 'journal.json')
+    $entries=@($j.entries|Where-Object attempt_id -CEQ $AttemptId)
+    if($j.schema_version -ne 2 -or $j.machine -cne $pin.expected_machine -or $j.sid -cne $pin.expected_sid -or
+        $j.owner -cne $TransportOwner -or $j.generation -cne $Generation -or $entries.Count -ne 1 -or
+        $entries[0].message_id -cne $MessageId -or $entries[0].dispatch_id -cne $Record.dispatch_id -or
+        $entries[0].destination_task_id -cne $Record.destination.task_id -or $entries[0].payload_hash -cne $ExpectedHash){throw 'RecoveryJournalMismatch'}
+    $conflict=Get-LtSubmissionConflict $pin.state_directory $entries[0]
+    if($conflict){throw $conflict}
+}
 function Invoke-LtManagerOperation {
     Assert-LtId $MessageId
     $path = Get-RecordPath -Root $QueuePath -Id $MessageId
@@ -360,8 +394,15 @@ function Invoke-LtManagerOperation {
         $attempt=[pscustomobject][ordered]@{attempt_id=$AttemptId;started_at_utc=(Get-UtcTimestamp);completed_at_utc=$null;outcome='Pending';detail=$null;transport_owner=$TransportOwner;transport_generation=$Generation}
         $r.attempts=@($r.attempts)+@($attempt); $r.attempt_count=[int]$r.attempt_count+1; $r.state='Delivery Attempted'
         Add-Event $r 'DeliveryAttemptStarted' $AttemptId $ActorProjectRoom $ActorTaskId
+        $cliMs=0
+        if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -and $Mode -in @('Live','Validation')){
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            $pin=Get-LtLockedWorkerConfig
+            & { . "$PSScriptRoot\installer\CliReview.ps1"; Assert-LtOfficeCliPin $pin }
+            $cliMs=$timer.Elapsed.TotalMilliseconds
+        }
         Write-JsonAtomic $path $r
-        return [pscustomobject]@{claimed=$true;idempotent=$false;may_submit=$true;attempt_id=$AttemptId;record=$r}
+        return [pscustomobject]@{claimed=$true;cli_check_ms=$cliMs;idempotent=$false;may_submit=$true;attempt_id=$AttemptId;record=$r}
     }
     if ($ExpectedVersion -and (Get-LtVersion $r) -cne $ExpectedVersion) { throw 'RecoveryRecordChanged' }
     if ($existing.Count -ne 1) { throw 'AttemptNotUnique' }
@@ -378,6 +419,7 @@ function Invoke-LtManagerOperation {
     if ($r.result -or $r.state -in @('Accepted','Processing','Completed','Blocked','Needs Wes','Rejected as Wrong Room')) { return [pscustomobject]@{outcome='RecipientStatePreserved';record=$r;changed=$false} }
     if ($attempt.outcome -ne 'Pending') { return [pscustomobject]@{outcome=$attempt.outcome;record=$r;changed=$false} }
     if ($AttemptOutcome -notin @('NotDelivered','DeliveryAmbiguous')) { throw 'RecoveryOutcomeRequired' }
+    if ($AttemptOutcome -eq 'NotDelivered'){Assert-LtLockedRecovery $r $attempt}
     $attempt.outcome=$AttemptOutcome; $attempt.completed_at_utc=Get-UtcTimestamp; $attempt.detail=$Detail
     $r.state=if($AttemptOutcome -eq 'NotDelivered'){'Queued'}else{'Delivery Ambiguous'}
     Add-Event $r 'DeliveryAttemptCompleted' "$AttemptOutcome`: $Detail" $ActorProjectRoom $ActorTaskId

@@ -65,7 +65,7 @@ function Get-FileHash {Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $b
 }finally{$env:COMPUTERNAME=$originalMachine}
 
 foreach($phase in @('planned','claimed')){
-    foreach($case in @('marker','unreadable','record','journal','consistent')){
+    foreach($case in @('marker','unreadable','record','journal','matching-result','overwritten-result','unreadable-result','consistent')){
         Check ("$phase recovery $case twice") {
             $f=Fixture
             $h=Tick $f Validation AfterClaim
@@ -81,6 +81,13 @@ foreach($phase in @('planned','claimed')){
             if($case -eq 'unreadable'){[IO.File]::WriteAllText((Split-Path $marker -Parent),'inaccessible marker directory')}
             if($case -eq 'record'){$r.state='Queued';SaveRecord $f $r}
             if($case -eq 'journal'){$entry.submission_evidence=@{queue_acknowledged=$true}}
+            if($case -like '*-result'){
+                $last=Join-Path $f.state 'last-cli-result.json'
+                $id=if($case -eq 'overwritten-result'){'different-attempt'}else{$entry.attempt_id}
+                if($case -eq 'unreadable-result'){[IO.File]::WriteAllText($last,'{')}
+                else{Write-LtJson $last @{message_id=$f.id;thread_id=$f.task;attempt_id=$id;submitted=$true;queue_message_id=[guid]::NewGuid().ToString()}}
+                $digest=(Get-FileHash $last).Hash
+            }
             if($case -eq 'consistent'){Write-LtJson ($marker+'.other') @{unrelated=$true}}
             Write-LtJson $jp $j
             $journalHash=(Get-FileHash $jp).Hash;$before=Get-LtVersion (Record $f)
@@ -97,6 +104,7 @@ foreach($phase in @('planned','claimed')){
                     $reason=Test-LtRecord $after (Read-LtJson $f.client) @((Read-LtJson (Join-Path $f.manifests 'test.json'))) $env:COMPUTERNAME Live '' @($after)
                     Assert ($reason -in @('PendingAttempt','StateNotEligible')) $reason
                     Assert ((Get-LtVersion $after) -ceq $before -and (Get-FileHash $jp).Hash -ceq $journalHash)
+                    if($case -like '*-result'){Assert ((Get-FileHash $last).Hash -ceq $digest)}
                     if($case -eq 'marker'){Assert ((Get-FileHash $marker).Hash -ceq $markerHash)}
                 }
             }

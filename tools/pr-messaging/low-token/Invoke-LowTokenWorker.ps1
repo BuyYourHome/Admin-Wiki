@@ -44,12 +44,6 @@ function Invoke-CrashTestPause([string]$Point) {
 function New-JournalEntry($Record,[string]$AttemptId,[string]$Phase) {
     [pscustomobject]@{message_id=$Record.message_id;dispatch_id=$Record.dispatch_id;destination_task_id=$Record.destination.task_id;payload_hash=$Record.payload_hash;attempt_id=$AttemptId;phase=$Phase;outcome=$null;created_at_utc=[DateTime]::UtcNow.ToString('o');submission_started_at_utc=$null;submission_completed_at_utc=$null;adapter_release=$cfg.release;adapter_sha256=$cfg.adapter_sha256;submission_evidence=$null}
 }
-function Get-SafeAdapterErrorCode([string]$Text) {
-    foreach($code in @('CliExecutableMissing','CliReleaseMismatch','LiveAdapterIdentityMismatch','LiveAdapterWindowsIdentityMismatch','LiveDestinationNotPinned','LiveAdapterClaimMismatch','LiveSubmissionAlreadyMarked','ReleaseChangedBeforeSubmission')){
-        if($Text -match ('(?<![A-Za-z0-9])'+[regex]::Escape($code)+'(?![A-Za-z0-9])')){return $code}
-    }
-    $null
-}
 function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
     $left=[Math]::Floor($cfg.max_tick_seconds-$watch.Elapsed.TotalSeconds)
     if ($left -le 0) { throw 'TickBudgetExhausted' }
@@ -67,6 +61,9 @@ function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
     if($Mode -ceq 'Canary' -and $Action -ne 'List'){
         $argv+=@('-TransportOwner',$cfg.owner,'-Generation',$cfg.generation,'-Mode','Canary','-ClientConfigPath',$cfg.client_path,'-ManifestDirectory',$cfg.manifest_directory,'-ActorTaskId',$cfg.dispatcher_task_id,'-ActorProjectRoom','PR Messaging Dispatcher')
     }
+    if($Action -in @('ConditionalClaim','ReconcileAttempt')){
+        $argv+=@('-WorkerConfigPath',$ConfigPath,'-ExpectedWorkerConfigHash',$health.config_sha256)
+    }
     foreach($k in $Extra.Keys){$argv+=@("-$k",[string]$Extra[$k])}
     $managerBound=if($cfg.release -in @('0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')){if($Action -ceq 'List'){60}else{120}}else{if($Action -ceq 'List'){25}else{15}}
     $callWatch=[Diagnostics.Stopwatch]::StartNew()
@@ -77,19 +74,6 @@ function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
     $parsed=$p.stdout | ConvertFrom-Json
     foreach($item in $parsed){$item}
 }
-function Assert-NoSubmissionEvidence($Entry) {
-    if($Entry.outcome -or $Entry.submission_started_at_utc -or $Entry.submission_completed_at_utc -or $null -ne $Entry.submission_evidence){
-        throw 'JournalSubmissionEvidenceConflict'
-    }
-    # Enumerate rather than treating an inaccessible file as absent. Even an
-    # empty, malformed or locked marker is evidence that submission was possible.
-    $marker=Get-LtSubmissionMarkerPath $cfg.state_directory $Entry.message_id $Entry.attempt_id
-    $dir=Split-Path -Parent $marker
-    if([IO.Directory]::GetFileSystemEntries($cfg.state_directory,'submissions').Length){
-        if([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint){throw 'SubmissionDirectoryUntrusted'}
-        if([IO.Directory]::GetFileSystemEntries($dir,[IO.Path]::GetFileName($marker)).Length){throw 'SubmissionMarkerConflict'}
-    }
-}
 function Recover-Entry($Entry,$Record) {
     if (!$Record) { throw 'JournalRecordMissing' }
     if ($Record.message_id -cne $Entry.message_id -or $Record.dispatch_id -cne $Entry.dispatch_id -or
@@ -98,7 +82,8 @@ function Recover-Entry($Entry,$Record) {
     $early=$Entry.phase -in @('planned','claimed')
     if($early){
         if($Record.authoritative -ne $true -or @($Record.attempts).Count -ne $Record.attempt_count){throw 'RecoveryRecordConflict'}
-        Assert-NoSubmissionEvidence $Entry
+        $conflict=Get-LtSubmissionConflict $cfg.state_directory $Entry
+        if($conflict){throw $conflict}
     }
     $a=@($Record.attempts | Where-Object attempt_id -CEQ $Entry.attempt_id)
     if (!$a.Count) {
@@ -145,13 +130,14 @@ function Recover-Entry($Entry,$Record) {
     }
     else { $outcome='DeliveryAmbiguous'; $detail='Submission may have happened without a durable verified queue acknowledgment. Hold destination; never resubmit.' }
     $request=@{MessageId=$Entry.message_id;ExpectedHash=$Entry.payload_hash;AttemptId=$Entry.attempt_id;AttemptOutcome=$outcome;Detail=$detail}
-    if($early){$request.ExpectedVersion=Get-LtVersion $Record}
+    $request.ExpectedVersion=Get-LtVersion $Record
     $answer=Invoke-Manager 'ReconcileAttempt' $request
     $script:centralRecordChanged=$true
     $Entry.phase=if($answer.outcome -eq 'NotDelivered'){'closed'}else{'unresolved'}; $Entry.outcome=$answer.outcome; Save-Journal
     $health.reconciled+=@{message_id=$Entry.message_id;outcome=$answer.outcome}
 }
 try {
+    $configBefore=(Get-FileHash -LiteralPath $ConfigPath).Hash
     $cfg=Read-LtJson $ConfigPath
     if ($cfg.schema_version -ne 1 -or $cfg.release -notin @('0.2.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')) { throw 'UnsupportedConfigRelease' }
     $health.release=$cfg.release
@@ -182,6 +168,7 @@ try {
     if (!(Test-Path -LiteralPath $cfg.state_directory)){New-Item -ItemType Directory -Path $cfg.state_directory -Force|Out-Null}
     try{$lock=[IO.File]::Open((Join-Path $cfg.state_directory 'worker.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}catch{throw 'WorkerAlreadyRunning'}
     $health.config_sha256=(Get-FileHash -LiteralPath $ConfigPath).Hash
+    if($configBefore -cne $health.config_sha256){throw 'WorkerConfigChanged'}
     $health.status='Running';Set-LtPhase 'List';Save-LtCheckpoint
     if($Mode -eq 'Paused'){$health.status='Paused';return}
     $records=@(Invoke-Manager 'List' @{DestinationMachine=$env:COMPUTERNAME}); $health.queue_reachable=$true
@@ -256,6 +243,7 @@ try {
         $health.claim_attempts++
         $claim=Invoke-Manager 'ConditionalClaim' @{MessageId=$r.message_id;ExpectedHash=$r.payload_hash;ExpectedVersion=(Get-LtVersion $r);ExpectedConfigHash=$configurationHash;AttemptId=$entry.attempt_id}
         if(!$claim.claimed){$entry.phase='closed';$entry.outcome='NotClaimed';$entry|Add-Member claim_denial $claim.reason -Force;Save-Journal;continue}
+        $health.diagnostics.locked_cli_check_ms=$claim.cli_check_ms
         $health.claims++
         Invoke-CrashTestPause 'AfterClaim'
         if($FailurePoint -eq 'AfterClaim'){throw 'InjectedAfterClaim'}
@@ -278,14 +266,14 @@ try {
         Invoke-CrashTestPause 'AfterAdapter'
         if($FailurePoint -eq 'AfterAdapter'){throw 'InjectedAfterAdapter'}
         $productionMarker=if($cfg.release -in @('0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14') -and ($Mode -ceq 'Live' -or $Mode -ceq 'Validation')){Get-LtSubmissionMarkerPath $cfg.state_directory $r.message_id $entry.attempt_id}else{$null}
-        if(Test-LtProvenPreSubmissionFailure $answer $productionMarker){
-            $errorCode=Get-SafeAdapterErrorCode $answer.stderr
-            $detail='Pinned adapter exited before its permanent submission marker was created; no destination notification occurred.'
-            if($errorCode){$detail+=' Safe error code: '+$errorCode+'.'}
-            $reconciled=Invoke-Manager 'ReconcileAttempt' @{MessageId=$r.message_id;ExpectedHash=$r.payload_hash;AttemptId=$entry.attempt_id;AttemptOutcome='NotDelivered';Detail=$detail}
-            $entry.phase='closed';$entry.outcome='NotDelivered';$entry.submission_completed_at_utc=[DateTime]::UtcNow.ToString('o')
-            $entry.submission_evidence=@{timed_out=$answer.timed_out;exit_code=$answer.exit_code;stdout_sha256=(Get-LtSha256 $answer.stdout);stderr_sha256=(Get-LtSha256 $answer.stderr);error_code=$errorCode;accepted=$false;queue_acknowledged=$false;queue_message_id=$null;submission_marker_present=$false}
-            Save-Journal;$health.reconciled+=@{message_id=$r.message_id;outcome=$reconciled.outcome;reason='ProvenPreSubmissionFailure';error_code=$errorCode}
+        if(!$answer.timed_out -and $null -ne $answer.exit_code -and $answer.exit_code -ne 0){
+            # A nonzero exit is never positive proof of non-submission. Preserve
+            # the process evidence and let the same recovery path hold the attempt.
+            $entry.submission_evidence=@{timed_out=$false;exit_code=$answer.exit_code;stdout_sha256=(Get-LtSha256 $answer.stdout);stderr_sha256=(Get-LtSha256 $answer.stderr)}
+            Save-Journal
+            $conflict=Get-LtSubmissionConflict $cfg.state_directory $entry
+            $health.attention+=@{message_id=$entry.message_id;reason=$conflict}
+            Recover-Entry $entry $claim.record
             break
         }
         # Any exit after submission began is uncertain, including nonzero and timeout.

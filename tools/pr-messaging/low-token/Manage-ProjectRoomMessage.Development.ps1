@@ -40,6 +40,7 @@ param(
     [string]$ManifestDirectory,
     [ValidateSet("Validation","Live")][string]$Mode = "Validation",
     [string]$AuthorizationReference,
+    [string]$ExpectedWorkerConfigHash,
     [string]$WorkerConfigPath,
     [switch]$ForceOffline
 )

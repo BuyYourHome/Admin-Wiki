@@ -63,7 +63,7 @@ function Get-LtPackageHash([string]$Directory) {
 function Get-LtManagerBundleHash([string]$Directory) {
     $root=[IO.Path]::GetFullPath($Directory)
     $parts=@()
-    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1')){
+    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1','low-token\installer\CliReview.ps1')){
         $path=Join-Path $root $relative
         if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'ManagerDependencyMissing'}
         $walk=$path
@@ -83,8 +83,8 @@ function Assert-LtManagerBundle($Config,[string]$Package) {
 }
 function Install-LtManagerBundle([string]$Source,[string]$ReleaseRoot) {
     $bundle=Join-Path $ReleaseRoot 'manager-bundle'
-    New-Item -ItemType Directory -Path (Join-Path $bundle 'low-token') -Force|Out-Null
-    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1')){
+    New-Item -ItemType Directory -Path (Join-Path $bundle 'low-token\installer') -Force|Out-Null
+    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1','low-token\installer\CliReview.ps1')){
         Copy-Item -LiteralPath (Join-Path $Source $relative) -Destination (Join-Path $bundle $relative) -Force
     }
     [pscustomobject]@{path=[IO.Path]::GetFullPath((Join-Path $bundle 'Manage-ProjectRoomMessage.ps1'));sha256=Get-LtManagerBundleHash $bundle}
@@ -351,9 +351,26 @@ function Test-LtQueueAcknowledgment($Response,[string]$MessageId,[string]$Thread
         return ($a.submitted -is [bool] -and $a.submitted -eq $true -and $a.accepted -is [bool] -and $a.accepted -eq $false -and $a.message_id -ceq $MessageId -and $a.thread_id -ceq $ThreadId -and $a.attempt_id -ceq $AttemptId)
     } catch { return $false }
 }
-function Test-LtProvenPreSubmissionFailure($Response,[string]$SubmissionMarkerPath) {
-    return ($null -ne $Response -and $Response.timed_out -eq $false -and
-        $null -ne $Response.exit_code -and [int]$Response.exit_code -ne 0 -and
-        ![string]::IsNullOrWhiteSpace($SubmissionMarkerPath) -and
-        !(Test-Path -LiteralPath $SubmissionMarkerPath))
+function Get-LtSubmissionConflict($State,$Entry) {
+    # Never infer absence from a failed stat or an unreadable directory.
+    $marker=Get-LtSubmissionMarkerPath $State $Entry.message_id $Entry.attempt_id
+    $dir=Split-Path -Parent $marker
+    if([IO.Directory]::GetFileSystemEntries($State,'submissions').Length){
+        if([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint){throw 'SubmissionDirectoryUntrusted'}
+        if([IO.Directory]::GetFileSystemEntries($dir,[IO.Path]::GetFileName($marker)).Length){return 'SubmissionMarkerConflict'}
+    }
+    if([IO.Directory]::GetFileSystemEntries($State,'last-cli-result.json').Length){
+        $path=Join-Path $State 'last-cli-result.json'
+        if([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint){throw 'SubmissionResultUntrusted'}
+        $last=Read-LtJson $path
+        if(!$last -or !$last.message_id -or !$last.attempt_id -or !$last.thread_id){throw 'SubmissionResultUnreadable'}
+        if($last.message_id -cne $Entry.message_id -or $last.attempt_id -cne $Entry.attempt_id -or
+            $last.thread_id -cne $Entry.destination_task_id){return 'SubmissionResultInconclusive'}
+        # The adapter writes this file only after invoking the CLI. Even a
+        # negative or timed-out result does not prove the request was not sent.
+        return 'SubmissionResultConflict'
+    }
+    if($Entry.phase -notin @('planned','claimed') -or $Entry.outcome -or $Entry.submission_started_at_utc -or
+        $Entry.submission_completed_at_utc -or $null -ne $Entry.submission_evidence){return 'JournalSubmissionEvidenceConflict'}
+    return $null
 }

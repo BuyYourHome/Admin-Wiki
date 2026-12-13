@@ -35,6 +35,7 @@ param(
     [string]$ClientConfigPath,[string]$ManifestDirectory,
     [string]$ExpectedHash,[string]$ExpectedVersion,[string]$ExpectedConfigHash,
     [string]$AuthorizationReference,
+    [string]$ExpectedWorkerConfigHash,
     [string]$WorkerConfigPath
 )
 

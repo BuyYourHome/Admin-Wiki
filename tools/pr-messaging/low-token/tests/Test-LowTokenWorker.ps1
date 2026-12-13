@@ -152,13 +152,13 @@ Check 'adapter reports a missing pinned CLI before submission' {
     $missing=Join-Path ([IO.Path]::GetTempPath()) ('missing-codex-'+[guid]::NewGuid().ToString('N')+'\codex.exe')
     try{& (Join-Path $release 'Invoke-CodexQueueAdapter.ps1') -ThreadId '11111111-1111-4111-8111-111111111111' -DispatcherTaskId '22222222-2222-4222-8222-222222222222' -MessageId 'fixture-test' -PayloadHash ('a'*64) -CliPath $missing -ExpectedCliHash ('b'*64)|Out-Null;throw 'not rejected'}catch{Assert ($_.Exception.Message -eq 'CliExecutableMissing')}
 }
-Check 'only nonzero marker-free adapter exit proves no submission' {
-    $missing=Join-Path ([IO.Path]::GetTempPath()) ('missing-'+[guid]::NewGuid().ToString('N'))
-    Assert (Test-LtProvenPreSubmissionFailure ([pscustomobject]@{timed_out=$false;exit_code=1}) $missing)
-    Assert (!(Test-LtProvenPreSubmissionFailure ([pscustomobject]@{timed_out=$true;exit_code=$null}) $missing))
-    $present=$missing+'.json';Set-Content -LiteralPath $present -Value '{}'
-    Assert (!(Test-LtProvenPreSubmissionFailure ([pscustomobject]@{timed_out=$false;exit_code=1}) $present))
-    Remove-Item -LiteralPath $present -Force
+Check 'adapter exit without a marker cannot establish non-submission' {
+    $f=Fixture
+    $e=[pscustomobject]@{message_id=$f.id;attempt_id='attempt-001';phase='submission_started';submission_evidence=@{exit_code=1}}
+    Assert ((Get-LtSubmissionConflict $f.state $e) -ceq 'JournalSubmissionEvidenceConflict')
+    $marker=Get-LtSubmissionMarkerPath $f.state $f.id $e.attempt_id
+    Write-LtJson $marker @{}
+    Assert ((Get-LtSubmissionConflict $f.state $e) -ceq 'SubmissionMarkerConflict')
 }
 Check 'Windows argv quoting round trip' {$p=Invoke-LtProcess $ps @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'Echo-Arguments.ps1'),'with spaces','quote"inside','trailing\','$(do not execute); & text') 5;$a=$p.stdout|ConvertFrom-Json;Assert ($a[0] -ceq 'with spaces' -and $a[1] -ceq 'quote"inside' -and $a[2] -ceq 'trailing\' -and $a[3] -ceq '$(do not execute); & text')}
 Check 'unresolved journal reconciles late receipt on worker restart' {$f=Fixture;Write-LtJson (Join-Path $f.root 'adapter-control.json') @{behavior='error'};Tick $f|Out-Null;Tick $f|Out-Null;& $manager -FixtureRoot $f.root -Action Accept -QueuePath $f.queue -MessageId $f.id -ActorTaskId $f.task -ActorProjectRoom 'Test Recipient'|Out-Null;Tick $f|Out-Null;Assert ((Record $f).attempts[0].outcome -eq 'Delivered');Assert ((CountSubmissions $f) -eq 1)}

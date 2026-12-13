@@ -10,6 +10,8 @@ param(
     [string]$ActorTaskId,[string]$ActorProjectRoom,[string]$MessageId,
     [string]$ExpectedHash,[string]$ExpectedVersion,[string]$ExpectedConfigHash,
     [string]$AttemptId,[string]$AttemptOutcome,[string]$Detail,
+    [string]$ExpectedWorkerConfigHash,
+    [string]$WorkerConfigPath,
     [string]$DestinationMachine
 )
 $ErrorActionPreference='Stop'

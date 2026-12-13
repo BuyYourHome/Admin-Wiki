@@ -38,7 +38,7 @@ Check 'packaged manager ignores mutable checkout changes' {
     Assert ((List $current) -ceq $before)
     Assert ((PausedTick $current).status -ceq 'Paused')
 }
-foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1')){
+foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1','low-token\installer\CliReview.ps1')){
     foreach($fault in @('changed','missing')){
         Check ('installed bundle blocks before claims '+$relative+' '+$fault) {
             $path=Join-Path (Join-Path $current.root 'manager-bundle') $relative
