@@ -14,7 +14,7 @@ function Package([string]$Name){
     }
     Copy-Item -LiteralPath (Join-Path $source 'Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1')
     $bundle=Install-LtManagerBundle $checkout $root
-    $cfg=Read-LtJson $f.config;$cfg.release='0.4.14';$cfg.manager_path=$bundle.path
+    $cfg=Read-LtJson $f.config;$cfg.release='0.4.15';$cfg.manager_path=$bundle.path
     $cfg.manager_sha256=(Get-FileHash $bundle.path).Hash
     $cfg|Add-Member manager_bundle_sha256 $bundle.sha256
     $cfg.adapter_path=Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1';$cfg.adapter_sha256=(Get-FileHash $cfg.adapter_path).Hash
@@ -35,7 +35,7 @@ $live=Package 'sandbox'
 $ad=$live.cfg.adapter_path
 $body=Get-Content -LiteralPath $ad -Raw
 $body=$body.Replace("[Environment]::GetFolderPath('LocalApplicationData')",'$f.root')
-$body=$body.Replace("'BuyYourHome\PRMessaging'","'sandbox'").Replace("'low-token\releases\0.4.14\low-token'","'low-token'")
+$body=$body.Replace("'BuyYourHome\PRMessaging'","'sandbox'").Replace("'low-token\releases\0.4.15\low-token'","'low-token'")
 $body=$body.Replace("'\\WES-VIDEOEDITOR\BYH-PRMessaging$'",'$f.queue')
 $body=$body.Replace("(Join-Path `$base 'client.json')",'$f.client').Replace("(Join-Path `$base 'low-token\production')",'$f.state')
 Assert (!$body.Contains('BYH-PRMessaging$'))

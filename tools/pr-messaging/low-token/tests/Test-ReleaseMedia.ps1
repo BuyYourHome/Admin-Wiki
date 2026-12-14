@@ -33,7 +33,7 @@ Check 'independent three-manifest baseline and matching media' {
     Assert ((& $verifier $digest $approved).verified)
 }
 Check 'stage the reviewed three files under a protected versioned fixture root' {
-    $pkg=Join-Path $fixtureRoot 'isolated\releases\0.4.14\low-token'
+    $pkg=Join-Path $fixtureRoot 'isolated\releases\0.4.15\low-token'
     New-Item -ItemType Directory -Path $pkg|Out-Null
     $cfg=[pscustomobject]@{manifest_directory=$null;destinations=@(
         @{project_room='Doc Scan';task_id='01a07d59-9052-7623-a03c-f2b80b9116e0';machine='OFFICEASSIST'},

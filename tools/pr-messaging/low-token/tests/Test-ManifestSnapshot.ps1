@@ -22,7 +22,7 @@ try {
             $harness=Join-Path $root 'manager-bundle\low-token\Fixture.ps1'
             Copy-Item -LiteralPath $manager -Destination $harness
             $pin=Read-LtJson $f.config
-            $pin.release='0.4.14'
+            $pin.release='0.4.15'
             $pin.manager_path=$bundle.path
             $pin|Add-Member manager_bundle_sha256 $bundle.sha256
             $pin|Add-Member destinations @((Record $f).destination)

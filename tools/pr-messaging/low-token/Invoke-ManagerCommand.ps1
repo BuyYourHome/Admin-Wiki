@@ -40,4 +40,12 @@ if($Action -ne 'List'){
 }
 $forward=@{}
 foreach($key in $PSBoundParameters.Keys){if($key -notin @('ManagerPath','ExpectedManagerHash','ExpectedManagerBundleHash')){$forward[$key]=$PSBoundParameters[$key]}}
-& $ManagerPath @forward
+try{ & $ManagerPath @forward }
+catch{
+    # Send only the record name across the process boundary, without host wrapping.
+    if($_.Exception.Message.StartsWith('EmptyQueueRecord:')){
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    }
+    throw
+}

@@ -78,7 +78,7 @@ function Get-LtReviewedCli([switch]$StoreOnly,[switch]$StaticOnly,[IO.FileStream
 '@
         $testManager=Join-Path $copy 'Manage-ProjectRoomMessage.Development.ps1'
         $source=Get-Content -Raw $manager
-        $at=$source.IndexOf('    Get-Content -Raw -LiteralPath $Path -Encoding UTF8',$source.IndexOf('function Read-Record'))
+        $at=$source.IndexOf('    $raw=[IO.File]::ReadAllText($Path',$source.IndexOf('function Read-Record'))
         [IO.File]::WriteAllText($testManager,$source.Insert($at,$hook+[char]10))
         $caught=$null
         try{& $testManager @a|Out-Null}catch{$caught=$_.Exception.Message}

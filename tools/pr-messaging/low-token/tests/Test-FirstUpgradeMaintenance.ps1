@@ -1,11 +1,14 @@
 [CmdletBinding()]
-param([switch]$GateOnly)
+param([switch]$GateOnly,[switch]$NextOnly)
+. "$PSScriptRoot\NextReleaseFixture.ps1"
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
 . "$PSScriptRoot\HoldFixtures.ps1"
 $actualMachine=$env:COMPUTERNAME
 $codeSource=Split-Path $release -Parent
-$installerText=Get-Content -Raw (Join-Path $release 'Install-LowTokenWorker.ps1')
+# The 0.4.13 transition belongs to the historical 0.4.14 installer only.
+$installerText=(& git -C $release show '0803bcf575423ce1ae7e6acf438a57f78020ad8a:tools/pr-messaging/low-token/Install-LowTokenWorker.ps1') -join [char]10
+Assert ($LASTEXITCODE -eq 0) 'Historical installer unavailable'
 $blockStart=$installerText.IndexOf("if(`$Action -in @('UpgradeLive','RecoverUpgrade'))")
 $blockEnd=$installerText.IndexOf("if(`$Action -eq 'Rollback')",$blockStart)
 $guardStart=$installerText.IndexOf('if(($RecoverB0Partial -or $ExpectedPriorIntentSha256)')
@@ -30,15 +33,21 @@ Check 'strict first hash preserves existing counters and snapshot across load' {
         Assert (!(Get-PrMessageHashEvidence $record).valid)
     }finally{Stop-PrIntegritySnapshot;$script:PrHashMetrics=$null}
 }
-foreach($scenario in @('gate-a','gate-restart','oa-success','interrupted-oa','success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
+$nextCases=@('success','before','after','copy','unexpected','tamper','busy','draining','unverified','collision','no-intent','wrong-action','wrong-state')|ForEach-Object {'next-'+$_}
+foreach($scenario in $nextCases+@('gate-a','gate-restart','oa-success','interrupted-oa','success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
     if($GateOnly -and $scenario -notlike 'gate-*'){continue}
-    Check ('first 0.4.13 upgrade has no trigger window '+$scenario) {
+    $next=$scenario -like 'next-*'
+    if($NextOnly -and !$next){continue}
+    $label=if($next){'verified disabled 0.4.14 to 0.4.15 '}else{'first 0.4.13 upgrade has no trigger window '}
+    Check ($label+$scenario) {
+        if($next){$nextCase=$scenario.Substring(5)}
+        if($next){$scenario='oa-success'}
         $gate=$scenario -like 'gate-*'
         $office=$scenario -in @('gate-restart','gate-a','oa-success','interrupted-oa')
         $env:COMPUTERNAME=if($office){'OFFICEASSIST'}else{$actualMachine}
         $f=Fixture
         $checkout=Join-Path $f.root 'changed-checkout'
-        if($gate){
+        if($gate -or $next){
             # This specific b0 recovery is pinned to historical Gate A media.
             # Keep testing the installer guard against those exact bytes.
             $media=Join-Path $f.root 'gate.zip'
@@ -49,7 +58,7 @@ foreach($scenario in @('gate-a','gate-restart','oa-success','interrupted-oa','su
         }else{
             Copy-Item -LiteralPath $codeSource -Destination $checkout -Recurse
         }
-        if(!$gate){[IO.File]::AppendAllText((Join-Path $checkout 'low-token\Manager.Extensions.ps1'),"`r`n# checkout changed before upgrade")}
+        if(!$gate -and !$next){[IO.File]::AppendAllText((Join-Path $checkout 'low-token\Manager.Extensions.ps1'),"`r`n# checkout changed before upgrade")}
         $oldRoot=Join-Path $f.root 'BuyYourHome\PRMessaging\low-token\releases\0.4.13'
         $oldPkg=Join-Path $oldRoot 'low-token'
         New-Item -ItemType Directory -Path $oldPkg -Force|Out-Null
@@ -66,6 +75,7 @@ foreach($scenario in @('gate-a','gate-restart','oa-success','interrupted-oa','su
             Copy-Item (Join-Path $f.root 'holds.json') (Join-Path $checkout 'low-token')
         }
         $old=Read-LtJson $f.config;$old.release='0.4.13'
+        if($next){$old.adapter_kind='CodexQueue'}
         if($office){$old.PSObject.Properties.Remove('hold_register_sha256')}
         $old.manager_path=Join-Path $checkout 'Manage-ProjectRoomMessage.ps1';$old.manager_sha256=(Get-FileHash $old.manager_path).Hash
         $old|Add-Member cli_path (Join-Path $f.root 'missing-old-codex.exe')
@@ -294,7 +304,10 @@ foreach($scenario in @('gate-a','gate-restart','oa-success','interrupted-oa','su
             Assert (@($script:operations|Where-Object {$_.operation -in @('Enable','Register','Start') -or $_.enabled}).Count -eq 0) 'Trigger window opened'
             foreach($path in $evidence.Keys){Assert ((Get-FileHash $path).Hash -ceq $evidence[$path]) ('Evidence changed: '+$path)}
             Assert (!(Test-Path -LiteralPath $old.cli_path))
-            $script:transitionEvidence+=@{scenario=$scenario;operations=@($script:operations);trigger_windows=0;worker_starts=0;claim_evidence_unchanged=$true;old_cli_missing=$true;replays=0}
+            if($next){
+                try{Test-NextRelease $nextCase}catch{throw ($_.Exception.Message+' '+$_.ScriptStackTrace)}
+            }
+            $script:transitionEvidence+=@{scenario=$(if($next){'next-'+$nextCase}else{$scenario});operations=@($script:operations);trigger_windows=0;worker_starts=0;claim_evidence_unchanged=$true;old_cli_missing=$true;replays=0}
         }finally{$env:LOCALAPPDATA=$savedLocalAppData;$env:COMPUTERNAME=$actualMachine}
     }
 }

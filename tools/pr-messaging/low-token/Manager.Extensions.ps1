@@ -415,7 +415,7 @@ function Invoke-LtManagerOperation($CliProof) {
         if($bundledClaim -and $Mode -in @('Live','Validation')){
             $pin=Get-LtVerifiedWorkerConfig
             $package=Split-Path -Parent $WorkerConfigPath
-            if($pin.release -cne '0.4.14' -or $pin.client_path -cne $ClientConfigPath -or
+            if($pin.release -cne '0.4.15' -or $pin.client_path -cne $ClientConfigPath -or
                 $pin.manifest_directory -cne $ManifestDirectory){throw 'ClaimRoutingIdentityMismatch'}
             Assert-LtManagerBundle $pin $package
             if(!(Test-LtPinnedDestination $pin $r.destination)){throw 'DestinationNotPinned'}

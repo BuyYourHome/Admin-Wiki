@@ -1,0 +1,19 @@
+# 0.4.15 review candidate | INSTALL WHILE DISABLED
+
+This is a proposed maintenance procedure. No deployment or resumption is authorized.
+The 0.4.14 partial-install procedure and its release approval do not apply.
+
+## Preconditions for a separately authorized installation
+
+1. Independently approve the exact Git commit, verifier SHA-256, 14-source digest and three-file OFFICEASSIST snapshot. Use a short protected local copy of that revision under the normal user's profile. Put only the unchanged doc-scan.json, email-monitor.json and invoice-entry.json blobs from config/pr-messaging-manifests in low-token/approved-manifests. Preserve raw bytes. Verify effective permissions, owner, ancestors, absence of links and the verifier hash with trusted external tools before loading any script.
+2. Confirm the disabled Live action points at the verified 0803bcf5 0.4.14 package. Compare its configuration hash, upgrade proof, intent, registration, task identity, trigger, CLI trust and pin, owner and generation, protected manifests, both hold rows and all original evidence fingerprints with independent records. Keep private evidence outside Git. Confirm no running instance, child worker, manager or adapter and no external dispatch. Stop on uncertainty. Keep Capital One claim outcome unknown and Doc Scan submitted without acceptance. Never reset, retry or change a disposition.
+3. Require a new approval from Wes for this exact media and disabled installation. Use Windows PowerShell 5.1 locally as OfficeAssistLogin. Pass the approved digests to Verify-Release.ps1 via ExpectedCodeSha256 and ExpectedSetSha256. Supply InstallArguments with Action UpgradeLive, ExpectedMachine OFFICEASSIST, DispatcherTaskId 01a09d84-a309-7591-a790-e770fcb53dee, LegacyAutomationId officeassist-morning-email-summary-and-instruction-monitor, ExpectedOwnerGeneration 0.4.0, ExpectedConfigSha256 for the verified **source** config file and ExpectedHoldSha256 for its existing register in lowercase. No external register or legacy recovery switch is needed. Allow time for the evidence checks to finish. Do not interrupt the installer.
+4. The installer checks scheduled instances and takes exclusive maintenance and worker locks. It stages in a fresh sibling, copies the existing register and manifest bytes, verifies the installed file map and publishes the directory without replacement. It verifies the complete package before changing only the disabled task action. Read back the registered executable, arguments, working directory, disabled state, principal and schedule. Verify the completion proof and all source, target, owner, journal, marker, hold and evidence hashes again independently. Stop disabled.
+
+## Interrupted upgrade
+
+Keep scheduling disabled. Preserve every directory and intent. Independently establish the actual registered action and disabled state and reconfirm drainage, all inputs, destination holds and evidence. If a completion proof exists, verify it and do not rerun. If there is no intent or any unexplained change, stop for review. Only with explicit recovery approval use the same verifier, pins and parameters with Action RecoverUpgrade. A matching 0.4.15 intent allows fresh private staging if publication never occurred. A published tree must match its preparation proof and all reviewed inputs. The old action can then switch once, or the matching new action can be verified without a second switch. Leave abandoned private trees intact. On failure verify restoration and keep the task disabled. Never override a failed guard.
+
+## Separate gates
+
+Empty or whitespace-only records block List and locked reads. Preserve the reported file and reconcile the cause without replay. Worker health reports the filename. The release does not change cadence, timeouts or worker locking. Local fixture timings cannot establish OFFICEASSIST SMB behavior or explain the 55-second scheduler observation. Resumption requires a separate decision.

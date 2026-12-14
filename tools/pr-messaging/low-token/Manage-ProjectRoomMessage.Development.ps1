@@ -100,7 +100,10 @@ function Get-PayloadHash {
 function Read-Record {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { throw "Message record not found: $Path" }
-    Get-Content -Raw -LiteralPath $Path -Encoding UTF8 | ConvertFrom-Json
+    $Path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $raw=[IO.File]::ReadAllText($Path,[Text.UTF8Encoding]::new($false,$true))
+    if([string]::IsNullOrWhiteSpace($raw)){throw ('EmptyQueueRecord:'+ [IO.Path]::GetFileName($Path))}
+    $raw | ConvertFrom-Json
 }
 
 function Write-JsonAtomic {
@@ -268,7 +271,7 @@ if ($Action -eq "Health") {
     $available = Test-Path -LiteralPath $QueuePath
     $records = @()
     if ($available) {
-        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object { Read-Record -Path $_.FullName })
     }
     $spooledCount = @(Get-ChildItem -LiteralPath $SpoolPath -Filter "*.json" -File -ErrorAction SilentlyContinue).Count
     [pscustomobject]@{
@@ -286,7 +289,7 @@ if ($Action -eq "Health") {
 if (-not (Test-Path -LiteralPath $QueuePath)) { throw "Central PR messaging host is unavailable: $QueuePath" }
 
 if ($Action -eq "List") {
-    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object { Read-Record -Path $_.FullName })
     if (-not [string]::IsNullOrWhiteSpace($DestinationMachine)) { $items = @($items | Where-Object { $_.destination.machine -eq $DestinationMachine }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationProjectRoom)) { $items = @($items | Where-Object { $_.destination.project_room -eq $DestinationProjectRoom }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationTaskId)) { $items = @($items | Where-Object { $_.destination.task_id -eq $DestinationTaskId }) }

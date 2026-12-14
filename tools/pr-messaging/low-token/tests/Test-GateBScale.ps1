@@ -13,7 +13,7 @@ function Replace-InFixture($path,$find,$replace){
     [IO.File]::WriteAllText($path,$s.Replace($find,$replace))
 }
 function Write-Data($path,$obj){[IO.File]::WriteAllText($path,($obj|ConvertTo-Json -Depth 30 -Compress))}
-function New-Workload($eligible){
+function New-Workload($eligible,$emptyPhase=''){
     $f=Fixture
     Initialize-HoldFixture $f conflict
     $set=Add-FixtureManifests $f
@@ -26,13 +26,13 @@ function New-Workload($eligible){
     SaveRecord $f $seed
     $jp=Join-Path $f.state 'journal.json'
     $j=Read-LtJson $jp
-    $j.entries+=@(foreach($i in 1..10352){
+    if(!$emptyPhase){$j.entries+=@(foreach($i in 1..10352){
         [ordered]@{message_id="history-$i";dispatch_id="history-$i";attempt_id="archived-$i";phase='closed';outcome='Delivered';destination_task_id=$f.task;payload_hash=('a'*64);adapter_release='0.4.13';submission_evidence=@{queue_acknowledged=$true};created_at_utc='2026-01-01T00:00:00Z'}
-    })
+    })}
     Write-Data $jp $j
     $history=Get-LtVersion (Read-LtJson $jp).entries
     $records=Join-Path $f.queue 'records'
-    foreach($i in 1..997){
+    if(!$emptyPhase){foreach($i in 1..997){
         $r=$seed|ConvertTo-Json -Depth 20|ConvertFrom-Json
         $r.message_id="fixture-$i";$r.dispatch_id=$r.message_id
         $r.created_at_utc='2026-02-01T02:00:00Z';$r.updated_at_utc=$r.created_at_utc
@@ -46,7 +46,7 @@ function New-Workload($eligible){
             $r.receipt=@{message_id=$r.message_id;dispatch_id=$r.dispatch_id;payload_hash=$r.payload_hash;accepted_at_utc='2026-02-02T00:00:00Z';task_id=$f.task;machine=$env:COMPUTERNAME;project_room='Test Recipient'}
         }
         Write-Data (Join-Path $records ($r.message_id+'.json')) $r
-    }
+    }}
     $root=Join-Path $f.root 'p';$pkg=Join-Path $root 'low-token'
     New-Item -ItemType Directory -Path $pkg -Force|Out-Null
     foreach($file in 'Common.ps1','Process.ps1','Canary.Guards.ps1','Invoke-LowTokenWorker.ps1','Invoke-ManagerCommand.ps1','Invoke-LowTokenWorkerHidden.vbs'){
@@ -62,7 +62,7 @@ function New-Workload($eligible){
     Replace-InFixture $mgr '$ErrorActionPreference = "Stop"' ('$ErrorActionPreference = "Stop";$FixtureRoot='''+$f.root+''';if($QueuePath -cne '''+$f.queue+'''){throw "WrongQueue"}')
     $stub='function Assert-LtOfficeCliPin {};function Open-LtVerifiedCli { @{file=[IO.MemoryStream]::new()} };function Assert-LtCurrentCli {}'
     foreach($path in (Join-Path $pkg 'CliReview.ps1'),(Join-Path $bundleDir 'low-token\installer\CliReview.ps1')){[IO.File]::WriteAllText($path,$stub)}
-    $cfg.release='0.4.14';$cfg.max_tick_seconds=180;$cfg.manager_path=$mgr
+    $cfg.release='0.4.15';$cfg.max_tick_seconds=180;$cfg.manager_path=$mgr
     $cfg.adapter_kind='CodexQueue'
     $cfg|Add-Member cli_path 'fake';$cfg|Add-Member cli_sha256 ('a'*64)
     $fake=Join-Path $f.root 'FakeAdapter.ps1'
@@ -79,6 +79,14 @@ function New-Workload($eligible){
         Replace-InFixture $scriptPath '    $health.status=''Blocked''' '    $health.testError=$_.Exception.Message;$health.status=''Blocked'''
         Replace-InFixture $mgr 'if ($Action -eq "List") {' 'if ($Action -eq "List") {$lt=[Diagnostics.Stopwatch]::StartNew()'
         Replace-InFixture $mgr '    if (-not [string]::IsNullOrWhiteSpace($DestinationMachine))' '    [IO.File]::WriteAllText((Join-Path $FixtureRoot "read.ms"),[string]$lt.ElapsedMilliseconds);if (-not [string]::IsNullOrWhiteSpace($DestinationMachine))'
+    }
+    if($emptyPhase){
+        $f.empty=Join-Path $records 'fixture-empty.json'
+        if($emptyPhase -eq 'List'){[IO.File]::WriteAllText($f.empty,'')}
+        else{
+            # The record appears only once the worker has a plan and List has returned.
+            Replace-InFixture $scriptPath '        $health.claim_attempts++' ('        [IO.File]::WriteAllText('''+$f.empty+''','''');$health.claim_attempts++')
+        }
     }
     $cfg.manager_sha256=(Get-FileHash $mgr).Hash
     $cfg|Add-Member manager_bundle_sha256 (Get-LtManagerBundleHash $bundleDir)
@@ -123,6 +131,23 @@ function Measure-Tick($f){
     $h
 }
 try{
+    if(!$Profile){
+        foreach($phase in 'List','claim_and_submission'){
+            Check ('empty file stops '+$phase+' with filename and unchanged records'){
+                $f=New-Workload $true $phase
+                $before=@{}
+                foreach($file in Get-ChildItem $f.data -File){$before[$file.FullName]=(Get-FileHash $file.FullName).Hash}
+                $process=Invoke-LtProcess $ps @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $f.pkg 'Invoke-LowTokenWorker.ps1'),'-ConfigPath',$f.config,'-Mode','Live') 55
+                Assert (!$process.timed_out -and !$process.exit_code) $process.stderr
+                $h=Read-LtJson (Join-Path $f.state 'health.json')
+                Assert ($h.status -ceq 'Blocked' -and $h.failure_phase -ceq $phase -and $h.error -ceq 'EmptyQueueRecord' -and $h.record_file -ceq 'fixture-empty.json') ($h|ConvertTo-Json -Depth 3 -Compress)
+                Assert (!$h.claims -and !$h.submissions -and !(CountSubmissions $f) -and !$h.model_requests)
+                Assert ($h.claim_attempts -eq [int]($phase -ne 'List'))
+                Assert ((Get-Item $f.empty).Length -eq 0)
+                foreach($p in $before.Keys){Assert ((Get-FileHash $p).Hash -ceq $before[$p])}
+            }
+        }
+    }
     foreach($eligible in @($false,$true)){
         Check ("10354 journal entries, both permanent holds, eligible="+$eligible){
             $f=New-Workload $eligible

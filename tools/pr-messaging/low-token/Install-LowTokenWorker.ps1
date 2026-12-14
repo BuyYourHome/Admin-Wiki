@@ -11,8 +11,6 @@ param(
     [string]$DestinationTaskId,
     [string]$ExpectedManifestSha256,
     [string]$ExpectedValidationPayloadHash,
-    [switch]$RecoverB0Partial,
-    [string]$ExpectedPriorIntentSha256,
     [string]$ExpectedHoldSha256,
     [string]$ExpectedConfigSha256,
     [string]$ExpectedOwnerGeneration,
@@ -21,7 +19,7 @@ param(
     [string]$ReviewedSet
 )
 $ErrorActionPreference='Stop'
-$release='0.4.14'
+$release='0.4.15'
 $queue='\\WES-VIDEOEDITOR\BYH-PRMessaging$'
 $task="BYH PR Messaging Worker - $ExpectedMachine"
 $root=Join-Path $env:LOCALAPPDATA "BuyYourHome\PRMessaging\low-token\releases\$release"
@@ -79,7 +77,6 @@ if($Action -eq 'Plan'){
     [ordered]@{schema_version=1;release=$release;action=$Action;machine=$ExpectedMachine;dispatcher_task_id=$DispatcherTaskId;task_name=$task;schedule='Every 60 seconds, 24/7';launcher='wscript.exe hidden window host';stage_changes_transport=$false;validation='One exact synthetic record before live promotion';active_embedded_fallback_exception=$embeddedFallbackException;exclusive_owner=$ownerPath;rollback='Remove only this worker and owner; preserve journals and central records; explicitly restore the prior dispatcher.'}|ConvertTo-Json -Depth 8
     return
 }
-if(($RecoverB0Partial -or $ExpectedPriorIntentSha256) -and ($Action -cne 'RecoverUpgrade' -or !$RecoverB0Partial)){throw 'InvalidPartialRecoveryMode'}
 if($env:COMPUTERNAME -cne $ExpectedMachine){throw 'InstallationMachineMismatch'}
 if($ExpectedMachine -ieq 'OFFICEASSIST' -and $Action -notin @('UpgradeLive','RecoverUpgrade','RefreshManifests')){throw 'HoldProtectedUpgradeRequired'}
 if($DispatcherTaskId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'){throw 'InvalidDispatcherTaskId'}
@@ -176,175 +173,205 @@ if($Action -eq 'RestorePrevious'){
     return
 }
 if($Action -in @('UpgradeLive','RecoverUpgrade')){
-    # Persist the intent separately so a partial copy can be identified on restart.
-    $recover=$Action -eq 'RecoverUpgrade'
+    # This transition is from the completed 0803bcf5 package only.
+    $sourceRelease='0.4.14'
     $parent=Split-Path -Parent $root
-    $intentPath=Join-Path $parent '0.4.14.upgrading.json'
+    $oldRoot=Join-Path $parent $sourceRelease
+    $oldPkg=Join-Path $oldRoot 'low-token'
+    $oldConfigPath=Join-Path $oldPkg 'config.json'
+    $oldIntent=Join-Path $parent '0.4.14.upgrading.json'
+    $oldProof=Join-Path $oldRoot 'upgrade-verified.json'
+    $intentPath=Join-Path $parent '0.4.15.upgrading.json'
     $completePath=Join-Path $root 'upgrade-verified.json'
-    Assert-TrustedPath $parent
-    $guardPath=Join-Path $parent '0.4.14.upgrade.lock'
+    $recover=$Action -eq 'RecoverUpgrade'
+    $oldAction=New-LtWorkerTaskAction $oldPkg $oldConfigPath 'Live'
+    $taskAction=New-LtWorkerTaskAction $pkg $configPath 'Live'
+    foreach($p in $parent,$oldRoot,$oldPkg,$oldConfigPath,$oldIntent,$oldProof,$state){Assert-TrustedPath $p}
+    $guardPath=Join-Path $parent '0.4.15.upgrade.lock'
     if(Test-Path -LiteralPath $guardPath){Assert-TrustedPath $guardPath}
     $guard=[IO.File]::Open($guardPath,'OpenOrCreate','ReadWrite','None')
     try{
-    if(Test-Path -LiteralPath $root){Assert-TrustedPath $root}
-    if(Test-Path -LiteralPath $completePath){throw 'ReleaseAlreadyInstalled'}
-    if(!$recover -and ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $intentPath))){throw 'UpgradeRecoveryRequired'}
-    if($recover){
-        if(!(Test-Path -LiteralPath $intentPath -PathType Leaf)){throw 'UpgradeIntentMissing'}
-        Assert-TrustedPath $intentPath
-    }
-    $sourceRelease=@('0.4.13','0.4.12','0.4.11','0.4.10','0.4.9','0.4.8','0.4.7','0.4.6','0.4.5','0.4.4','0.4.3','0.4.2','0.4.1','0.4.0')|Where-Object {Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "BuyYourHome\PRMessaging\low-token\releases\$_\low-token\config.json")}|Select-Object -First 1
-    if([string]::IsNullOrWhiteSpace($sourceRelease)){throw 'LiveSourceConfigMissing'}
-    $oldRoot=Join-Path $env:LOCALAPPDATA "BuyYourHome\PRMessaging\low-token\releases\$sourceRelease"
-    $oldPkg=Join-Path $oldRoot 'low-token';$oldConfigPath=Join-Path $oldPkg 'config.json'
-    Assert-TrustedPath $oldConfigPath
-    $oldCfg=Read-LtJson $oldConfigPath
-    if($oldCfg.release -cne $sourceRelease -or $oldCfg.expected_machine -cne $ExpectedMachine -or
-        $oldCfg.dispatcher_task_id -cne $DispatcherTaskId -or (Get-LtPackageHash $oldPkg) -cne $oldCfg.package_sha256){throw 'LiveSourceConfigurationMismatch'}
-    $owner=Read-LtJson $ownerPath
-    if($owner.mode -cne 'Live' -or $owner.machine -cne $ExpectedMachine -or
-        $owner.task_id -cne $DispatcherTaskId -or $owner.owner -cne $oldCfg.owner -or
-        $owner.generation -cne $oldCfg.generation -or $owner.sid -cne $oldCfg.expected_sid){throw 'LiveSourceOwnerMismatch'}
-    if([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $oldCfg.expected_sid){throw 'LiveSourceWindowsIdentityMismatch'}
-    $scheduled=Get-ScheduledTask -TaskName $task -ErrorAction Stop
-    if($oldCfg.state_directory -cne $state -or $oldCfg.queue_path -cne $queue){throw 'LiveSourcePathMismatch'}
-    Assert-TrustedPath $state
-    $oldAction=New-LtWorkerTaskAction $oldPkg $oldConfigPath 'Live'
-    $taskAction=New-LtWorkerTaskAction $pkg $configPath 'Live'
-    $onOld=Test-LtActionMatch $scheduled.Actions $oldAction
-    if(!$onOld -and (!$recover -or !(Test-LtActionMatch $scheduled.Actions $taskAction))){throw 'LiveSourceTaskActionMismatch'}
-    Assert-LtDisabledAction $task $scheduled.Actions
-    $scheduledBefore=Get-LtTaskStructure $scheduled
-    $holdSource=Join-Path $PSScriptRoot 'holds.json'
-    if($ExpectedMachine -ceq 'OFFICEASSIST'){
-        Assert-TrustedPath $holdSource
-        $oldCfg|Add-Member hold_register_sha256 $ExpectedHoldSha256 -Force
-        Read-LtHolds $oldCfg $PSScriptRoot|Out-Null
-    }
-    $intent=[ordered]@{
-        hold_register_sha256=$ExpectedHoldSha256
-        source=$oldConfigPath;source_hash=(Get-FileHash -LiteralPath $oldConfigPath).Hash
-        owner_hash=(Get-FileHash -LiteralPath $ownerPath).Hash;set=$ReviewedSet
-        files=@($ReviewedFiles.Keys|Sort-Object|ForEach-Object {$_+':'+$ReviewedFiles[$_]})
-        task=$task;triggers=$scheduledBefore.triggers;settings=$scheduledBefore.settings;principal=$scheduledBefore.principal
-    }
-    $replaceIntent=$false
-    if($recover){
-        $saved=Read-LtJson $intentPath
-        if(($saved|ConvertTo-Json -Depth 15 -Compress) -cne ($intent|ConvertTo-Json -Depth 15 -Compress)){
-            # Only the known b0bd5edc failure, before config publication. Require
-            # independent approval of the old intent bytes, plus exact media.
-            if(!$RecoverB0Partial -or !$onOld -or $ExpectedMachine -cne 'OFFICEASSIST' -or
-                $sourceRelease -cne '0.4.13' -or $ExpectedPriorIntentSha256 -notmatch '^[a-fA-F0-9]{64}$'){
-                throw 'UpgradeRecoveryIdentityMismatch'
+        $scheduled=Get-ScheduledTask -TaskName $task -ErrorAction Stop
+        Assert-LtDisabledAction $task $scheduled.Actions
+        $onOld=Test-LtActionMatch $scheduled.Actions $oldAction
+        if(!$onOld -and (!$recover -or !(Test-LtActionMatch $scheduled.Actions $taskAction))){throw 'LiveSourceTaskActionMismatch'}
+        if(Test-Path -LiteralPath $completePath){throw 'ReleaseAlreadyInstalled'}
+        if(!$recover -and ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $intentPath))){throw 'UnexpectedUpgradeTarget'}
+        if($recover){
+            if(!(Test-Path -LiteralPath $intentPath -PathType Leaf)){throw 'UpgradeIntentMissing'}
+            Assert-TrustedPath $intentPath
+        }
+        Wait-LtWorkerTaskIdle $task
+        Assert-LtDisabledAction $task $scheduled.Actions
+        $lockPath=Join-Path $state 'worker.lock'
+        Assert-TrustedPath $lockPath
+        $workerLock=[IO.File]::Open($lockPath,'Open','ReadWrite','None')
+        try{
+            $scheduledBefore=Get-LtTaskStructure $scheduled
+            $proof=Read-LtJson $oldProof
+            $prior=Read-LtJson $oldIntent
+            $oldCfg=Read-LtJson $oldConfigPath
+            $owner=Read-LtJson $ownerPath
+            foreach($field in @('triggers','principal','settings')){
+                if(($prior.$field|ConvertTo-Json -Depth 12 -Compress) -cne ($scheduledBefore[$field]|ConvertTo-Json -Depth 12 -Compress)){
+                    throw 'LiveSourceTaskStructureMismatch'
+                }
             }
-            $priorFiles=$ReviewedFiles.Clone()
-            foreach($key in 'Message-Integrity.ps1','manager-bundle\Message-Integrity.ps1'){
-                $priorFiles[$key]='8FE83D18E06AE84919213B9B730736C6813FC3CD97F863DCA99BF650DF2BD3D9'
+            if($ExpectedConfigSha256 -notmatch '^[a-f0-9]{64}$' -or
+               $proof.config_sha256 -ine $ExpectedConfigSha256 -or
+               (Get-FileHash -LiteralPath $oldConfigPath).Hash -ine $ExpectedConfigSha256 -or
+               (Get-FileHash -LiteralPath $oldIntent).Hash -cne $proof.intent_sha256 -or
+               !$proof.verified_at -or $prior.task -cne $task -or $prior.set -cne $ReviewedSet -or
+               $prior.owner_hash -cne (Get-FileHash -LiteralPath $ownerPath).Hash -or
+               (Get-LtSha256 ($prior.files -join [char]10)) -cne 'cf180b5d8563ab46045ab34944344f33007899c7ac7d1fcd95b1e18a92601849'){
+                throw 'SourceVerificationMismatch'
             }
-            $priorMap=@($priorFiles.Keys|Sort-Object|ForEach-Object {$_+':'+$priorFiles[$_]})
-            if((Get-LtSha256 ($priorMap -join [char]10)) -cne 'e7816c131445183ab43d58204ee5948f83e2d6272bda767cdf2906daecf078bf'){throw 'UnrecognizedPriorPackage'}
-            $prior=$intent|ConvertTo-Json -Depth 15|ConvertFrom-Json
-            $prior.files=$priorMap
-            if(($saved|ConvertTo-Json -Depth 15 -Compress) -cne ($prior|ConvertTo-Json -Depth 15 -Compress)){throw 'UpgradeRecoveryIdentityMismatch'}
-            $replaceIntent=$true
-        }elseif($RecoverB0Partial){throw 'PriorIntentNotPresent'}
-    }
-    $reviewedCli=Get-LtReviewedCli -StoreOnly:($ExpectedMachine -ceq 'OFFICEASSIST')
-    Wait-LtWorkerTaskIdle $task
-    Assert-LtDisabledAction $task $scheduled.Actions
-    $workerLock=[IO.File]::Open((Join-Path $oldCfg.state_directory 'worker.lock'),'OpenOrCreate','ReadWrite','None')
-    try{
-    if($replaceIntent){
-        Assert-LtDisabledAction $task $oldAction
-        $backup=Join-Path $parent '0.4.14.b0bd5edc.intent.json'
-        if((Test-Path -LiteralPath $backup) -or (Test-Path -LiteralPath $configPath) -or
-            (Test-Path -LiteralPath $completePath) -or (Get-FileHash -LiteralPath $intentPath).Hash -ine $ExpectedPriorIntentSha256){
-            throw 'PriorPartialStateMismatch'
-        }
-        Assert-LtInstalledMedia $root $priorFiles
-        $expectedPaths=@($priorFiles.Keys)+@('low-token\holds.json')
-        $inventory=@(Get-ChildItem -LiteralPath $root -Recurse -Force -ErrorAction Stop)
-        foreach($item in $inventory){
-            Assert-TrustedPath $item.FullName
-            if(!$item.PSIsContainer -and $item.FullName.Substring($root.Length+1) -cnotin $expectedPaths){throw 'UnexpectedPartialFile'}
-        }
-        if(@($inventory|Where-Object {!$_.PSIsContainer}).Count -ne $expectedPaths.Count){throw 'IncompletePartialPackage'}
-        $priorRows=@(Read-LtHolds $oldCfg $pkg)
-        $records=foreach($row in $priorRows){Read-LtJson (Join-Path $queue ('records\'+$row.message_id+'.json'))}
-        Assert-LtHoldEvidence $oldCfg $priorRows (Read-LtJson (Join-Path $state 'journal.json')) $records
-        # Atomic local intent replacement with backup. After this point a
-        # second interruption uses ordinary matching-intent RecoverUpgrade.
-        $next=Join-Path $parent ([guid]::NewGuid().ToString('N')+'.tmp')
-        Write-LtJson $next $intent
-        Assert-TrustedPath $next
-        $nextHash=(Get-FileHash -LiteralPath $next).Hash
-        [IO.File]::Replace($next,$intentPath,$backup)
-        if((Get-FileHash -LiteralPath $backup).Hash -ine $ExpectedPriorIntentSha256 -or
-            (Get-FileHash -LiteralPath $intentPath).Hash -cne $nextHash){throw 'IntentReplacementMismatch'}
-    }
-    if(!$recover){Write-LtJson $intentPath $intent}
-    if(!$onOld){Restore-LtDisabledAction $task $oldAction 'InterruptedUpgrade'}
-    if($recover -and (Test-Path -LiteralPath $root)){
-        # Same-volume rename, no deletion, no overwrite. Never execute staged code.
-        $archive=Join-Path $parent ('p'+[guid]::NewGuid().ToString('N').Substring(0,9))
-        Assert-LtUnder $root $parent
-        [IO.Directory]::Move($root,$archive)
-    }
-    try{
-        New-Item -ItemType Directory -Path $pkg -ErrorAction Stop|Out-Null
-        foreach($f in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $pkg $f) -Force}
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1') -Force
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\CliReview.ps1') -Destination (Join-Path $pkg 'CliReview.ps1') -Force
-        $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
-        Assert-LtInstalledMedia $root $ReviewedFiles
-        $cfg=$oldCfg
-        if($ExpectedMachine -ceq 'OFFICEASSIST'){
-            $holdPath=Join-Path $pkg 'holds.json'
-            [IO.File]::Copy($holdSource,$holdPath,$false)
-            Assert-TrustedPath $holdPath
-            $rows=@(Read-LtHolds $cfg $pkg)
-            $heldRecords=foreach($row in $rows){Read-LtJson (Join-Path $queue ('records\'+$row.message_id+'.json'))}
-            Assert-LtHoldEvidence $cfg $rows (Read-LtJson (Join-Path $state 'journal.json')) $heldRecords
-        }
-        Install-LtManifestSnapshot $cfg $pkg $media $ReviewedSet
-        $cfg.release=$release
-        $cfg.max_tick_seconds=180
-        $cfg.manager_path=$managerBundle.path
-        $cfg|Add-Member manager_bundle_sha256 $managerBundle.sha256 -Force
-        $cfg.manager_sha256=(Get-FileHash -LiteralPath $cfg.manager_path).Hash
-        $cfg.adapter_path=Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1'
-        $cfg.adapter_sha256=(Get-FileHash $cfg.adapter_path).Hash
-        $cfg.cli_path=$reviewedCli.path
-        $cfg.cli_sha256=$reviewedCli.sha256
-        $cfg|Add-Member cli_trust_model $reviewedCli.trust_model -Force
-        $cfg|Add-Member cli_package_full_name $reviewedCli.package_full_name -Force
-        $cfg.package_sha256=Get-LtPackageHash $pkg
-        Write-LtJson $configPath $cfg
-        Assert-TrustedPath $configPath
-        $configDigest=(Get-FileHash -LiteralPath $configPath).Hash
-        Assert-LtDisabledAction $task $oldAction
-        Set-ScheduledTask -TaskName $task -Action $taskAction -ErrorAction Stop|Out-Null
-        Assert-LtDisabledAction $task $taskAction
-        $scheduledAfter=Get-LtTaskStructure (Get-ScheduledTask -TaskName $task -ErrorAction Stop)
-        foreach($field in @('triggers','principal','settings')){
-            if(($scheduledBefore[$field]|ConvertTo-Json -Depth 12 -Compress) -cne ($scheduledAfter[$field]|ConvertTo-Json -Depth 12 -Compress)){throw ('LiveTaskStructureChanged: '+$field)}
-        }
-        Assert-LtInstalledMedia $root $ReviewedFiles
-        Read-LtPinnedManifests (Read-LtJson $configPath) $pkg|Out-Null
-        Read-LtHolds (Read-LtJson $configPath) $pkg|Out-Null
-        if((Get-FileHash -LiteralPath $configPath).Hash -cne $configDigest -or
-           (Get-FileHash -LiteralPath $ownerPath).Hash -cne $intent.owner_hash -or
-           (Get-FileHash -LiteralPath $oldConfigPath).Hash -cne $intent.source_hash){throw 'UpgradeInputsChanged'}
-        Assert-LtDisabledAction $task $taskAction
-        Write-LtJson $completePath @{config_sha256=$configDigest;intent_sha256=(Get-FileHash $intentPath).Hash;verified_at=[DateTime]::UtcNow.ToString('o')}
-    }catch{
-        $cause=$_.Exception.Message
-        Restore-LtDisabledAction $task $oldAction $cause
-        throw
-    }
-    [pscustomobject]@{release=$release;status='LiveUpgraded';task=$task;task_enabled=$false;resume_requires_authorization=$true;config_path=$configPath;owner=$owner.owner;generation_preserved=$owner.generation;state_directory=$cfg.state_directory;journal_preserved=$true;cli_path=$reviewedCli.path;cli_sha256=$reviewedCli.sha256;cli_trust_model=$reviewedCli.trust_model;cli_package_full_name=$reviewedCli.package_full_name;cli_version=$reviewedCli.version_output;task_structure_preserved=$true}|ConvertTo-Json -Depth 8
-    }finally{$workerLock.Dispose()}
+            $priorFiles=@{}
+            foreach($line in $prior.files){$key,$value=$line.Split(':');$priorFiles[$key]=$value}
+            Assert-LtInstalledMedia $oldRoot $priorFiles
+            if($oldCfg.expected_sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value){throw 'LiveSourceWindowsIdentityMismatch'}
+            if($oldCfg.release -cne $sourceRelease -or $oldCfg.schema_version -ne 1 -or $oldCfg.expected_machine -cne $ExpectedMachine -or
+                $oldCfg.dispatcher_task_id -cne $DispatcherTaskId -or $oldCfg.owner -cne ('low-token-'+$ExpectedMachine.ToLowerInvariant()) -or
+                $oldCfg.generation -cne $ExpectedOwnerGeneration -or !$ExpectedOwnerGeneration -or
+                $owner.mode -cne 'Live' -or $owner.machine -cne $ExpectedMachine -or $owner.sid -cne $oldCfg.expected_sid -or
+                $owner.owner -cne $oldCfg.owner -or $owner.generation -cne $oldCfg.generation -or $owner.task_id -cne $DispatcherTaskId -or
+                $oldCfg.max_tick_seconds -ne 180 -or $oldCfg.state_directory -cne $state -or $oldCfg.queue_path -cne $queue -or
+                $oldCfg.manifest_set_sha256 -cne $ReviewedSet -or $oldCfg.adapter_kind -cne 'CodexQueue' -or
+                $oldCfg.adapter_path -cne (Join-Path $oldPkg 'Invoke-CodexQueueAdapter.ps1') -or
+                $oldCfg.adapter_sha256 -ine $priorFiles['low-token\Invoke-CodexQueueAdapter.ps1'] -or
+                $oldCfg.manager_sha256 -ine $priorFiles['manager-bundle\Manage-ProjectRoomMessage.ps1'] -or
+                (Get-LtPackageHash $oldPkg) -cne $oldCfg.package_sha256){throw 'LiveSourceConfigurationMismatch'}
+            Assert-LtManagerBundle $oldCfg $oldPkg
+            Read-LtPinnedManifests $oldCfg $oldPkg|Out-Null
+            $office=$ExpectedMachine -ceq 'OFFICEASSIST'
+            $reviewedCli=Get-LtReviewedCli -StoreOnly:$office
+            if($office){
+                Assert-LtOfficeCliPin $oldCfg
+                if($ExpectedHoldSha256 -cne $oldCfg.hold_register_sha256 -or $prior.hold_register_sha256 -cne $ExpectedHoldSha256){throw 'HoldPinMismatch'}
+            }
+            if($reviewedCli.path -cne $oldCfg.cli_path -or $reviewedCli.sha256 -ine $oldCfg.cli_sha256){throw 'CliReleaseMismatch'}
+
+            function Get-PreservedEvidence {
+                $rows=@(Read-LtHolds $oldCfg $oldPkg)
+                $items=[Collections.Generic.List[string]]::new()
+                $items.Add($ownerPath)
+                $items.Add($oldIntent)
+                foreach($dir in $oldRoot,$state){
+                    foreach($file in Get-ChildItem -LiteralPath $dir -Recurse -Force -File -ErrorAction Stop){
+                        if($file.FullName -ieq $lockPath){continue}
+                        Assert-TrustedPath $file.FullName
+                        $items.Add($file.FullName)
+                    }
+                }
+                if($office){
+                    if($rows.Count -ne 2){throw 'BothHoldsRequired'}
+                    $records=foreach($row in $rows){
+                        $path=Join-Path $queue ('records\'+$row.message_id+'.json')
+                        $items.Add($path)
+                        Read-LtJson $path
+                    }
+                    Assert-LtHoldEvidence $oldCfg $rows (Read-LtJson (Join-Path $state 'journal.json')) $records
+                }
+                $lines=foreach($item in ($items|Sort-Object)){$item+':'+(Get-FileHash -LiteralPath $item -ErrorAction Stop).Hash}
+                Get-LtSha256 ($lines -join [char]10)
+            }
+            $intent=[ordered]@{
+                source=$oldConfigPath;source_hash=$proof.config_sha256;owner_hash=$prior.owner_hash
+                hold_register_sha256=$ExpectedHoldSha256;set=$ReviewedSet;preserved=(Get-PreservedEvidence)
+                files=@($ReviewedFiles.Keys|Sort-Object|ForEach-Object {$_+':'+$ReviewedFiles[$_]})
+                task=$task;triggers=$scheduledBefore.triggers;settings=$scheduledBefore.settings;principal=$scheduledBefore.principal
+            }
+            if($recover){
+                if(!(Test-Path -LiteralPath $intentPath -PathType Leaf) -or
+                    ((Read-LtJson $intentPath)|ConvertTo-Json -Depth 15 -Compress) -cne ($intent|ConvertTo-Json -Depth 15 -Compress)){throw 'UpgradeRecoveryIdentityMismatch'}
+            }else{Write-LtJson $intentPath $intent}
+            $intentHash=(Get-FileHash -LiteralPath $intentPath).Hash
+            # Build privately. Publish only a complete tree with a same-volume, no-replace rename.
+            # A crash during copy leaves the private tree untouched and unreferenced.
+            function New-TargetConfig($directory){
+                $cfg=$oldCfg.PSObject.Copy()
+                $cfg.release=$release
+                $cfg.manager_path=Join-Path $root 'manager-bundle\Manage-ProjectRoomMessage.ps1'
+                $cfg.manager_bundle_sha256=Get-LtManagerBundleHash (Join-Path $directory 'manager-bundle')
+                $cfg.manager_sha256=$ReviewedFiles['manager-bundle\Manage-ProjectRoomMessage.ps1']
+                $cfg.adapter_path=Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1'
+                $cfg.adapter_sha256=$ReviewedFiles['low-token\Invoke-CodexQueueAdapter.ps1']
+                $cfg.manifest_directory=Join-Path $root ('manifests\'+$ReviewedSet)
+                $cfg.package_sha256=Get-LtPackageHash (Join-Path $directory 'low-token')
+                if($cfg.state_directory -cne $state){throw 'StateDirectoryMismatch'}
+                $cfg
+            }
+            if(!(Test-Path -LiteralPath $root)){
+                if(!$onOld){throw 'SwitchedTargetMissing'}
+                $stage=Join-Path $parent ('s'+[guid]::NewGuid().ToString('N').Substring(0,12))
+                New-Item -ItemType Directory -Path $stage -ErrorAction Stop|Out-Null
+                Assert-TrustedPath $stage
+                $stagePkg=Join-Path $stage 'low-token'
+                New-Item -ItemType Directory -Path $stagePkg -ErrorAction Stop|Out-Null
+                foreach($f in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $stagePkg}
+                Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination $stage
+                Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\CliReview.ps1') -Destination $stagePkg
+                Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $stage|Out-Null
+                Assert-LtInstalledMedia $stage $ReviewedFiles
+                if($office){[IO.File]::Copy((Join-Path $oldPkg 'holds.json'),(Join-Path $stagePkg 'holds.json'),$false)}
+                Install-LtManifestSnapshot ($oldCfg.PSObject.Copy()) $stagePkg $oldCfg.manifest_directory $ReviewedSet
+                Write-LtJson (Join-Path $stagePkg 'config.json') (New-TargetConfig $stage)
+                Write-LtJson (Join-Path $stage 'prepared.json') @{intent_sha256=$intentHash;config_sha256=(Get-FileHash (Join-Path $stagePkg 'config.json')).Hash}
+                [IO.Directory]::Move($stage,$root)
+            }
+            function Assert-ReadyTarget($expectedAction){
+                Assert-TrustedPath $root
+                $prepared=Join-Path $root 'prepared.json'
+                foreach($p in $prepared,$configPath){Assert-TrustedPath $p}
+                $expectedFiles=@($ReviewedFiles.Keys)+@('prepared.json','low-token\config.json')
+                if($office){$expectedFiles+='low-token\holds.json'}
+                foreach($manifest in Get-ChildItem -LiteralPath $oldCfg.manifest_directory -Force -File){
+                    $expectedFiles+=('manifests\'+$ReviewedSet+'\'+$manifest.Name)
+                }
+                foreach($item in Get-ChildItem -LiteralPath $root -Force -Recurse -ErrorAction Stop){
+                    Assert-TrustedPath $item.FullName
+                    if(!$item.PSIsContainer -and $item.FullName.Substring($root.Length+1) -cnotin $expectedFiles){throw 'UnexpectedTargetFile'}
+                }
+                $ticket=Read-LtJson $prepared
+                if($ticket.intent_sha256 -cne $intentHash -or (Get-FileHash $intentPath).Hash -cne $intentHash -or
+                    $ticket.config_sha256 -cne (Get-FileHash $configPath).Hash){throw 'TargetIdentityMismatch'}
+                Assert-LtInstalledMedia $root $ReviewedFiles
+                $cfg=Read-LtJson $configPath
+                if(($cfg|ConvertTo-Json -Depth 30 -Compress) -cne ((New-TargetConfig $root)|ConvertTo-Json -Depth 30 -Compress)){throw 'TargetConfigurationMismatch'}
+                Assert-LtManagerBundle $cfg $pkg
+                Read-LtPinnedManifests $cfg $pkg|Out-Null
+                if($office){
+                    Assert-TrustedPath (Join-Path $pkg 'holds.json')
+                    Assert-LtOfficeCliPin $cfg
+                    if(@(Read-LtHolds $cfg $pkg).Count -ne 2){throw 'BothHoldsRequired'}
+                }
+                if((Get-PreservedEvidence) -cne $intent.preserved){throw 'UpgradeInputsChanged'}
+                $actual=Get-LtTaskStructure (Get-ScheduledTask -TaskName $task -ErrorAction Stop)
+                foreach($field in @('triggers','principal','settings')){
+                    if(($actual[$field]|ConvertTo-Json -Depth 12 -Compress) -cne ($scheduledBefore[$field]|ConvertTo-Json -Depth 12 -Compress)){throw 'LiveTaskStructureChanged'}
+                }
+                Assert-LtDisabledAction $task $expectedAction
+            }
+            try{
+                if($onOld){
+                    Assert-ReadyTarget $oldAction
+                    Set-ScheduledTask -TaskName $task -Action $taskAction -ErrorAction Stop|Out-Null
+                }
+                Assert-LtDisabledAction $task $taskAction
+                Assert-ReadyTarget $taskAction
+                $verifiedHash=(Get-FileHash $configPath).Hash
+                if((Read-LtJson (Join-Path $root 'prepared.json')).config_sha256 -cne $verifiedHash){throw 'TargetConfigChanged'}
+                Write-LtJson $completePath @{config_sha256=$verifiedHash;intent_sha256=$intentHash;verified_at=[DateTime]::UtcNow.ToString('o')}
+            }catch{
+                $cause=$_.Exception.Message
+                if(!(Test-LtActionMatch (Get-ScheduledTask -TaskName $task -ErrorAction Stop).Actions $oldAction)){
+                    Restore-LtDisabledAction $task $oldAction $cause
+                }
+                Assert-LtDisabledAction $task $oldAction
+                throw
+            }
+            [pscustomobject]@{release=$release;status='LiveUpgraded';task=$task;task_enabled=$false;resume_requires_authorization=$true;config_path=$configPath;owner=$owner.owner;generation_preserved=$owner.generation;state_directory=$state;journal_preserved=$true;preserved_sha256=$intent.preserved;task_structure_preserved=$true}|ConvertTo-Json
+        }finally{$workerLock.Dispose()}
     }finally{$guard.Dispose()}
     return
 }

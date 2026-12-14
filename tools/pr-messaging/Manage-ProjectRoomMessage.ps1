@@ -91,7 +91,10 @@ function Read-Record {
     if (-not (Test-Path -LiteralPath $Path)) { throw "Message record not found: $Path" }
     # Queue records are UTF-8 JSON. Windows PowerShell 5.1 otherwise treats a
     # BOM-less file as the active ANSI code page and changes immutable text.
-    Get-Content -Raw -LiteralPath $Path -Encoding UTF8 | ConvertFrom-Json
+    $Path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $raw=[IO.File]::ReadAllText($Path,[Text.UTF8Encoding]::new($false,$true))
+    if([string]::IsNullOrWhiteSpace($raw)){throw ('EmptyQueueRecord:'+ [IO.Path]::GetFileName($Path))}
+    $raw | ConvertFrom-Json
 }
 
 function Write-JsonAtomic {
@@ -252,7 +255,7 @@ if ($Action -eq "Health") {
     $available = Test-Path -LiteralPath $QueuePath
     $records = @()
     if ($available) {
-        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object { Read-Record -Path $_.FullName })
     }
     $spooledCount = @(Get-ChildItem -LiteralPath $SpoolPath -Filter "*.json" -File -ErrorAction SilentlyContinue).Count
     [pscustomobject]@{
@@ -273,7 +276,9 @@ if ($Action -eq "List") {
     # List already has each full path. Open directly without another metadata probe.
     $utf8 = [Text.UTF8Encoding]::new($false,$true)
     $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object {
-        [IO.File]::ReadAllText($_.FullName,$utf8) | ConvertFrom-Json
+        $raw=[IO.File]::ReadAllText($_.FullName,$utf8)
+        if([string]::IsNullOrWhiteSpace($raw)){throw ('EmptyQueueRecord:'+$_.Name)}
+        $raw | ConvertFrom-Json
     })
     if (-not [string]::IsNullOrWhiteSpace($DestinationMachine)) { $items = @($items | Where-Object { $_.destination.machine -eq $DestinationMachine }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationProjectRoom)) { $items = @($items | Where-Object { $_.destination.project_room -eq $DestinationProjectRoom }) }

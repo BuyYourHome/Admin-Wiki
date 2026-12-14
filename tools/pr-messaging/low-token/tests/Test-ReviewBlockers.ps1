@@ -34,7 +34,7 @@ try{
             $pin=(Get-FileHash $binary).Hash
             if($fault -eq 'changed'){[IO.File]::AppendAllText($binary,'drift')}
             $cfg=Read-LtJson $f.config
-            $cfg.release='0.4.14';$cfg.manager_path=$bundle.path;$cfg.manager_sha256=(Get-FileHash $bundle.path).Hash
+            $cfg.release='0.4.15';$cfg.manager_path=$bundle.path;$cfg.manager_sha256=(Get-FileHash $bundle.path).Hash
             $cfg|Add-Member manager_bundle_sha256 $bundle.sha256
             $cfg|Add-Member cli_path $storePath
             $cfg|Add-Member cli_package_full_name $full

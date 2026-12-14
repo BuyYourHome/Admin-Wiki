@@ -62,12 +62,12 @@ if(!$InstallArguments){return [pscustomobject]@{verified=$true;code=$digest;set=
 if($InstallArguments.Action -notin @('Stage','UpgradeLive','RecoverUpgrade','StartValidation','PromoteLive','EnrollValidationDestination','RefreshManifests')){
     throw 'UnsupportedReviewedAction'
 }
-$releaseRoot=Join-Path $env:LOCALAPPDATA 'BuyYourHome\PRMessaging\low-token\releases\0.4.14'
+$releaseRoot=Join-Path $env:LOCALAPPDATA 'BuyYourHome\PRMessaging\low-token\releases\0.4.15'
 $ancestor=$releaseRoot
 while(!(Test-Path -LiteralPath $ancestor)){$ancestor=Split-Path -Parent $ancestor}
 Assert-TrustedPath $ancestor
 if($InstallArguments.Action -in @('Stage','UpgradeLive') -and (Test-Path -LiteralPath $releaseRoot)){throw 'ReleaseDirectoryExists'}
-$intent=Join-Path (Split-Path -Parent $releaseRoot) '0.4.14.upgrading.json'
+$intent=Join-Path (Split-Path -Parent $releaseRoot) '0.4.15.upgrading.json'
 if((Test-Path -LiteralPath $intent) -and !(Test-Path -LiteralPath (Join-Path $releaseRoot 'upgrade-verified.json')) -and
     $InstallArguments.Action -ne 'RecoverUpgrade'){throw 'UpgradeRecoveryRequired'}
 & $installer @InstallArguments -ReviewedFiles $reviewedFiles -ReviewedSet $ExpectedSetSha256

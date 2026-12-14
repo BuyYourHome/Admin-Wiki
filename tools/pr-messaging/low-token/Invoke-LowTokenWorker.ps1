@@ -48,14 +48,14 @@ function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
     $left=[Math]::Floor($cfg.max_tick_seconds-$watch.Elapsed.TotalSeconds)
     if ($left -le 0) { throw 'TickBudgetExhausted' }
     $argv=@('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'Invoke-ManagerCommand.ps1'),'-ManagerPath',$cfg.manager_path,'-ExpectedManagerHash',$cfg.manager_sha256,'-Action',$Action,'-QueuePath',$cfg.queue_path)
-    if($cfg.release -ceq '0.4.14'){
+    if($cfg.release -ceq '0.4.15'){
         Assert-LtManagerBundle $cfg $PSScriptRoot
         $argv+=@('-ExpectedManagerBundleHash',$cfg.manager_bundle_sha256)
     }
     if ($Mode -in @('Validation','Drain','Live')) {
         $managerMode=if($Mode -ceq 'Live'){'Live'}else{'Validation'}
         $argv+=@('-TransportOwner',$cfg.owner,'-Generation',$cfg.generation,'-Mode',$managerMode,'-ClientConfigPath',$cfg.client_path,'-ManifestDirectory',$cfg.manifest_directory,'-ActorTaskId',$cfg.dispatcher_task_id,'-ActorProjectRoom','PR Messaging Dispatcher')
-        if($cfg.release -cne '0.4.14'){$argv+=@('-FixtureRoot',$cfg.fixture_root)}
+        if($cfg.release -cne '0.4.15'){$argv+=@('-FixtureRoot',$cfg.fixture_root)}
     }
     if($Mode -ceq 'Canary' -and $Action -ne 'List'){
         $argv+=@('-TransportOwner',$cfg.owner,'-Generation',$cfg.generation,'-Mode','Canary','-ClientConfigPath',$cfg.client_path,'-ManifestDirectory',$cfg.manifest_directory,'-ActorTaskId',$cfg.dispatcher_task_id,'-ActorProjectRoom','PR Messaging Dispatcher')
@@ -64,7 +64,7 @@ function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
         $argv+=@('-WorkerConfigPath',$ConfigPath,'-ExpectedWorkerConfigHash',$health.config_sha256)
     }
     foreach($k in $Extra.Keys){$argv+=@("-$k",[string]$Extra[$k])}
-    $managerBound=if($cfg.release -in @('0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')){if($Action -ceq 'List'){60}else{120}}else{if($Action -ceq 'List'){25}else{15}}
+    $managerBound=if($cfg.release -in @('0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15')){if($Action -ceq 'List'){60}else{120}}else{if($Action -ceq 'List'){25}else{15}}
     $callWatch=[Diagnostics.Stopwatch]::StartNew()
     $invocation=@{}
     if($Action -eq 'ConditionalClaim' -and $claimNonce){$invocation.ClaimNonce=$claimNonce}
@@ -146,23 +146,23 @@ function Recover-Entry($Entry,$Record) {
 try {
     $configBefore=(Get-FileHash -LiteralPath $ConfigPath).Hash
     $cfg=Read-LtJson $ConfigPath
-    if ($cfg.schema_version -ne 1 -or $cfg.release -notin @('0.2.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')) { throw 'UnsupportedConfigRelease' }
+    if ($cfg.schema_version -ne 1 -or $cfg.release -notin @('0.2.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15')) { throw 'UnsupportedConfigRelease' }
     $health.release=$cfg.release
-    if($cfg.release -ceq '0.4.14'){
+    if($cfg.release -ceq '0.4.15'){
         Assert-LtManagerBundle $cfg $PSScriptRoot
         $manifests=@(Read-LtPinnedManifests $cfg $PSScriptRoot)
     }elseif($Mode -eq 'Live' -or ($Mode -eq 'Validation' -and !$cfg.fixture_root)){throw 'BundledReleaseRequired'}
     if((Get-LtPackageHash $PSScriptRoot) -cne $cfg.package_sha256){throw 'PackageReleaseMismatch'}
     if($cfg.expected_machine -cne $env:COMPUTERNAME -or $cfg.expected_sid -cne $health.sid){throw 'WorkerIdentityMismatch'}
-    $maxAllowedTick=if($cfg.release -in @('0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')){180}else{55}
+    $maxAllowedTick=if($cfg.release -in @('0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15')){180}else{55}
     if ($cfg.max_tick_seconds -lt 5 -or $cfg.max_tick_seconds -gt $maxAllowedTick -or $cfg.queued_receipt_warning_seconds -lt 1 -or $cfg.queued_receipt_warning_seconds -gt 86400) { throw 'InvalidTimeBounds' }
     Assert-LtUuid $cfg.dispatcher_task_id
-    if($Mode -eq 'Live' -and $cfg.release -notin @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')){throw 'LiveDisabledInDevelopmentRelease'}
+    if($Mode -eq 'Live' -and $cfg.release -notin @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15')){throw 'LiveDisabledInDevelopmentRelease'}
     if($PSBoundParameters.ContainsKey('MessageId')){Assert-LtId $MessageId}
     if($Mode -eq 'Validation' -and [string]::IsNullOrWhiteSpace($MessageId)){throw 'ValidationFilterRequired'}
     if($Mode -ceq 'Canary'){Assert-LtCanaryConfig $cfg $MessageId}
     if($Mode -in @('Validation','Drain')){
-        if($cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14') -and $Mode -ceq 'Validation'){
+        if($cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15') -and $Mode -ceq 'Validation'){
             if($cfg.adapter_kind -cne 'CodexQueue'){throw 'ProductionAdapterRequired'}
         } else {
             Assert-LtFixture $cfg.fixture_root @($cfg.queue_path,$cfg.state_directory,$cfg.client_path,$cfg.manifest_directory,$cfg.adapter_path)
@@ -171,7 +171,7 @@ try {
         if($Mode -eq 'Validation' -and $cfg.validation_message_id -cne $MessageId){throw 'ValidationConfigMismatch'}
     } elseif($FailurePoint -ne 'None' -or $CrashTestPauseAt -ne 'None') { throw 'FailureInjectionRequiresFixture' }
     if($Mode -eq 'Shadow' -and !$cfg.fixture_root){
-        if($cfg.release -cne '0.4.14' -or $cfg.queue_path -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){throw 'ShadowCanonicalManagerRequired'}
+        if($cfg.release -cne '0.4.15' -or $cfg.queue_path -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){throw 'ShadowCanonicalManagerRequired'}
         Assert-LtUnder $cfg.state_directory (Join-Path $env:LOCALAPPDATA 'BuyYourHome\PRMessaging\low-token')
     }
     if ((Get-FileHash -LiteralPath $cfg.manager_path).Hash -ine $cfg.manager_sha256){throw 'ManagerReleaseMismatch'}
@@ -185,7 +185,7 @@ try {
     $health.diagnostics.inventory_count=$records.Count
     Set-LtPhase 'journal_reconciliation';Save-LtCheckpoint
     $client=Read-LtJson $cfg.client_path
-    if($cfg.release -cne '0.4.14'){
+    if($cfg.release -cne '0.4.15'){
         Assert-LtFixture $cfg.fixture_root @($cfg.manifest_directory)
         $manifests=@(Get-ChildItem -LiteralPath $cfg.manifest_directory -Filter '*.json' -File|ForEach-Object{Read-LtJson $_.FullName})
     }
@@ -247,7 +247,7 @@ try {
         $candidateWatch=[Diagnostics.Stopwatch]::StartNew();$candidateHashes=$script:PrHashMetrics.calls
         $evaluationMode=if($Mode -eq 'Validation'){'Validation'}else{'Live'}
         $reason=Test-LtRecord $r $client $manifests $env:COMPUTERNAME $evaluationMode $MessageId $records $integrityValidity $destinationHoldIndex
-        if($cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14') -and !(Test-LtPinnedDestination $cfg $r.destination)){$reason='DestinationNotPinned'}
+        if($cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15') -and !(Test-LtPinnedDestination $cfg $r.destination)){$reason='DestinationNotPinned'}
         if($Mode -ceq 'Canary'){Assert-LtCanaryRecord $r; if($cfg.payload_hash -cne $r.payload_hash){throw 'CanaryPinnedHashMismatch'}}
         if($r.destination.task_id -ceq $cfg.dispatcher_task_id){$reason='SelfNotificationForbidden'}
         if($outstandingTasks.Contains([string]$r.destination.task_id)){$reason='DestinationOutstanding'}
@@ -298,7 +298,7 @@ try {
         $argv=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$cfg.adapter_path,'-FixtureRoot',$cfg.fixture_root,'-MessageId',$r.message_id,'-ThreadId',$r.destination.task_id,'-AttemptId',$entry.attempt_id)
         if($Mode -ceq 'Canary'){
             $argv=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$cfg.adapter_path,'-CanaryConfigPath',$ConfigPath,'-MessageId',$r.message_id,'-ThreadId',$r.destination.task_id,'-DispatcherTaskId',$cfg.dispatcher_task_id,'-PayloadHash',$r.payload_hash,'-CliPath',$cfg.cli_path,'-ExpectedCliHash',$cfg.cli_sha256,'-AttemptId',$entry.attempt_id,'-TimeoutSeconds','8')
-        } elseif($Mode -ceq 'Live' -or ($Mode -ceq 'Validation' -and $cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14'))) {
+        } elseif($Mode -ceq 'Live' -or ($Mode -ceq 'Validation' -and $cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15'))) {
             $argv=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$cfg.adapter_path,'-LiveConfigPath',$ConfigPath,'-ExpectedWorkerConfigHash',$health.config_sha256,'-MessageId',$r.message_id,'-ThreadId',$r.destination.task_id,'-DispatcherTaskId',$cfg.dispatcher_task_id,'-PayloadHash',$r.payload_hash,'-CliPath',$cfg.cli_path,'-ExpectedCliHash',$cfg.cli_sha256,'-AttemptId',$entry.attempt_id,'-TimeoutSeconds','10')
         }
         if($holds.Count){
@@ -306,12 +306,12 @@ try {
             if(Test-LtHeld $fresh $r.message_id $entry.attempt_id $r.destination.task_id $r.destination.project_room){throw 'PersistentDestinationHold'}
         }
         $health.submissions++
-        $adapterBound=if($Mode -in @('Canary','Live') -or ($Mode -ceq 'Validation' -and $cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14'))){20}else{10}
+        $adapterBound=if($Mode -in @('Canary','Live') -or ($Mode -ceq 'Validation' -and $cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15'))){20}else{10}
         $answer=Invoke-LtProcess $cfg.powershell_path $argv ([Math]::Min($adapterBound,[Math]::Max(1,[int]($cfg.max_tick_seconds-$watch.Elapsed.TotalSeconds))))
         if($Mode -ceq 'Canary'){Write-LtJson (Join-Path $cfg.state_directory 'adapter-process-result.json') $answer}
         Invoke-CrashTestPause 'AfterAdapter'
         if($FailurePoint -eq 'AfterAdapter'){throw 'InjectedAfterAdapter'}
-        $productionMarker=if($cfg.release -in @('0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14') -and ($Mode -ceq 'Live' -or $Mode -ceq 'Validation')){Get-LtSubmissionMarkerPath $cfg.state_directory $r.message_id $entry.attempt_id}else{$null}
+        $productionMarker=if($cfg.release -in @('0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.15') -and ($Mode -ceq 'Live' -or $Mode -ceq 'Validation')){Get-LtSubmissionMarkerPath $cfg.state_directory $r.message_id $entry.attempt_id}else{$null}
         if(!$answer.timed_out -and $null -ne $answer.exit_code -and $answer.exit_code -ne 0){
             # A nonzero exit is never positive proof of non-submission. Preserve
             # the process evidence and let the same recovery path hold the attempt.
@@ -338,6 +338,10 @@ try {
     $health.failure_phase=$script:phase
     $failureText=$_.Exception.Message
     $health.error=if($failureText -cmatch '^[A-Za-z][A-Za-z0-9]{0,80}$'){$failureText}elseif($failureText.StartsWith('ManagerFailed:')){'ManagerFailed'}else{'WorkerFailure'}
+    if($failureText -match 'EmptyQueueRecord:([^\r\n]+)'){
+        $health.error='EmptyQueueRecord'
+        $health.record_file=$Matches[1].Trim()
+    }
     $health.error_sha256=Get-LtSha256 $failureText
 }finally{
     Stop-PrIntegritySnapshot

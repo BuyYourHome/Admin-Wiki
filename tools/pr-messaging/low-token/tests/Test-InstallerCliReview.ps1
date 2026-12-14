@@ -78,7 +78,7 @@ Check 'UpgradeLive requires disabled maintenance and preflights before staging a
     $review=$block.IndexOf('$reviewedCli=Get-LtReviewedCli')
     Assert ($review -gt 0 -and $block.IndexOf('Assert-LtDisabledAction $task $scheduled.Actions') -ge 0)
     Assert ($block.IndexOf('Assert-LtDisabledAction $task $scheduled.Actions') -lt $review)
-    Assert ($review -lt $block.IndexOf('New-Item -ItemType Directory -Path $pkg'))
+    Assert ($review -lt $block.IndexOf('New-Item -ItemType Directory -Path $stagePkg'))
     Assert ($block -notmatch 'Enable-ScheduledTask|Register-ScheduledTask|Start-ScheduledTask')
     Assert ($block.Contains('LiveSourceWindowsIdentityMismatch'))
     Assert ($block.Contains("foreach(`$field in @('triggers','principal','settings'))"))
@@ -92,6 +92,6 @@ Check 'UpgradeLive requires disabled maintenance and preflights before staging a
     Assert ($common.Contains('Assert-LtDisabledAction $Name $Expected') -and $common.Contains('TaskRestorationFailed'))
     Assert ($block -notmatch '-Action (Send|StartAttempt|ConditionalClaim|Accept|StartProcessing|Complete|Fail)')
 }
-$summary=[ordered]@{release='0.4.14';passed=$script:passed;failed=$script:failed;production_actions=0;queue_mutations=0;worker_runs=0}
+$summary=[ordered]@{release='0.4.15';passed=$script:passed;failed=$script:failed;production_actions=0;queue_mutations=0;worker_runs=0}
 $summary|ConvertTo-Json -Depth 4
 if($script:failed){exit 1}

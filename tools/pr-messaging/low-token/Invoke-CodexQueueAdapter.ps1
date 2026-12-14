@@ -55,7 +55,7 @@ if($LiveConfigPath){
     Assert-LtId $AttemptId
     $homeDir=[Environment]::GetFolderPath('LocalApplicationData')
     $base=Join-Path $homeDir 'BuyYourHome\PRMessaging'
-    $package=Join-Path $base 'low-token\releases\0.4.14\low-token'
+    $package=Join-Path $base 'low-token\releases\0.4.15\low-token'
     if($PSScriptRoot -cne $package -or $PSCommandPath -cne (Join-Path $package 'Invoke-CodexQueueAdapter.ps1') -or
         $LiveConfigPath -cne (Join-Path $package 'config.json')){throw 'LiveAdapterConfigPathMismatch'}
     Assert-LtUnder $LiveConfigPath $homeDir
@@ -65,7 +65,7 @@ if($LiveConfigPath){
     try{$digest=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
     if($digest -ine $ExpectedWorkerConfigHash){throw 'WorkerConfigChanged'}
     $cfg=[Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xfeff)|ConvertFrom-Json
-    if($cfg.release -cne '0.4.14' -or $cfg.schema_version -ne 1 -or $cfg.adapter_kind -cne 'CodexQueue'){throw 'BundledReleaseRequired'}
+    if($cfg.release -cne '0.4.15' -or $cfg.schema_version -ne 1 -or $cfg.adapter_kind -cne 'CodexQueue'){throw 'BundledReleaseRequired'}
     if($cfg.expected_machine -cne $env:COMPUTERNAME -or $cfg.expected_sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
         $cfg.owner -cne ('low-token-'+$env:COMPUTERNAME.ToLowerInvariant()) -or !$cfg.generation -or
         $cfg.dispatcher_task_id -cne $DispatcherTaskId -or $cfg.cli_path -cne $CliPath -or $cfg.cli_sha256 -ine $ExpectedCliHash -or
