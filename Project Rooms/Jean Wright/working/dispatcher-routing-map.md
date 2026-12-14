@@ -8,7 +8,7 @@ This is the live task registry for the universal [[Project Room Delegation Contr
 
 | Project Room | Matching Skill | Known Task/Thread Id | Dispatcher Route | Notes |
 | --- | --- | --- | --- | --- |
-| Diet | `diet` | `pending` | Pending messaging registration - not dispatchable. | WESSTUDIO; on-demand meal planning. No personal details in handoffs. |
+| Diet | `diet` | `01a27501-bb24-7ae0-b122-466f9c7a9355` | Pending messaging registration - not dispatchable. | WESSTUDIO; on-demand meal planning. No personal details in handoffs. |
 | General Contractor | `general-contractor` | `01a1c741-3a28-7850-9554-10df08cedf4b` | Pending messaging registration - not dispatchable. | NC licensing/exam study, WESSTUDIO; exact local registration only. No purchases or filings. |
 | Medicare | `medicare` | `01a198bd-6bd0-7013-bd02-2b26a715e552` | Pending messaging registration - not dispatchable. | WESSTUDIO; local registration/host access verified; guarded enrollment unsupported in 0.4.10. Prescription-based plan comparison after confirmed year and private intake. No enrollment or medication changes; never copy health details into Git or central payloads. |
 | House Render | `house-render` | `01a178f1-8292-7aa3-863d-f6de8a3c44f7` | Pending messaging registration - not dispatchable. | WESSTUDIO; exact local registration verified; guarded worker enrollment does not yet admit endpoint. House visualizations and Pond Street render archive; no website publication, device control, or lighting engineering. |

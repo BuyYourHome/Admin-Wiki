@@ -7,7 +7,7 @@ Use this room for diet questions, meal ideas and planning at Wes's direction. St
 ## Getting started
 
 - Matching skill: `C:\Codex\Wiki Files\skills\diet\SKILL.md`.
-- Dedicated chat: Diet. Status: pending setup. Branch: `main`. On demand only; no automation.
+- Dedicated chat: Diet. Direct use available on `main`. On demand only; no automation.
 - Next step: wait for Wes's first Diet request. Ask only for details relevant to that request, such as servings, preferences, time or foods to avoid.
 - Keep personal details and individualized outputs out of the shared wiki, Git and dispatch messages. Use the chat for discussion. No private archive, tracking, shopping, orders or external sharing is enabled.
 
@@ -22,7 +22,8 @@ Use this room for diet questions, meal ideas and planning at Wes's direction. St
 ## Messaging Readiness
 
 - Dispatchable: No. Pending messaging registration - not dispatchable.
-- Execution machine: WESSTUDIO. Task id: pending until the dedicated chat is created.
+- Execution machine: WESSTUDIO. Task id: `01a27501-bb24-7ae0-b122-466f9c7a9355`.
+- Manifest: `C:\Codex\Wiki Files\config\pr-messaging-manifests\diet.json`. Automatic messaging deferred pending dispatcher update and unattended validation.
 - Defer automatic messaging until Create PR can verify the current registration and unattended delivery requirements. Do not substitute another chat or treat a startup reply as a delivery test.
 
 ## Operating rules

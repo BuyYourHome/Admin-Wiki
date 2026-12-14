@@ -23,7 +23,8 @@ Use `outputs/` only for approved non-personal Markdown. Follow [[Project Room Fi
 ## Messaging Readiness
 
 - Dispatchable: No. Pending messaging registration - not dispatchable.
-- Execution machine: WESSTUDIO. Task id: pending until the dedicated chat is created.
+- Execution machine: WESSTUDIO. Task id: `01a27501-bb24-7ae0-b122-466f9c7a9355`.
+- Manifest: `C:\Codex\Wiki Files\config\pr-messaging-manifests\diet.json`. Automatic messaging deferred pending dispatcher update and unattended validation.
 - Defer automatic messaging until Create PR can verify the current registration and unattended delivery requirements. Do not substitute another chat or treat a startup reply as a delivery test.
 
 ## Central rules

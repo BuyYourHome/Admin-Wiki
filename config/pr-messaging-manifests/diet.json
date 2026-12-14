@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "project_room": "Diet",
+  "skill": "diet",
+  "task_id": "01a27501-bb24-7ae0-b122-466f9c7a9355",
+  "dispatchable": false,
+  "execution_machine": "WESSTUDIO",
+  "owned_actions": [
+    "On-demand diet questions, meal ideas and planning"
+  ],
+  "accepted_message_types": [
+    "request",
+    "question",
+    "status",
+    "decision",
+    "result",
+    "improvement"
+  ],
+  "related_project_rooms": [
+    "Jean Wright"
+  ],
+  "limitations": [
+    "No personal health information in Git or messaging payloads",
+    "No automatic tracking, orders or medical treatment"
+  ],
+  "messaging_readiness": {
+    "status": "pending",
+    "machine_registration_verified_at_utc": null,
+    "host_access_verified_at_utc": null,
+    "validation_message_id": null,
+    "lifecycle_completed_at_utc": null,
+    "notification_count": 0,
+    "dispatcher_task_id": null,
+    "dispatcher_automation_id": null,
+    "cross_machine_source": null,
+    "manual_intervention": null,
+    "blocker": "Automatic messaging deferred pending dispatcher update. Verify local registration, worker enrollment and unattended synthetic delivery for this exact chat before promotion."
+  }
+}

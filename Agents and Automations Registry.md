@@ -1482,8 +1482,9 @@ Use `Connector and Plugin Usage Rules.md` to see which installed plugins/connect
 ## Diet
 
 - Type: Project Room, matching skill and dedicated chat. On demand; no automation.
-- Status: pending setup. Pending messaging registration - not dispatchable.
-- Execution machine: WESSTUDIO. Task id: pending until the dedicated chat is created.
+- Status: dedicated chat available for direct use. Pending messaging registration - not dispatchable.
+- Execution machine: WESSTUDIO. Task id: `01a27501-bb24-7ae0-b122-466f9c7a9355`.
+- Manifest: `C:\Codex\Wiki Files\config\pr-messaging-manifests\diet.json`. Automatic messaging deferred pending dispatcher update and unattended validation.
 - Definitions: `Project Rooms/Diet/README.md` and `skills/diet/SKILL.md`.
 - Scope: diet questions, meal ideas and planning. No personal records in Git or dispatch messages.
 
