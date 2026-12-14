@@ -17,3 +17,33 @@ Keep scheduling disabled. Preserve every directory and intent. Independently est
 ## Separate gates
 
 Empty or whitespace-only records block List and locked reads. Preserve the reported file and reconcile the cause without replay. Worker health reports the filename. The release does not change cadence, timeouts or worker locking. Local fixture timings cannot establish OFFICEASSIST SMB behavior or explain the 55-second scheduler observation. Resumption requires a separate decision.
+
+## Missing Store CLI during the disabled OFFICEASSIST transition
+
+The unchanged-pin procedure above cannot replace a disappeared executable. This exception is limited to verified 0.4.14 on OFFICEASSIST with a missing OpenAI.Codex_26.1209.5187.0_x64__2p2nqsd0c76g0 executable and its exact successor OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0. Both paths must be C:\Program Files\WindowsApps\<package>\app\resources\codex.exe. No PATH fallback, copied binary, edited pin, start, retry, or automatic approval is allowed. No step here grants permission to execute it.
+
+### 1. Independently authorized inspection on OA only
+
+Use the approved verifier and release media for this revised commit under the scheduled worker's normal Windows identity. Verify the bootstrap, ACL and source evidence in steps 1–2 above. Obtain the prior executable SHA-256 and config SHA-256 from the authenticated 0.4.14 baseline outside the installation. A value read solely from config.json cannot establish its own trust. Stop if either pin is unavailable. Retain the original hold digest and evidence fingerprints outside Git.
+
+Use the step 3 verifier with the same base InstallArguments and Action UpgradeLive. Add only these transition keys for inspection.
+
+- InspectStoreUpdate = $true
+- ExpectedOldCliSha256 = original trusted executable SHA-256
+- ReplacementSha256 = separately observed candidate SHA-256, still unapproved
+
+This mode takes the maintenance and existing worker locks and can create the maintenance lock file. It verifies the task principal, executing SID, source configuration and old pin, old file absence, Store registration, exact x64 identity, manifest, publisher and valid OpenAI signature. It checks the held file hash before probing only --version, verifies identity and hash again and validates both holds. Require InspectedOnly, approved=false, no target, no new intent, the old disabled action and unchanged original evidence.
+
+Keep the inspection result in the protected maintenance record. Independently compare its full proposal against the baseline, user-specific package registration, AppX manifest, Authenticode, SHA-256, volume/file ID and version evidence. If anything disagrees, stop. The observed hash by itself grants no authority.
+
+### 2. Explicit decision before any installation
+
+Wes must approve the exact revised commit and three release digests, trusted source, worker SID, full replacement package, path, SHA-256, exact version output and file identity from that inspection. Record the decision against the inspection result. The installer requires explicit inputs and cannot authenticate who authorized them. Never derive approval from live discovery, a prior authorization, or the inspection switch.
+
+### 3. Disabled installation only after approval
+
+Recheck all fingerprints, effective permissions and drainage. Use the same verifier and base arguments. Omit InspectStoreUpdate. Supply ApproveStoreUpdate = $true, the same ExpectedOldCliSha256, the expressly approved ReplacementSha256, ApprovedCliVersion (entire codex-cli output) and ApprovedFileIdentity (verbatim identity). All four values must come from the approved record. Keep the current task disabled and stop if the old binary returns, the Store changes again or any input is uncertain.
+
+The installer holds a deny-write/delete handle through publication, task readback and completion. It rechecks registration and identity around publication and the action switch. Registration cannot be locked against a later Store update. Verify the signed CLI and registration independently after completion along with both packages, source bytes, target pin, holds, evidence and actual disabled action. Stop disabled even on success. A restored old action with a missing executable cannot run.
+
+For an interruption use the separate recovery authorization and rules above. Use RecoverUpgrade with the identical approved pin inputs and matching 0.4.15 intent. A new Store update requires a new review. Never rebase an interrupted intent on a different CLI.

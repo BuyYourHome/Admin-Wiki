@@ -47,6 +47,84 @@ function Test-NextRelease($case){
         & ([scriptblock]::Create($body))
     }
     $Action='UpgradeLive'
+    $InspectStoreUpdate=$false
+    $ApproveStoreUpdate=$false
+    $ExpectedOldCliSha256=$ReplacementSha256=$ApprovedCliVersion=$ApprovedFileIdentity=''
+    if($case -like 'store-*'){
+        # Scope the WindowsApps root and version command to synthetic data.
+        # Keep the file handle, file ID, hashes and package checks real.
+        $code=$code.Replace('C:\Program Files\WindowsApps',$appsRoot)
+        $reviewText=[IO.File]::ReadAllText((Join-Path $lt 'installer\CliReview.ps1')).Replace('C:\Program Files\WindowsApps',$appsRoot)
+        $reviewText=$reviewText.Replace('& $path --version 2>&1','Invoke-FixtureVersion').Replace('$evidence.version_exit_code=$LASTEXITCODE','$evidence.version_exit_code=0')
+        Assert (!$reviewText.Contains('& $path --version'))
+        . ([scriptblock]::Create($reviewText))
+        $full='OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0'
+        $publisher='CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B'
+        $dir=Join-Path $appsRoot $full
+        $binary=Join-Path $dir 'app\resources\codex.exe'
+        New-Item -ItemType Directory -Path (Split-Path $binary) -Force|Out-Null
+        [IO.File]::WriteAllText($binary,'synthetic replacement')
+        $registration=[pscustomobject]@{Name='OpenAI.Codex';Publisher=$publisher;PackageFamilyName='OpenAI.Codex_2p2nqsd0c76g0'
+            Architecture='X64';PackageFullName=$full;Version='26.1212.2500.0';InstallLocation=$dir;SignatureKind='Store';Status='Ok'}
+        function Get-AppxPackage {
+            if($case -eq 'store-postswitch' -and $script:fixtureAction.config -ceq $configPath){$registration.Status='Changed'}
+            $registration
+        }
+        function Get-AppxPackageManifest {[pscustomobject]@{Package=@{Identity=@{Name='OpenAI.Codex';Publisher=$publisher;ProcessorArchitecture='x64';Version=$registration.Version}}}}
+        function Get-AuthenticodeSignature {[pscustomobject]@{Status='Valid';SignerCertificate=@{Subject='CN="OpenAI OpCo, LLC", O="OpenAI OpCo, LLC", L=San Francisco, S=California, C=US'}}}
+        function Invoke-FixtureVersion {
+            $denied=$false
+            try{[IO.File]::OpenWrite($binary).Dispose()}catch{$denied=$_.Exception.GetBaseException() -is [IO.IOException]}
+            Assert $denied 'Unprotected version probe'
+            if($case -eq 'store-drift'){$registration.PackageFullName='OpenAI.Codex_26.1213.1.0_x64__2p2nqsd0c76g0'}
+            'codex-cli 1.0.0-fixture'
+        }
+        $ExpectedOldCliSha256=$reviewedHash
+        $ReplacementSha256=(Get-FileHash $binary).Hash
+        $InspectStoreUpdate=$true
+        $why=switch($case){
+            'store-sid' {'StoreWorkerSidMismatch'}
+            'store-baseline' {$ExpectedOldCliSha256='0'*64;'StoreBaselineMismatch'}
+            'store-drift' {'CliRegistrationChanged'}
+            'store-unapproved' {$InspectStoreUpdate=$false;'StoreTransitionNotAuthorized'}
+            'store-hash' {$ReplacementSha256='F'*64;'CliReleaseMismatch'}
+        }
+        $err=''
+        try{$inspected=Run-Transition $code|ConvertFrom-Json}catch{$err=$_.Exception.Message}
+        Assert-Preserved $priorAction
+        Assert (!(Test-Path $root) -and !(Test-Path (Join-Path $parent '0.4.15.upgrading.json')))
+        [IO.File]::OpenWrite($binary).Dispose()
+        if($why){Assert ($err -ceq $why) ("Expected $why got $err");return}
+        Assert (!$err -and $inspected.status -ceq 'InspectedOnly' -and !$inspected.approved) $err
+        Assert ($inspected.proposal.sha256 -ceq $ReplacementSha256 -and $inspected.proposal.path -ceq $binary)
+        $ApprovedFileIdentity=$inspected.proposal.identity
+        $ApprovedCliVersion=$inspected.proposal.version
+        $InspectStoreUpdate=$false
+        $ApproveStoreUpdate=$true
+        if($case -in 'store-later','store-identity','store-version','store-reappeared','store-postswitch'){
+            $why=switch($case){
+                'store-later' {$registration.PackageFullName='OpenAI.Codex_26.1213.1.0_x64__2p2nqsd0c76g0';$registration.InstallLocation=Join-Path $appsRoot $registration.PackageFullName;'CliRegistrationChanged'}
+                'store-identity' {[IO.File]::Move($binary,($binary+'.previous'));[IO.File]::Copy(($binary+'.previous'),$binary);'StoreApprovalIdentityMismatch'}
+                'store-reappeared' {
+                    New-Item -ItemType Directory -Path (Split-Path $installed.cli_path) -Force|Out-Null
+                    [IO.File]::WriteAllText($installed.cli_path,'old CLI returned')
+                    'OldCliStillPresent'
+                }
+                'store-postswitch' {'CliRegistrationChanged'}
+                'store-version' {$ApprovedCliVersion='codex-cli 0.0.1';'StoreApprovalMismatch'}
+            }
+            try{Run-Transition $code|Out-Null}catch{$err=$_.Exception.Message}
+            Assert ($err -ceq $why) ("Expected $why got $err")
+            Assert-Preserved $priorAction
+            if($case -eq 'store-postswitch'){
+                Assert (!(Test-Path (Join-Path $root 'upgrade-verified.json')))
+                Assert (@($script:operations|Where-Object operation -eq SetAction).Count -eq 2)
+            }else{Assert (!(Test-Path $root))}
+            [IO.File]::OpenWrite($binary).Dispose()
+            return
+        }
+        if($case -eq 'store-interrupted'){$case='after'}
+    }
     if($case -in 'unexpected','busy','draining','unverified','collision','no-intent'){
         $expected='UnexpectedUpgradeTarget'
         $held=$null
@@ -105,6 +183,11 @@ function Test-NextRelease($case){
     Assert-Preserved $nextAction
     Assert (@($script:operations|Where-Object operation -eq SetAction).Count -eq 1)
     $new=Read-LtJson $configPath
+    if($ApproveStoreUpdate){
+        Assert ($new.cli_path -ceq $binary -and $new.cli_sha256 -ceq $ReplacementSha256 -and $new.cli_package_full_name -ceq $full)
+        Assert ($installed.cli_path -ceq $newCli -and $installed.cli_sha256 -ceq $ExpectedOldCliSha256)
+        [IO.File]::OpenWrite($binary).Dispose()
+    }
     Assert ($new.release -ceq '0.4.15' -and $new.state_directory -ceq $state -and $new.generation -ceq $installed.generation)
     Assert ($new.manifest_set_sha256 -ceq $ReviewedSet -and $new.hold_register_sha256 -ceq $ExpectedHoldSha256)
     Assert (@(Read-LtHolds $new $pkg).Count -eq 2)

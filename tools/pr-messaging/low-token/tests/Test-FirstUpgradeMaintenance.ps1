@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$GateOnly,[switch]$NextOnly)
+param([switch]$GateOnly,[switch]$NextOnly,[switch]$StoreOnly)
 . "$PSScriptRoot\NextReleaseFixture.ps1"
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
@@ -33,8 +33,9 @@ Check 'strict first hash preserves existing counters and snapshot across load' {
         Assert (!(Get-PrMessageHashEvidence $record).valid)
     }finally{Stop-PrIntegritySnapshot;$script:PrHashMetrics=$null}
 }
-$nextCases=@('success','before','after','copy','unexpected','tamper','busy','draining','unverified','collision','no-intent','wrong-action','wrong-state')|ForEach-Object {'next-'+$_}
+$nextCases=@('store-success','store-unapproved','store-drift','store-interrupted','store-baseline','store-hash','store-later','store-identity','store-version','store-reappeared','store-sid','store-postswitch','success','before','after','copy','unexpected','tamper','busy','draining','unverified','collision','no-intent','wrong-action','wrong-state')|ForEach-Object {'next-'+$_}
 foreach($scenario in $nextCases+@('gate-a','gate-restart','oa-success','interrupted-oa','success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
+    if($StoreOnly -and $scenario -notlike 'next-store-*'){continue}
     if($GateOnly -and $scenario -notlike 'gate-*'){continue}
     $next=$scenario -like 'next-*'
     if($NextOnly -and !$next){continue}
@@ -46,6 +47,8 @@ foreach($scenario in $nextCases+@('gate-a','gate-restart','oa-success','interrup
         $office=$scenario -in @('gate-restart','gate-a','oa-success','interrupted-oa')
         $env:COMPUTERNAME=if($office){'OFFICEASSIST'}else{$actualMachine}
         $f=Fixture
+        $isStore=$next -and $nextCase -like 'store-*'
+        if($isStore){$f.source='01a09d84-a309-7591-a790-e770fcb53dee'}
         $checkout=Join-Path $f.root 'changed-checkout'
         if($gate -or $next){
             # This specific b0 recovery is pinned to historical Gate A media.
@@ -75,7 +78,7 @@ foreach($scenario in $nextCases+@('gate-a','gate-restart','oa-success','interrup
             Copy-Item (Join-Path $f.root 'holds.json') (Join-Path $checkout 'low-token')
         }
         $old=Read-LtJson $f.config;$old.release='0.4.13'
-        if($next){$old.adapter_kind='CodexQueue'}
+        if($next){$old.adapter_kind='CodexQueue';$old.dispatcher_task_id=$f.source}
         if($office){$old.PSObject.Properties.Remove('hold_register_sha256')}
         $old.manager_path=Join-Path $checkout 'Manage-ProjectRoomMessage.ps1';$old.manager_sha256=(Get-FileHash $old.manager_path).Hash
         $old|Add-Member cli_path (Join-Path $f.root 'missing-old-codex.exe')
@@ -95,6 +98,14 @@ foreach($scenario in $nextCases+@('gate-a','gate-restart','oa-success','interrup
         if($office){foreach($p in $f.evidence){$evidence[$p]=(Get-FileHash $p).Hash}}
         $newCli=Join-Path $f.root 'current-reviewed-cli.exe';[IO.File]::WriteAllText($newCli,'fixture only; never execute')
         $reviewedHash=(Get-FileHash $newCli).Hash
+        $trust='fixture-review';$oldFull='fixture'
+        if($isStore){
+            $appsRoot=Join-Path $f.root 'apps'
+            $trust='RegisteredSignedOpenAICodexPackage'
+            $oldFull='OpenAI.Codex_26.1209.5187.0_x64__2p2nqsd0c76g0'
+            $newCli=Join-Path $appsRoot ($oldFull+'\app\resources\codex.exe')
+            Assert (!(Test-Path $newCli))
+        }
         $script:operations=[System.Collections.Generic.List[object]]::new()
         $script:fixtureEnabled=$false;$script:fixtureStarts=0;$script:fixtureStructureReads=0
         $script:fixtureAction=[pscustomobject]@{config=$oldConfigPath;WorkingDirectory='';Execute='host';Arguments=$oldConfigPath}
@@ -102,13 +113,13 @@ foreach($scenario in $nextCases+@('gate-a','gate-restart','oa-success','interrup
             $script:operations.Add([pscustomobject]@{operation=$Operation;enabled=$script:fixtureEnabled})
             if($script:fixtureEnabled){$script:fixtureStarts++}
         }
-        function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=$script:fixtureAction;State=$(if($scenario -eq 'wrong-state' -and $script:fixtureAction.config -ceq $configPath){'Ready'}else{'Disabled'});Settings=[pscustomobject]@{Enabled=$script:fixtureEnabled}}}
+        function Get-ScheduledTask($TaskName){[pscustomobject]@{Principal=@{UserId=if($isStore -and $nextCase -eq 'store-sid'){'S-1-5-18'}else{$old.expected_sid}};Actions=$script:fixtureAction;State=$(if($scenario -eq 'wrong-state' -and $script:fixtureAction.config -ceq $configPath){'Ready'}else{'Disabled'});Settings=[pscustomobject]@{Enabled=$script:fixtureEnabled}}}
         function Get-LtTaskStructure($ScheduledTask){
             $script:fixtureStructureReads++
             if($scenario -in @('post-action-failure','restore-failure') -and $script:fixtureStructureReads -eq 2){throw 'InjectedPostActionFailure'}
             @{triggers='same';principal='same';settings='same'}
         }
-        function Get-LtReviewedCli{[pscustomobject]@{path=$newCli;sha256=$reviewedHash;trust_model='fixture-review';package_full_name='fixture';version_output='fixture'}}
+        function Get-LtReviewedCli{[pscustomobject]@{path=$newCli;sha256=$reviewedHash;trust_model=$trust;package_full_name=$oldFull;version_output='fixture'}}
         function Disable-ScheduledTask($TaskName){$script:fixtureEnabled=$false;Record-TaskOperation 'Disable'}
         function Enable-ScheduledTask($TaskName){$script:fixtureEnabled=$true;Record-TaskOperation 'Enable'}
         function Register-ScheduledTask($TaskName,$Action,$Settings){

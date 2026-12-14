@@ -13,12 +13,20 @@ param(
     [string]$ExpectedValidationPayloadHash,
     [string]$ExpectedHoldSha256,
     [string]$ExpectedConfigSha256,
+    [switch]$InspectStoreUpdate,
+    [switch]$ApproveStoreUpdate,
+    [string]$ExpectedOldCliSha256,
+    [string]$ReplacementSha256,
+    [string]$ApprovedCliVersion,
+    [string]$ApprovedFileIdentity,
     [string]$ExpectedOwnerGeneration,
     [string]$PreviousConfigPath,
     [hashtable]$ReviewedFiles,
     [string]$ReviewedSet
 )
 $ErrorActionPreference='Stop'
+if(($InspectStoreUpdate -or $ApproveStoreUpdate -or $ExpectedOldCliSha256 -or $ReplacementSha256 -or $ApprovedCliVersion -or $ApprovedFileIdentity) -and
+   $Action -notin @('UpgradeLive','RecoverUpgrade')){throw 'StoreTransitionScopeMismatch'}
 $release='0.4.15'
 $queue='\\WES-VIDEOEDITOR\BYH-PRMessaging$'
 $task="BYH PR Messaging Worker - $ExpectedMachine"
@@ -205,6 +213,7 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
         Assert-LtDisabledAction $task $scheduled.Actions
         $lockPath=Join-Path $state 'worker.lock'
         Assert-TrustedPath $lockPath
+        $storeProof=$null
         $workerLock=[IO.File]::Open($lockPath,'Open','ReadWrite','None')
         try{
             $scheduledBefore=Get-LtTaskStructure $scheduled
@@ -244,12 +253,69 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
             Assert-LtManagerBundle $oldCfg $oldPkg
             Read-LtPinnedManifests $oldCfg $oldPkg|Out-Null
             $office=$ExpectedMachine -ceq 'OFFICEASSIST'
-            $reviewedCli=Get-LtReviewedCli -StoreOnly:$office
-            if($office){
-                Assert-LtOfficeCliPin $oldCfg
-                if($ExpectedHoldSha256 -cne $oldCfg.hold_register_sha256 -or $prior.hold_register_sha256 -cne $ExpectedHoldSha256){throw 'HoldPinMismatch'}
+            $storeChange=$InspectStoreUpdate -or $ApproveStoreUpdate -or $ExpectedOldCliSha256 -or $ReplacementSha256 -or $ApprovedCliVersion -or $ApprovedFileIdentity
+            $transition=$null
+            if($office -and ($ExpectedHoldSha256 -cne $oldCfg.hold_register_sha256 -or $prior.hold_register_sha256 -cne $ExpectedHoldSha256)){throw 'HoldPinMismatch'}
+            if($storeChange){
+                # Require the old CLI to be missing. Compare the protected source against
+                # the external baseline, never against the current registration.
+                if(!$office -or $DispatcherTaskId -cne '01a09d84-a309-7591-a790-e770fcb53dee' -or
+                    [bool]$InspectStoreUpdate -eq [bool]$ApproveStoreUpdate -or ($InspectStoreUpdate -and $recover)){
+                    throw 'StoreTransitionNotAuthorized'
+                }
+                $workerSid=[string]$scheduled.Principal.UserId
+                if($workerSid -notmatch '^S-1-'){
+                    $workerSid=([Security.Principal.NTAccount]$workerSid).Translate([Security.Principal.SecurityIdentifier]).Value
+                }
+                if($workerSid -cne $oldCfg.expected_sid){throw 'StoreWorkerSidMismatch'}
+                $oldName='OpenAI.Codex_26.1209.5187.0_x64__2p2nqsd0c76g0'
+                $newName='OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0'
+                $apps='C:\Program Files\WindowsApps'
+                $relative='app\resources\codex.exe'
+                if($ExpectedOldCliSha256 -notmatch '^[a-f0-9]{64}$' -or $oldCfg.cli_sha256 -ine $ExpectedOldCliSha256 -or
+                   $oldCfg.cli_trust_model -cne 'RegisteredSignedOpenAICodexPackage' -or $oldCfg.cli_package_full_name -cne $oldName -or
+                   $oldCfg.cli_path -cne (Join-Path (Join-Path $apps $oldName) $relative)){throw 'StoreBaselineMismatch'}
+                if($ReplacementSha256 -notmatch '^[a-f0-9]{64}$' -or $ReplacementSha256 -ieq $ExpectedOldCliSha256 -or
+                    ($ApproveStoreUpdate -and (!$ApprovedFileIdentity -or !$ApprovedCliVersion))){throw 'StoreApprovalIncomplete'}
+                $replacement=$oldCfg.PSObject.Copy()
+                $replacement.cli_path=Join-Path (Join-Path $apps $newName) $relative
+                $replacement.cli_package_full_name=$newName
+                $replacement.cli_sha256=$ReplacementSha256.ToUpperInvariant()
+                function Assert-OldCliAbsent {
+                    # Access failures and all other errors must surface.
+                    try{[IO.File]::GetAttributes($oldCfg.cli_path)|Out-Null}
+                    catch [IO.FileNotFoundException]{return}
+                    catch [IO.DirectoryNotFoundException]{return}
+                    throw 'OldCliStillPresent'
+                }
+                Assert-OldCliAbsent
+                function Assert-StoreRegistration {
+                    Assert-OldCliAbsent
+                    $reg=@(Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction Stop)
+                    if($reg.Count -ne 1 -or [string]$reg[0].Version -cne '26.1212.2500.0' -or
+                        $reg[0].PackageFullName -cne $newName -or [string]$reg[0].Status -cne 'Ok'){throw 'CliRegistrationChanged'}
+                    Assert-LtCurrentCli $replacement $storeProof
+                }
+                # A deny-write/delete handle protects the exact signed file from
+                # before the first hash until the installer exits, including recovery.
+                $storeProof=Open-LtVerifiedCli $replacement
+                Assert-StoreRegistration
+                if($ApproveStoreUpdate -and $storeProof.identity -cne $ApprovedFileIdentity){throw 'StoreApprovalIdentityMismatch'}
+                $storeProof.file.Position=0
+                $checked=Get-LtReviewedCli -StoreOnly -HeldFile $storeProof.file
+                Assert-StoreRegistration
+                if($checked.path -cne $replacement.cli_path -or $checked.package_full_name -cne $newName -or
+                    $checked.sha256 -ine $replacement.cli_sha256 -or $checked.trust_model -cne $replacement.cli_trust_model -or
+                    $checked.version_output -cnotmatch '^codex-cli [0-9A-Za-z][0-9A-Za-z.+-]*$' -or
+                    ($ApproveStoreUpdate -and $checked.version_output -cne $ApprovedCliVersion)){throw 'StoreApprovalMismatch'}
+                $transition=[ordered]@{sid=$workerSid;source_package=$oldName;source_sha256=$ExpectedOldCliSha256.ToUpperInvariant()
+                    package=$newName;path=$replacement.cli_path;sha256=$replacement.cli_sha256;version=$checked.version_output;identity=$storeProof.identity}
+            }else{
+                # Avoid invoking --version on a replacement via the normal path.
+                if($office){Assert-LtOfficeCliPin $oldCfg}
+                $reviewedCli=Get-LtReviewedCli -StoreOnly:$office
+                if($reviewedCli.path -cne $oldCfg.cli_path -or $reviewedCli.sha256 -ine $oldCfg.cli_sha256){throw 'CliReleaseMismatch'}
             }
-            if($reviewedCli.path -cne $oldCfg.cli_path -or $reviewedCli.sha256 -ine $oldCfg.cli_sha256){throw 'CliReleaseMismatch'}
 
             function Get-PreservedEvidence {
                 $rows=@(Read-LtHolds $oldCfg $oldPkg)
@@ -281,6 +347,15 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
                 files=@($ReviewedFiles.Keys|Sort-Object|ForEach-Object {$_+':'+$ReviewedFiles[$_]})
                 task=$task;triggers=$scheduledBefore.triggers;settings=$scheduledBefore.settings;principal=$scheduledBefore.principal
             }
+            if($transition){
+                Assert-StoreRegistration
+                if($InspectStoreUpdate){
+                    Assert-LtDisabledAction $task $oldAction
+                    [pscustomobject]@{status='InspectedOnly';approved=$false;proposal=$transition;preserved_sha256=$intent.preserved}|ConvertTo-Json -Depth 5
+                    return
+                }
+                $intent['store_transition']=$transition
+            }
             if($recover){
                 if(!(Test-Path -LiteralPath $intentPath -PathType Leaf) -or
                     ((Read-LtJson $intentPath)|ConvertTo-Json -Depth 15 -Compress) -cne ($intent|ConvertTo-Json -Depth 15 -Compress)){throw 'UpgradeRecoveryIdentityMismatch'}
@@ -291,6 +366,11 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
             function New-TargetConfig($directory){
                 $cfg=$oldCfg.PSObject.Copy()
                 $cfg.release=$release
+                if($transition){
+                    $cfg.cli_path=$transition.path
+                    $cfg.cli_package_full_name=$transition.package
+                    $cfg.cli_sha256=$transition.sha256
+                }
                 $cfg.manager_path=Join-Path $root 'manager-bundle\Manage-ProjectRoomMessage.ps1'
                 $cfg.manager_bundle_sha256=Get-LtManagerBundleHash (Join-Path $directory 'manager-bundle')
                 $cfg.manager_sha256=$ReviewedFiles['manager-bundle\Manage-ProjectRoomMessage.ps1']
@@ -317,6 +397,7 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
                 Install-LtManifestSnapshot ($oldCfg.PSObject.Copy()) $stagePkg $oldCfg.manifest_directory $ReviewedSet
                 Write-LtJson (Join-Path $stagePkg 'config.json') (New-TargetConfig $stage)
                 Write-LtJson (Join-Path $stage 'prepared.json') @{intent_sha256=$intentHash;config_sha256=(Get-FileHash (Join-Path $stagePkg 'config.json')).Hash}
+                if($transition){Assert-StoreRegistration}
                 [IO.Directory]::Move($stage,$root)
             }
             function Assert-ReadyTarget($expectedAction){
@@ -355,12 +436,14 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
             try{
                 if($onOld){
                     Assert-ReadyTarget $oldAction
+                    if($transition){Assert-StoreRegistration}
                     Set-ScheduledTask -TaskName $task -Action $taskAction -ErrorAction Stop|Out-Null
                 }
                 Assert-LtDisabledAction $task $taskAction
                 Assert-ReadyTarget $taskAction
                 $verifiedHash=(Get-FileHash $configPath).Hash
                 if((Read-LtJson (Join-Path $root 'prepared.json')).config_sha256 -cne $verifiedHash){throw 'TargetConfigChanged'}
+                if($transition){Assert-StoreRegistration}
                 Write-LtJson $completePath @{config_sha256=$verifiedHash;intent_sha256=$intentHash;verified_at=[DateTime]::UtcNow.ToString('o')}
             }catch{
                 $cause=$_.Exception.Message
@@ -371,7 +454,9 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
                 throw
             }
             [pscustomobject]@{release=$release;status='LiveUpgraded';task=$task;task_enabled=$false;resume_requires_authorization=$true;config_path=$configPath;owner=$owner.owner;generation_preserved=$owner.generation;state_directory=$state;journal_preserved=$true;preserved_sha256=$intent.preserved;task_structure_preserved=$true}|ConvertTo-Json
-        }finally{$workerLock.Dispose()}
+        }finally{
+            try{if($storeProof){$storeProof.file.Dispose()}}finally{$workerLock.Dispose()}
+        }
     }finally{$guard.Dispose()}
     return
 }
