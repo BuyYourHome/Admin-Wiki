@@ -1,0 +1,4 @@
+interface:
+  display_name: "Diet"
+  short_description: "Compare meal ideas and plan meals around preferences"
+  default_prompt: "Use $diet to suggest three dinners based on my preferences and available time."

@@ -1,0 +1,40 @@
+# Diet
+
+## Purpose and scope
+
+Use this room for diet questions, meal ideas and planning at Wes's direction. Start with the requested outcome. Do not assume a weight goal, dietary pattern, calorie target or medical need. No personal plan has been requested yet.
+
+## Getting started
+
+- Matching skill: `C:\Codex\Wiki Files\skills\diet\SKILL.md`.
+- Dedicated chat: Diet. Status: pending setup. Branch: `main`. On demand only; no automation.
+- Next step: wait for Wes's first Diet request. Ask only for details relevant to that request, such as servings, preferences, time or foods to avoid.
+- Keep personal details and individualized outputs out of the shared wiki, Git and dispatch messages. Use the chat for discussion. No private archive, tracking, shopping, orders or external sharing is enabled.
+
+## Folder map
+
+- `sources/`: non-sensitive reference notes only.
+- `working/source-inventory.md`: public or otherwise shareable sources and their roles.
+- `working/duplicate-and-conflict-log.md`: unresolved discrepancies between sources.
+- `working/missing-context.md`: open setup questions, not a personal profile.
+- `outputs/`: approved reusable, non-personal Markdown materials. No routine transaction log is needed for on-demand planning.
+
+## Messaging Readiness
+
+- Dispatchable: No. Pending messaging registration - not dispatchable.
+- Execution machine: WESSTUDIO. Task id: pending until the dedicated chat is created.
+- Defer automatic messaging until Create PR can verify the current registration and unattended delivery requirements. Do not substitute another chat or treat a startup reply as a delivery test.
+
+## Operating rules
+
+Follow [[Project Room File Ownership And Git Coordination Rule]] and [[Git Work Scope Rule]]. Work only in the Diet room and its matching skill. No cross-room edits or purchases follow from a planning request.
+
+Start PR: Before durable work, follow Start PR in C:\Codex\Wiki Files\Project Room Chat Startup Rule.md. Interpret unqualified requests under the Current PR Scope Rule in that file. Work on main unless Wes explicitly asks for a branch.
+
+Delegation Contract: Follow C:\Codex\Wiki Files\Project Room Delegation Contract.md. Jean may delegate this PR's work only to its registered task; accept and return the same dispatch id under the central contract.
+
+Action Ownership: Follow C:\Codex\Wiki Files\Project Room Delegation Contract.md. Perform only this PR's documented actions. Delegate another PR's action to its registered task; a missing task/thread id is a blocker, never permission to perform it locally. Return accepted, done, blocked, needs Wes, or rejected as wrong room.
+
+PR Messaging: Follow C:\Codex\Wiki Files\Project Room Messaging Rule.md. The central message record is authoritative; task messages are wake-up signals, not delivery proof.
+
+Approval and resume: Follow C:\Codex\Wiki Files\Project Room Confirmation And Resume Rule.md. Ask only for a decision that is actually missing, preserve the work and resume within the verified scope.

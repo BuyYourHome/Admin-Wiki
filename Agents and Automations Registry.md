@@ -1479,6 +1479,14 @@ Use `Connector and Plugin Usage Rules.md` to see which installed plugins/connect
 - Scope: Haig Point visual concepts, comparisons, provenance and external deliverable references. Image-generation capability required for future authorized renders. Address, inputs and external storage are not yet provided. Original House Render/Pond Street records remain separate and untouched.
 - Setup restrictions: no renders, Teams copies, dispatcher changes or push; automatic messaging remains pending.
 
+## Diet
+
+- Type: Project Room, matching skill and dedicated chat. On demand; no automation.
+- Status: pending setup. Pending messaging registration - not dispatchable.
+- Execution machine: WESSTUDIO. Task id: pending until the dedicated chat is created.
+- Definitions: `Project Rooms/Diet/README.md` and `skills/diet/SKILL.md`.
+- Scope: diet questions, meal ideas and planning. No personal records in Git or dispatch messages.
+
 ## Maintenance Rule
 
 When creating, renaming, pausing, deleting, or materially changing an agent-like function, update this registry in the same change.
