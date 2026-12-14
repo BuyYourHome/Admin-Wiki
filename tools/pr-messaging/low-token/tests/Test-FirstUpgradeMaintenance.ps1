@@ -4,11 +4,11 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
 $codeSource=Split-Path $release -Parent
 $installerText=Get-Content -Raw (Join-Path $release 'Install-LowTokenWorker.ps1')
-$blockStart=$installerText.IndexOf("if(`$Action -eq 'UpgradeLive')")
+$blockStart=$installerText.IndexOf("if(`$Action -in @('UpgradeLive','RecoverUpgrade'))")
 $blockEnd=$installerText.IndexOf("if(`$Action -eq 'Rollback')",$blockStart)
 $upgradeBlock=$installerText.Substring($blockStart,$blockEnd-$blockStart)
 $script:transitionEvidence=@()
-foreach($scenario in @('success','bundle-failure','post-action-failure','idle-failure')){
+foreach($scenario in @('success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
     Check ('first 0.4.13 upgrade has no trigger window '+$scenario) {
         $f=Fixture
         $checkout=Join-Path $f.root 'changed-checkout'
@@ -44,15 +44,15 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
         $reviewedHash=(Get-FileHash $newCli).Hash
         $script:operations=[System.Collections.Generic.List[object]]::new()
         $script:fixtureEnabled=$false;$script:fixtureStarts=0;$script:fixtureStructureReads=0
-        $script:fixtureAction=[pscustomobject]@{config='old-0.4.13'}
+        $script:fixtureAction=[pscustomobject]@{config=$oldConfigPath;Execute='host';Arguments=$oldConfigPath}
         function Record-TaskOperation($Operation){
             $script:operations.Add([pscustomobject]@{operation=$Operation;enabled=$script:fixtureEnabled})
             if($script:fixtureEnabled){$script:fixtureStarts++}
         }
-        function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=$script:fixtureAction;Settings=[pscustomobject]@{Enabled=$script:fixtureEnabled}}}
+        function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=$script:fixtureAction;State=$(if($scenario -eq 'wrong-state' -and $script:fixtureAction.config -ceq $configPath){'Ready'}else{'Disabled'});Settings=[pscustomobject]@{Enabled=$script:fixtureEnabled}}}
         function Get-LtTaskStructure($ScheduledTask){
             $script:fixtureStructureReads++
-            if($scenario -ceq 'post-action-failure' -and $script:fixtureStructureReads -eq 2){throw 'InjectedPostActionFailure'}
+            if($scenario -in @('post-action-failure','restore-failure') -and $script:fixtureStructureReads -eq 2){throw 'InjectedPostActionFailure'}
             @{triggers='same';principal='same';settings='same'}
         }
         function Get-LtReviewedCli{[pscustomobject]@{path=$newCli;sha256=$reviewedHash;trust_model='fixture-review';package_full_name='fixture';version_output='fixture'}}
@@ -61,10 +61,14 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
         function Register-ScheduledTask($TaskName,$Action,$Settings){
             $script:fixtureEnabled=if($Settings){[bool]$Settings.Enabled}else{$true};Record-TaskOperation 'Register'
         }
-        function Set-ScheduledTask($TaskName,$Action){$script:fixtureAction=$Action;Record-TaskOperation 'SetAction'}
+        function Set-ScheduledTask($TaskName,$Action){
+            if($scenario -eq 'restore-failure' -and $Action.config -ceq $oldConfigPath){throw 'InjectedRestoreFailure'}
+            if($scenario -ne 'wrong-action'){$script:fixtureAction=$Action}
+            Record-TaskOperation 'SetAction'
+        }
         function Start-ScheduledTask($TaskName){$script:fixtureStarts++;Record-TaskOperation 'Start'}
         function Wait-LtWorkerTaskIdle($TaskName){Record-TaskOperation 'WaitIdle';if($scenario -ceq 'idle-failure'){throw 'InjectedIdleFailure'}}
-        function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{config=$WorkerConfig;mode=$Mode}}
+        function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{config=$WorkerConfig;mode=$Mode;Execute='host';Arguments=$WorkerConfig}}
         $installBundleBody=${function:Install-LtManagerBundle}
         function Install-LtManagerBundle($Source,$ReleaseRoot){
             if($scenario -ceq 'bundle-failure'){throw 'InjectedBundleFailure'}
@@ -85,23 +89,55 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
         $savedLocalAppData=$env:LOCALAPPDATA
         try{
             $env:LOCALAPPDATA=$f.root
-            $release='0.4.14';$ExpectedMachine=$env:COMPUTERNAME;$DispatcherTaskId=$f.source;$task='fixture only'
+            $release='0.4.14';$ExpectedMachine=$env:COMPUTERNAME;$DispatcherTaskId=$f.source;$task='fixture only';$state=$f.state;$queue=$f.queue
             $root=Join-Path $f.root 'BuyYourHome\PRMessaging\low-token\releases\0.4.14'
             $pkg=Join-Path $root 'low-token';$configPath=Join-Path $pkg 'config.json'
             $block=$upgradeBlock.Replace('$PSScriptRoot',("'"+(Join-Path $checkout 'low-token')+"'"))
             [string]$Action='UpgradeLive';$failure=$null;$answer=$null
+            if($scenario -like 'interrupted-*'){
+                # Exit the disposable installer scope without running its catch.
+                # The exclusive handles are released. No rollback code runs.
+                $cut=if($scenario -eq 'interrupted-copy'){'$managerBundle=Install-LtManagerBundle'}else{'Assert-LtDisabledAction $task $taskAction'}
+                $stop=$block.IndexOf($cut)
+                Assert ($stop -gt 0)
+                $partial=$block.Insert($stop,"return 'interrupted'"+[char]10)
+                Assert ((& ([scriptblock]::Create($partial))) -ceq 'interrupted')
+                $evidencePath='low-token\Common.ps1'
+                $partialHash=(Get-FileHash (Join-Path $root $evidencePath)).Hash
+                Assert (!(Test-Path (Join-Path $root 'upgrade-verified.json')))
+                Assert (($script:fixtureAction.config -ceq $configPath) -eq ($scenario -eq 'interrupted-switch'))
+                $Action='RecoverUpgrade'
+                $priorSet=$ReviewedSet
+                try{
+                    $ReviewedSet='a'*64
+                    $refusal=''
+                    try{& ([scriptblock]::Create($block))|Out-Null}catch{$refusal=$_.Exception.Message}
+                    Assert ($refusal -ceq 'UpgradeRecoveryIdentityMismatch') $refusal
+                    Assert ((Get-FileHash (Join-Path $root $evidencePath)).Hash -ceq $partialHash)
+                }finally{$ReviewedSet=$priorSet}
+            }
             try{$answer=(& ([scriptblock]::Create($block)))|ConvertFrom-Json}catch{$failure=$_.Exception.Message}
-            if($scenario -ceq 'success'){
+            if($scenario -eq 'success' -or $scenario -like 'interrupted-*'){
                 Assert (!$failure) ([string]$failure)
+                Assert ($script:fixtureAction.config -ceq $configPath)
+                Assert (Test-Path (Join-Path $root 'upgrade-verified.json'))
+                if($scenario -like 'interrupted-*'){
+                    $archived=@(Get-ChildItem (Split-Path $root) -Directory -Filter 'p*')
+                    Assert ($archived.Count -eq 1 -and (Get-FileHash (Join-Path $archived[0].FullName $evidencePath)).Hash -ceq $partialHash)
+                    $again=''
+                    try{& ([scriptblock]::Create($block))|Out-Null}catch{$again=$_.Exception.Message}
+                    Assert ($again -ceq 'ReleaseAlreadyInstalled')
+                }
                 Assert ($answer.status -ceq 'LiveUpgraded' -and !$answer.task_enabled -and $answer.resume_requires_authorization)
                 $installed=Read-LtJson $configPath;Assert-LtManagerBundle $installed $pkg
                 Assert ($installed.manifest_directory -cne $media)
                 Assert ((Read-LtPinnedManifests $installed $pkg).project_room -ceq 'Test Recipient')
                 Assert ($installed.cli_path -ceq $newCli -and $installed.cli_sha256 -ceq $reviewedHash)
             }else{
-                $expectedFailure=switch($scenario){'bundle-failure'{'InjectedBundleFailure'}'post-action-failure'{'InjectedPostActionFailure'}'idle-failure'{'InjectedIdleFailure'}}
+                $expectedFailure=switch($scenario){'bundle-failure'{'InjectedBundleFailure'}'post-action-failure'{'InjectedPostActionFailure'}'idle-failure'{'InjectedIdleFailure'}'wrong-action'{'LiveTaskActionMismatch'}'wrong-state'{'LiveTaskNotDisabled'}'restore-failure'{'TaskRestorationFailed: InjectedRestoreFailure; original failure: InjectedPostActionFailure'}}
                 Assert ($failure -ceq $expectedFailure) ('Unexpected failure: '+$failure)
-                Assert ($script:fixtureAction.config -ceq 'old-0.4.13')
+                if($scenario -ne 'restore-failure'){Assert ($script:fixtureAction.config -ceq $oldConfigPath)}
+                Assert (!(Test-Path (Join-Path $root 'upgrade-verified.json')))
             }
             Assert (!$script:fixtureEnabled -and $script:fixtureStarts -eq 0)
             Assert (@($script:operations|Where-Object {$_.operation -in @('Enable','Register','Start') -or $_.enabled}).Count -eq 0) 'Trigger window opened'

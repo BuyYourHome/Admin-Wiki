@@ -40,7 +40,7 @@ function EnrollmentFixture([string]$Room='Codex Environment',[string]$Skill='cod
     $sourceMachine=if($env:COMPUTERNAME -ceq 'WES-VIDEOEDITOR'){'OFFICEASSIST'}else{'WES-VIDEOEDITOR'}
     $r=Record $f;$r.source.machine=$sourceMachine;$r.destination.project_room=$Room;$r.payload_hash=Get-LtPayloadHash $r;SaveRecord $f $r
     $manifest=Read-LtJson (Join-Path $f.manifests 'test.json')
-    $manifest|Add-Member schema_version 2
+    Assert ($manifest.schema_version -eq 2)
     $manifest|Add-Member skill $Skill
     $manifest.project_room=$Room
     $manifest.dispatchable=$false;$manifest.messaging_readiness.status='validation_ready'

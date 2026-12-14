@@ -1,6 +1,6 @@
 # Protected dispatcher media — 0.4.14 candidate only
 
-Base 164d846528e73886554076a3d1ba066fa6a34a88. Hold for independent review.
+Base 9c26334467ade87069eebbf25d91cea57c5d75b9. Hold for independent review.
 This revision supersedes the checkout and manifest steps in RELEASE-0.4.14.md.
 No scheduled start, migration or message is authorized by this document.
 
@@ -35,8 +35,8 @@ above for code and bare filenames for manifests. Join name + colon + uppercase
 raw SHA-256 hex rows with LF, no trailing LF. Hash UTF-8 bytes without BOM.
 Use lowercase for the manifest-set digest. Candidate measurements follow.
 
-- Verifier 328B6F02A2F440BA89F8F94366F0A38D190F5657EA6C82FB520A2E82E178B7C6
-- Code BC9B40A419930863B2F5E9AD6AC3277E2E6EB154B27CCA51BE385711D6A0393F
+- Verifier C6E74B9BC0982D68F9BCB9723BABCA418419CCDE626A9F51CA6335090CEA5EA2
+- Code C8604636E38475F38204276FFBE7691AF26406CDCF363524E6365F4F21C7E3EE
 - OA set 39f94a58c21a8e3a852e17251e09649e2e89530d712e3c9650162efee4d4f57f
 - doc-scan.json 26133B4B6E2C01D0819FAAD748DC5EBDA3DB41881D1B970D8C90E6ABD16EDAAC
 - email-monitor.json B1B6548949CE37C8C361357EF13D1C98DCCEED3849A5BA906469F6F1602307EF
@@ -89,14 +89,39 @@ of that identity or an administrator is outside this guarantee.
    not expose Rollback or RestorePrevious. A separate approval is required
    for scheduling and subsequent natural-tick validation.
 
+## Interrupted UpgradeLive
+
+Keep scheduling disabled and drain all instances. Preserve the journal, markers,
+task XML, prior manager and central evidence. Reconcile uncertain claims before
+any future resumption. Never run the previous action just to test recovery.
+
+The installer records 0.4.14.upgrading.json beside the release directory.
+Only after verifying installed files, the registered Live action and disabled
+state does it publish upgrade-verified.json inside the release. A completed
+release refuses recovery. Independently recheck its current files and action.
+
+For an interrupted upgrade with a matching intent and no completion record,
+use the independently verified entry point with RecoverUpgrade and the same
+approved inputs and machine arguments in a separately authorized window.
+Recovery requires the original source configuration, ownership and task
+structure, a disabled task with the old or intended new action, and fresh
+CLI review. It restores the disabled old action if necessary and archives
+the incomplete directory unchanged as a sibling beginning with p followed
+by nine hex digits. Preserve these directories. Recovery restages from the
+reviewed media and repeats verification. Missing intent, action mismatch,
+restoration failure or unresolved evidence requires review while disabled.
+Never treat the old CLI pin as runnable. No recovery step enables scheduling.
+
 ## Routing and Create PR
 
 The installed config selects releases\0.4.14\manifests\<set digest>. Both
 the worker and locked ConditionalClaim use Read-LtPinnedManifests. Exact
-inventory and byte hashes are checked before parsing the same bytes. Claims
+inventory and byte hashes are checked before parsing the same bytes.
+Only integer schema version 2 is supported, including for direct claims. Claims
 check the config hash, client and set location, exact destination pin, current
 ownership, eligibility and holds. A second check precedes publication. A
-changed set or stale config fails closed. The live adapter uses the bundled
+changed set or stale config fails closed. Live submissions require the installed 0.4.14 configuration and the exact
+configuration digest recorded in the submission journal. The live adapter uses the bundled
 manager in its notice. The legacy canary and independent producer/recipient
 tools remain outside this deployment and may still reference the Wiki.
 
@@ -132,14 +157,9 @@ and mocked scheduler/CLI/ACL interfaces. Test-ManifestSnapshot uses the real
 bundled claim operation through the synthetic queue harness. No transport
 submission, registered task, network queue or business data is needed.
 
-| Suite | Passed |
-|---|---:|
-| Test-ReleaseMedia | 7 |
-| Test-ManifestSnapshot | 9 |
-| Test-ManagerBundle | 18 |
-| Test-Enrollment | 26 |
-| Test-DestinationEnrollment | 19 |
-| Test-FirstUpgradeMaintenance | 4 |
-
-These are targeted fixture results. Production timing, Store verification,
+Run all low-token test scripts and the readiness evidence suite. The
+standalone adapter fixture substitutes local paths and a process stub.
+Interruption fixtures exit before rollback and reopen preserved state
+under the installer locks. They do not simulate physical power loss.
+Production timing, Store verification,
 the live maintenance window and actual recipient delivery remain untested.

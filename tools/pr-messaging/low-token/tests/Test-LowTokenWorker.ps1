@@ -25,7 +25,7 @@ function Fixture {
     foreach($dir in @('queue','queue\records','manifests','state')){New-Item -ItemType Directory -Path (Join-Path $root $dir)|Out-Null}
     $f=@{root=$root;queue=(Join-Path $root 'queue');client=(Join-Path $root 'client.json');manifests=(Join-Path $root 'manifests');state=(Join-Path $root 'state');id='test-synthetic-001';task='11111111-1111-4111-8111-111111111111';source='22222222-2222-4222-8222-222222222222'}
     $client=@{machine=$env:COMPUTERNAME;registrations=@(@{project_room='Test Recipient';task_id=$f.task})}
-    $manifest=@{project_room='Test Recipient';task_id=$f.task;execution_machine=$env:COMPUTERNAME;dispatchable=$true;accepted_message_types=@('status');messaging_readiness=@{status='ready';validation_message_id=$f.id}}
+    $manifest=@{schema_version=2;project_room='Test Recipient';task_id=$f.task;execution_machine=$env:COMPUTERNAME;dispatchable=$true;accepted_message_types=@('status');messaging_readiness=@{status='ready';validation_message_id=$f.id}}
     Write-LtJson $f.client $client;Write-LtJson (Join-Path $f.manifests 'test.json') $manifest
     $a=@{authorized_by='Wes';instruction='Isolated synthetic fixture only';business_action_authorized=$false}|ConvertTo-Json -Compress
     $p=@{synthetic_test=$true;business_action_authorized=$false;business_action_performed=$false}|ConvertTo-Json -Compress
@@ -95,7 +95,12 @@ Check 'worker validation requires explicit filter' {$f=Fixture;$r=& $worker -Con
 Check 'ready destination permits fresh worker validation id' {$f=Fixture;$m=Read-LtJson (Join-Path $f.manifests 'test.json');$m.messaging_readiness.validation_message_id='historical-validation';Write-LtJson (Join-Path $f.manifests 'test.json') $m;$r=Tick $f;Assert ($r.claims -eq 1 -and $r.submissions -eq 1)}
 Check 'JSON owner replacement uses restricted-share-compatible overwrite' {$f=Fixture;$p=Join-Path $f.root 'owner-replacement.json';Write-LtJson $p @{mode='Validation'};Write-LtJson $p @{mode='Live'};Assert ((Read-LtJson $p).mode -ceq 'Live');Assert (@(Get-ChildItem -LiteralPath $f.root -Filter '.*.tmp' -File).Count -eq 0)}
 Check 'active embedded fallback exception is OFFICEASSIST Email Monitor only' {Assert (Test-LtActiveEmbeddedFallbackException 'OFFICEASSIST' 'officeassist-morning-email-summary-and-instruction-monitor' $true);Assert (!(Test-LtActiveEmbeddedFallbackException 'WES-VIDEOEDITOR' 'officeassist-morning-email-summary-and-instruction-monitor' $true));Assert (!(Test-LtActiveEmbeddedFallbackException 'OFFICEASSIST' 'other-automation' $true));Assert (!(Test-LtActiveEmbeddedFallbackException 'OFFICEASSIST' 'officeassist-morning-email-summary-and-instruction-monitor' $false))}
-Check 'live fails closed' {$f=Fixture;$r=Tick $f Live;Assert ($r.error -eq 'LiveDisabledInDevelopmentRelease');Assert ((CountSubmissions $f) -eq 0)}
+Check 'live fails closed' {
+    $f=Fixture;$before=Get-LtVersion (Record $f);$r=Tick $f Live
+    Assert ($r.status -ceq 'Blocked' -and $r.error -ceq 'BundledReleaseRequired' -and $r.failure_phase -ceq 'preflight')
+    Assert (!$r.queue_reachable -and !$r.claim_attempts -and !$r.claims -and !$r.submissions -and !$r.model_requests)
+    Assert ((Get-LtVersion (Record $f)) -ceq $before -and (Record $f).attempt_count -eq 0 -and (CountSubmissions $f) -eq 0)
+}
 Check 'paused makes no queue read or submission' {$f=Fixture;$r=Tick $f Paused;Assert ($r.status -eq 'Paused' -and !$r.queue_reachable -and $r.submissions -eq 0)}
 Check 'empty shadow no central change or model call' {$f=Fixture;$c=Read-LtJson $f.config;$c.manager_path=$legacy;$c.manager_sha256=(Get-FileHash $legacy).Hash;Write-LtJson $f.config $c;Remove-Item -LiteralPath (Join-Path $f.queue ('records\'+$f.id+'.json'));$r=Tick $f Shadow;Assert ($r.status -eq 'ShadowComplete' -and @($r.candidates).Count -eq 0 -and $r.claims -eq 0 -and $r.model_requests -eq 0 -and $r.submissions -eq 0)}
 Check 'one fake submission then restart never resubmits' {$f=Fixture;$r=Tick $f;Assert ($r.claims -eq 1 -and $r.submissions -eq 1);Tick $f|Out-Null;Assert ((CountSubmissions $f) -eq 1);Assert ((Record $f).state -eq 'Delivery Attempted')}
@@ -146,7 +151,7 @@ Check 'worker and atomic manager retain explicit self-notification guards' {$wor
 Check 'CLI adapter refuses real submission' {$cli=(Get-Command codex.exe).Source;try{& (Join-Path $release 'Invoke-CodexQueueAdapter.ps1') -ThreadId '11111111-1111-4111-8111-111111111111' -DispatcherTaskId '22222222-2222-4222-8222-222222222222' -MessageId 'fixture-test' -PayloadHash ('a'*64) -CliPath $cli -ExpectedCliHash (Get-FileHash $cli).Hash|Out-Null;throw 'not rejected'}catch{Assert ($_.Exception.Message -eq 'RealSubmissionDisabledInDevelopmentRelease')}}
 Check 'production adapter source recognizes release 0.4.14' {
     $text=Get-Content -Raw -LiteralPath (Join-Path $release 'Invoke-CodexQueueAdapter.ps1')
-    Assert ($text -match "'0\.4\.0','0\.4\.1','0\.4\.2','0\.4\.3','0\.4\.4','0\.4\.5','0\.4\.6','0\.4\.7','0\.4\.8','0\.4\.9','0\.4\.10','0\.4\.11','0\.4\.12','0\.4\.13'" -and $text -match "'0\.3\.0-assisted','0\.4\.0','0\.4\.1','0\.4\.2','0\.4\.3','0\.4\.4','0\.4\.5','0\.4\.6','0\.4\.7','0\.4\.8','0\.4\.9','0\.4\.10','0\.4\.11','0\.4\.12','0\.4\.13'")
+    Assert ($text.Contains("if(`$cfg.release -cne '0.4.14'") -and !$text.Contains("'0.4.13'") -and !$text.Contains("'0.3.0-assisted'"))
 }
 Check 'adapter reports a missing pinned CLI before submission' {
     $missing=Join-Path ([IO.Path]::GetTempPath()) ('missing-codex-'+[guid]::NewGuid().ToString('N')+'\codex.exe')
@@ -183,7 +188,7 @@ Check 'duplicate registration rejected' {$f=Fixture;$c=Read-LtJson $f.client;$c.
 Check 'unauthorized synthetic authority rejected' {$f=Fixture;$r=Record $f;$r.authorization.authorized_by='unknown';$r.payload_hash=Get-LtPayloadHash $r;SaveRecord $f $r;Assert ((Claim $f).reason -eq 'ValidationAuthorizationMissing')}
 Check 'fixture drain never claims' {$f=Fixture;$r=Tick $f Drain;Assert ($r.status -eq 'DrainComplete' -and $r.claims -eq 0 -and (Record $f).attempt_count -eq 0)}
 Check 'installer plan stages generalized production release' {$x=& (Join-Path $release 'Install-LowTokenWorker.ps1') -Action Plan|ConvertFrom-Json;Assert ($x.release -eq '0.4.14' -and !$x.stage_changes_transport -and $x.schedule -eq 'Every 60 seconds, 24/7' -and $x.validation -match 'synthetic' -and $x.launcher -eq 'wscript.exe hidden window host')}
-Check 'installer upgrade recognizes 0.4.13 source and refreshes reviewed CLI' {$text=Get-Content -Raw -LiteralPath (Join-Path $release 'Install-LowTokenWorker.ps1');Assert ($text.Contains("@(`$release,'0.4.13','0.4.12','0.4.11'") -and $text -match '\$cfg\.max_tick_seconds=180' -and $text.Contains('$cfg.cli_path=$reviewedCli.path') -and $text.Contains('$cfg.cli_sha256=$reviewedCli.sha256'))}
+Check 'installer upgrade recognizes 0.4.13 source and refreshes reviewed CLI' {$text=Get-Content -Raw -LiteralPath (Join-Path $release 'Install-LowTokenWorker.ps1');Assert ($text.Contains("`$sourceRelease=@('0.4.13','0.4.12','0.4.11'") -and $text -match '\$cfg\.max_tick_seconds=180' -and $text.Contains('$cfg.cli_path=$reviewedCli.path') -and $text.Contains('$cfg.cli_sha256=$reviewedCli.sha256'))}
 Check 'release 0.4.14 aligns manager calls with the bounded tick' {
     $text=Get-Content -Raw -LiteralPath (Join-Path $release 'Invoke-LowTokenWorker.ps1')
     Assert ($text.Contains("`$managerBound=if(`$cfg.release -in @('0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')){if(`$Action -ceq 'List'){60}else{120}}") -and $text.Contains('[Math]::Min($managerBound,$left)'))

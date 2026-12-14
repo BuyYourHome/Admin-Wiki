@@ -40,6 +40,8 @@ try{
             $cfg|Add-Member cli_trust_model 'RegisteredSignedOpenAICodexPackage'
             if($fault -eq 'untrusted'){$cfg.cli_trust_model='ReviewedLocalCodexBin'}
             $cfg|Add-Member destinations @((Record $f).destination)
+            $set=Get-LtSha256 ('test.json:'+(Get-FileHash (Join-Path $f.manifests 'test.json')).Hash)
+            Install-LtManifestSnapshot $cfg $pkg $f.manifests $set
             $version=Get-LtVersion (Record $f)
             # Scope mocks to the isolated review helper, leaving worker and relay I/O intact.
             $mock=@'

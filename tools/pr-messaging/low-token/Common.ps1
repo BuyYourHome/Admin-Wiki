@@ -56,6 +56,10 @@ function Assert-LtUnder([string]$Path,[string]$Root) {
 
 # Trust the protected config's independent digest. Hash and parse the same
 # bytes, including when the manager repeats this read under the queue lock.
+function Assert-LtManifestSchema($Manifest) {
+    $v=$Manifest.schema_version
+    if(($v -isnot [int] -and $v -isnot [long]) -or $v -ne 2){throw 'UnsupportedManifestSchema'}
+}
 function Get-LtManifestSnapshot([string]$Directory,[string]$Expected,[string]$CopyTo) {
     if($Expected -cnotmatch '^[a-f0-9]{64}$'){throw 'ManifestPinRequired'}
     $names=[string[]]@(Get-ChildItem -LiteralPath $Directory -Force -ErrorAction Stop | ForEach-Object {
@@ -81,6 +85,7 @@ function Get-LtManifestSnapshot([string]$Directory,[string]$Expected,[string]$Co
         $json=[Text.UTF8Encoding]::new($false,$true).GetString($raw[$name]).TrimStart([char]0xfeff)
         if(!$json.TrimStart().StartsWith('{')){throw 'InvalidManifestObject'}
         $item=$json|ConvertFrom-Json -ErrorAction Stop
+        Assert-LtManifestSchema $item
         if([string]::IsNullOrWhiteSpace($item.project_room) -or $rooms.ContainsKey($item.project_room)){throw 'ManifestRoomConflict'}
         $rooms[$item.project_room]=$true
         $item
@@ -192,6 +197,27 @@ function Install-LtManagerBundle([string]$Source,[string]$ReleaseRoot) {
         Copy-Item -LiteralPath (Join-Path $Source $relative) -Destination (Join-Path $bundle $relative) -Force
     }
     [pscustomobject]@{path=[IO.Path]::GetFullPath((Join-Path $bundle 'Manage-ProjectRoomMessage.ps1'));sha256=Get-LtManagerBundleHash $bundle}
+}
+function Test-LtActionMatch($Actual,$Expected) {
+    if(@($Actual).Count -ne 1 -or @($Expected).Count -ne 1){return $false}
+    $a=@($Actual)[0];$b=@($Expected)[0]
+    return (![string]::IsNullOrWhiteSpace($b.Execute) -and ![string]::IsNullOrWhiteSpace($b.Arguments) -and
+        $a.Execute -ieq $b.Execute -and $a.Arguments -ceq $b.Arguments -and
+        [string]$a.WorkingDirectory -ceq [string]$b.WorkingDirectory)
+}
+function Assert-LtDisabledAction($Name,$Expected) {
+    $actual=Get-ScheduledTask -TaskName $Name -ErrorAction Stop
+    if(@($actual).Count -ne 1 -or $actual.Settings.Enabled -isnot [bool] -or $actual.Settings.Enabled -or
+        [string]$actual.State -cne 'Disabled'){throw 'LiveTaskNotDisabled'}
+    if(!(Test-LtActionMatch $actual.Actions $Expected)){throw 'LiveTaskActionMismatch'}
+}
+function Restore-LtDisabledAction($Name,$Expected,$Cause) {
+    try{
+        Disable-ScheduledTask -TaskName $Name -ErrorAction Stop|Out-Null
+        Set-ScheduledTask -TaskName $Name -Action $Expected -ErrorAction Stop|Out-Null
+        Disable-ScheduledTask -TaskName $Name -ErrorAction Stop|Out-Null
+        Assert-LtDisabledAction $Name $Expected
+    }catch{throw ("TaskRestorationFailed: "+$_.Exception.Message+"; original failure: "+$Cause)}
 }
 function Get-LtVerifiedPreviousPackage([string]$ConfigPath,$Current) {
     $previous=Read-LtJson $ConfigPath

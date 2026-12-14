@@ -28,6 +28,66 @@ function Package([string]$Name){
     [pscustomobject]@{root=$root;pkg=$pkg;cfg=$cfg;config=$path}
 }
 [IO.File]::WriteAllText((Join-Path $f.root 'cli-fixture.exe'),'not an executable; never invoked')
+# Local-only copy. Substitute the OS profile and queue constants, and replace
+# process launch with a counter. The actual adapter checks and marker run.
+$live=Package 'sandbox'
+$ad=$live.cfg.adapter_path
+$body=Get-Content -LiteralPath $ad -Raw
+$body=$body.Replace("[Environment]::GetFolderPath('LocalApplicationData')",'$f.root')
+$body=$body.Replace("'BuyYourHome\PRMessaging'","'sandbox'").Replace("'low-token\releases\0.4.14\low-token'","'low-token'")
+$body=$body.Replace("'\\WES-VIDEOEDITOR\BYH-PRMessaging$'",'$f.queue')
+$body=$body.Replace("(Join-Path `$base 'client.json')",'$f.client').Replace("(Join-Path `$base 'low-token\production')",'$f.state')
+Assert (!$body.Contains('BYH-PRMessaging$'))
+[IO.File]::WriteAllText($ad,$body)
+[IO.File]::WriteAllText((Join-Path $live.pkg 'Process.ps1'),'function Invoke-LtProcess {$probe.calls++;throw "StubReached"}')
+$cfg=$live.cfg
+$cfg.adapter_kind='CodexQueue'
+$cfg.adapter_sha256=(Get-FileHash $ad).Hash
+$cfg.package_sha256=Get-LtPackageHash $live.pkg
+$cfg.owner='low-token-'+$env:COMPUTERNAME.ToLowerInvariant()
+$r=Record $f
+$cfg|Add-Member destinations @($r.destination)
+$r.attempts=@(@{attempt_id='live-test';outcome='Pending';transport_owner=$cfg.owner;transport_generation=$cfg.generation})
+$r.attempt_count=1;$r.state='Delivery Attempted';SaveRecord $f $r
+Write-LtJson $live.config $cfg
+$entry=@{worker_config_sha256=(Get-FileHash $live.config).Hash;adapter_release=$cfg.release;phase='submission_started';message_id=$f.id;attempt_id='live-test';dispatch_id=$r.dispatch_id;payload_hash=$r.payload_hash;destination_task_id=$f.task;adapter_sha256=$cfg.adapter_sha256;submission_started_at_utc='2026-12-14T00:00:00Z';submission_evidence=$null;submission_completed_at_utc=$null;outcome=$null}
+Write-LtJson (Join-Path $f.state 'journal.json') @{schema_version=2;owner=$cfg.owner;generation=$cfg.generation;sid=$cfg.expected_sid;machine=$env:COMPUTERNAME;entries=@($entry)}
+$marker=Get-LtSubmissionMarkerPath $f.state $f.id 'live-test'
+$probe=@{calls=0}
+$cases=[ordered]@{
+    legacy='BundledReleaseRequired';assisted='BundledReleaseRequired';redirect='LiveAdapterConfigPathMismatch'
+    missing='WorkerConfigPinMissing';stale='WorkerConfigChanged';bundle='ManagerBundleIdentityMismatch'
+    manifests='ManifestPinRequired';adapter='AdapterReleaseMismatch';mixed='AmbiguousAdapterMode'
+    repinned='LiveAdapterJournalMismatch';valid='StubReached';repeat='LiveSubmissionAlreadyMarked'
+}
+foreach($fault in $cases.Keys){
+    Check ('standalone Live adapter '+$fault){
+        $c=$cfg|ConvertTo-Json -Depth 20|ConvertFrom-Json
+        switch($fault){
+            legacy {$c.release='0.4.13'}
+            assisted {$c.release='0.3.0-assisted'}
+            bundle {$c.manager_bundle_sha256=$null}
+            manifests {$c.manifest_set_sha256=$null}
+            adapter {$c.adapter_sha256='A'*64}
+            repinned {$c.max_tick_seconds=170}
+        }
+        Write-LtJson $live.config $c
+        $params=@{ThreadId=$f.task;DispatcherTaskId=$f.source;MessageId=$f.id;AttemptId='live-test';PayloadHash=$r.payload_hash;CliPath=$c.cli_path;ExpectedCliHash=$c.cli_sha256;LiveConfigPath=$live.config;ExpectedWorkerConfigHash=(Get-FileHash $live.config).Hash}
+        switch($fault){
+            redirect {$params.LiveConfigPath=$f.config}
+            missing {$params.Remove('ExpectedWorkerConfigHash')}
+            stale {$params.ExpectedWorkerConfigHash='B'*64}
+            mixed {$params.CanaryConfigPath=$f.config}
+        }
+        $errorText=''
+        try{& $ad @params|Out-Null}catch{$errorText=$_.Exception.Message}
+        Assert ($errorText -ceq $cases[$fault]) $errorText
+        if($fault -in @('valid','repeat')){Assert ((Test-Path $marker) -and $probe.calls -eq 1)}
+        else{Assert (!(Test-Path $marker) -and !$probe.calls)}
+    }
+}
+$f=Fixture
+[IO.File]::WriteAllText((Join-Path $f.root 'cli-fixture.exe'),'not an executable; never invoked')
 $previous=Package 'previous';$current=Package 'current'
 function List($p){
     & (Join-Path $p.pkg 'Invoke-ManagerCommand.ps1') -ManagerPath $p.cfg.manager_path -ExpectedManagerHash $p.cfg.manager_sha256 -ExpectedManagerBundleHash $p.cfg.manager_bundle_sha256 -Action List -QueuePath $f.queue|Out-String
@@ -78,7 +138,7 @@ foreach($restoreFault in @($false,$true)){
 Check ('RestorePrevious never enables scheduling failure='+$restoreFault) {
     $installerText=Get-Content -Raw -LiteralPath (Join-Path $release 'Install-LowTokenWorker.ps1')
     $start=$installerText.IndexOf("if(`$Action -eq 'RestorePrevious')")
-    $end=$installerText.IndexOf("if(`$Action -eq 'UpgradeLive')",$start)
+    $end=$installerText.IndexOf("if(`$Action -in @('UpgradeLive','RecoverUpgrade'))",$start)
     $block=[scriptblock]::Create($installerText.Substring($start,$end-$start))
     [string]$Action='RestorePrevious'
     $configPath=$current.config;$PreviousConfigPath=$previous.config
@@ -86,7 +146,8 @@ Check ('RestorePrevious never enables scheduling failure='+$restoreFault) {
     $ownerPath=Join-Path $f.root 'restore-owner.json'
     Write-LtJson $ownerPath @{mode='Live';owner=$current.cfg.owner;generation=$current.cfg.generation;task_id=$f.source;sid=$current.cfg.expected_sid}
     function Assert-LtUnder($Path,$Root){Assert ([IO.Path]::GetFullPath($Path).StartsWith($f.root))}
-    function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=[pscustomobject]@{config='current'}}}
+    $script:restoredMockAction=[pscustomobject]@{config='current';Execute='host';Arguments='current'}
+    function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=$script:restoredMockAction;Settings=@{Enabled=$false};State='Disabled'}}
     $fixtureCliPath=$previous.cfg.cli_path;$fixtureCliHash=$previous.cfg.cli_sha256
     function Assert-LtOfficeCliPin($cfg){Assert ($cfg.cli_path -ceq $fixtureCliPath -and $cfg.cli_sha256 -ceq $fixtureCliHash)}
     function Get-LtReviewedCli{[pscustomobject]@{path=$fixtureCliPath;sha256=$fixtureCliHash}}
@@ -96,7 +157,7 @@ Check ('RestorePrevious never enables scheduling failure='+$restoreFault) {
     function Register-ScheduledTask{$script:restoreEnabled=$true;$script:restoreCalls+='Register'}
     function Start-ScheduledTask{$script:restoreCalls+='Start'}
     function Wait-LtWorkerTaskIdle($TaskName){$script:restoreWaited=$true}
-    function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{package=$Package;config=$WorkerConfig;mode=$Mode}}
+    function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{package=$Package;config=$WorkerConfig;mode=$Mode;Execute='host';Arguments=$WorkerConfig}}
     function Set-ScheduledTask($TaskName,$Action){
         Assert ($Action -is [pscustomobject]);$script:restoreCalls+='SetAction';$script:restoreSetCount++
         if($restoreFault -and $script:restoreSetCount -eq 1){throw 'InjectedRestoreSwitchFailure'}

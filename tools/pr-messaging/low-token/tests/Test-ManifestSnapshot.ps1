@@ -79,5 +79,27 @@ try {
             Assert ((CountSubmissions $f) -eq 0)
         }
     }
+    foreach($bad in 'missing','old','future','text','null'){
+        Check ("schema rejected by snapshot and direct claim "+$bad) {
+            $f=Fixture
+            $file=Join-Path $f.manifests 'test.json'
+            $m=Read-LtJson $file
+            if($bad -eq 'missing'){$m.PSObject.Properties.Remove('schema_version')}
+            else{$m.schema_version=@{old=1;future=3;text='2';null=$null}[$bad]}
+            Write-LtJson $file $m
+            $pin=Get-LtSha256 ('test.json:'+(Get-FileHash $file).Hash)
+            $a=ClaimArgs $f
+            $before=Get-LtVersion (Record $f)
+            foreach($path in 'snapshot','claim'){
+                $errorText=''
+                try{
+                    if($path -eq 'snapshot'){Get-LtManifestSnapshot $f.manifests $pin|Out-Null}
+                    else{& $manager @a|Out-Null}
+                }catch{$errorText=$_.Exception.Message}
+                Assert ($errorText -ceq 'UnsupportedManifestSchema') "$path $bad $errorText"
+            }
+            Assert ((Get-LtVersion (Record $f)) -ceq $before -and (Record $f).attempt_count -eq 0 -and (CountSubmissions $f) -eq 0)
+        }
+    }
 }finally{$env:COMPUTERNAME=$original}
 if(@($results|Where-Object {!$_.passed}).Count){exit 1}

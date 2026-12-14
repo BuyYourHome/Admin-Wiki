@@ -398,6 +398,7 @@ function Invoke-LtManagerOperation($CliProof) {
             if($Mode -ne 'Canary'){Assert-LtFixture $FixtureRoot @($ManifestDirectory)}
         $manifests=@(Get-ChildItem -LiteralPath $ManifestDirectory -Filter '*.json' -File | ForEach-Object { Read-LtJson $_.FullName })
         }
+        foreach($manifest in $manifests){Assert-LtManifestSchema $manifest}
         $client=Read-LtJson $ClientConfigPath
         if ((Get-LtConfigHash $client $manifests) -cne $ExpectedConfigHash) { return [pscustomobject]@{claimed=$false;reason='ConfigurationConflict'} }
         $all=@(Get-ChildItem -LiteralPath (Join-Path $QueuePath 'records') -Filter '*.json' -File | ForEach-Object {Read-Record $_.FullName})
