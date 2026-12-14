@@ -385,8 +385,20 @@ function Invoke-LtManagerOperation($CliProof) {
         }
         if ($existing.Count -gt 1) { throw 'DuplicateAttemptId' }
         if ([string]::IsNullOrWhiteSpace($ExpectedVersion) -or (Get-LtVersion $r) -cne $ExpectedVersion) { return [pscustomobject]@{claimed=$false;reason='VersionConflict'} }
-        $client=Read-LtJson $ClientConfigPath
+        $bundledClaim=$QueuePath.StartsWith('\\') -or (Split-Path -Leaf (Split-Path -Parent $PSScriptRoot)) -ceq 'manager-bundle'
+        if($bundledClaim -and $Mode -in @('Live','Validation')){
+            $pin=Get-LtVerifiedWorkerConfig
+            $package=Split-Path -Parent $WorkerConfigPath
+            if($pin.release -cne '0.4.14' -or $pin.client_path -cne $ClientConfigPath -or
+                $pin.manifest_directory -cne $ManifestDirectory){throw 'ClaimRoutingIdentityMismatch'}
+            Assert-LtManagerBundle $pin $package
+            if(!(Test-LtPinnedDestination $pin $r.destination)){throw 'DestinationNotPinned'}
+            $manifests=@(Read-LtPinnedManifests $pin $package)
+        }else{
+            if($Mode -ne 'Canary'){Assert-LtFixture $FixtureRoot @($ManifestDirectory)}
         $manifests=@(Get-ChildItem -LiteralPath $ManifestDirectory -Filter '*.json' -File | ForEach-Object { Read-LtJson $_.FullName })
+        }
+        $client=Read-LtJson $ClientConfigPath
         if ((Get-LtConfigHash $client $manifests) -cne $ExpectedConfigHash) { return [pscustomobject]@{claimed=$false;reason='ConfigurationConflict'} }
         $all=@(Get-ChildItem -LiteralPath (Join-Path $QueuePath 'records') -Filter '*.json' -File | ForEach-Object {Read-Record $_.FullName})
         # This inventory was read inside the queue lock. Never inherit worker
@@ -405,6 +417,10 @@ function Invoke-LtManagerOperation($CliProof) {
         $attempt=[pscustomobject][ordered]@{attempt_id=$AttemptId;started_at_utc=(Get-UtcTimestamp);completed_at_utc=$null;outcome='Pending';detail=$null;transport_owner=$TransportOwner;transport_generation=$Generation}
         $r.attempts=@($r.attempts)+@($attempt); $r.attempt_count=[int]$r.attempt_count+1; $r.state='Delivery Attempted'
         Add-Event $r 'DeliveryAttemptStarted' $AttemptId $ActorProjectRoom $ActorTaskId
+        if($bundledClaim -and $Mode -in @('Live','Validation')){
+            $pin=Get-LtVerifiedWorkerConfig
+            Read-LtPinnedManifests $pin $package|Out-Null
+        }
         $cliMs=0
         if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -and $Mode -in @('Live','Validation')){
             $timer=[Diagnostics.Stopwatch]::StartNew()

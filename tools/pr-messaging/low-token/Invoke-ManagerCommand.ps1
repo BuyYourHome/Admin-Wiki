@@ -30,7 +30,7 @@ if($Action -ne 'List'){
         . "$PSScriptRoot\Canary.Guards.ps1"
         Assert-LtCanaryIdentity
         if($ManagerPath -cne 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1' -or $QueuePath -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$' -or $MessageId -cne (Get-LtCanaryId)){throw 'CanaryRelayScopeMismatch'}
-    }elseif($Mode -in @('Validation','Live') -and ($bundled -or $ManagerPath -ceq 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1')){
+    }elseif($Mode -in @('Validation','Live') -and $bundled){
         if($QueuePath -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){throw 'LiveRelayScopeMismatch'}
         if(-not [string]::IsNullOrWhiteSpace($FixtureRoot)){throw 'LiveFixtureRootForbidden'}
     }else{

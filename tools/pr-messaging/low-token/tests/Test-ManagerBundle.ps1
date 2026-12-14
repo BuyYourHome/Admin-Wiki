@@ -21,6 +21,8 @@ function Package([string]$Name){
     # Harmless local executable placeholder: the test never executes this CLI.
     $cfg|Add-Member cli_path (Join-Path $f.root 'cli-fixture.exe')
     $cfg|Add-Member cli_sha256 ((Get-FileHash -LiteralPath $cfg.cli_path).Hash)
+    $testPin=Get-LtSha256 ('test.json:'+(Get-FileHash (Join-Path $f.manifests 'test.json')).Hash)
+    Install-LtManifestSnapshot $cfg $pkg $f.manifests $testPin
     $cfg.package_sha256=Get-LtPackageHash $pkg
     $path=Join-Path $pkg 'config.json';Write-LtJson $path $cfg
     [pscustomobject]@{root=$root;pkg=$pkg;cfg=$cfg;config=$path}
@@ -31,6 +33,15 @@ function List($p){
     & (Join-Path $p.pkg 'Invoke-ManagerCommand.ps1') -ManagerPath $p.cfg.manager_path -ExpectedManagerHash $p.cfg.manager_sha256 -ExpectedManagerBundleHash $p.cfg.manager_bundle_sha256 -Action List -QueuePath $f.queue|Out-String
 }
 function PausedTick($p){& (Join-Path $p.pkg 'Invoke-LowTokenWorker.ps1') -ConfigPath $p.config -Mode Paused|ConvertFrom-Json}
+Check 'worker stops before List on damaged protected manifest' {
+    $file=Join-Path $current.cfg.manifest_directory 'test.json'
+    $saved=[IO.File]::ReadAllBytes($file)
+    try{
+        [IO.File]::AppendAllText($file,' ')
+        $r=PausedTick $current
+        Assert ($r.status -ceq 'Blocked' -and !$r.queue_reachable -and !$r.claims -and !$r.submissions)
+    }finally{[IO.File]::WriteAllBytes($file,$saved)}
+}
 Check 'packaged manager ignores mutable checkout changes' {
     $before=List $current
     [IO.File]::WriteAllText((Join-Path $checkout 'Manage-ProjectRoomMessage.ps1'),"throw 'MUTABLE CHECKOUT EXECUTED'")
@@ -77,6 +88,7 @@ Check ('RestorePrevious never enables scheduling failure='+$restoreFault) {
     function Assert-LtUnder($Path,$Root){Assert ([IO.Path]::GetFullPath($Path).StartsWith($f.root))}
     function Get-ScheduledTask($TaskName){[pscustomobject]@{Actions=[pscustomobject]@{config='current'}}}
     $fixtureCliPath=$previous.cfg.cli_path;$fixtureCliHash=$previous.cfg.cli_sha256
+    function Assert-LtOfficeCliPin($cfg){Assert ($cfg.cli_path -ceq $fixtureCliPath -and $cfg.cli_sha256 -ceq $fixtureCliHash)}
     function Get-LtReviewedCli{[pscustomobject]@{path=$fixtureCliPath;sha256=$fixtureCliHash}}
     $script:restoreEnabled=$false;$script:restoreCalls=@();$script:restoreSetCount=0
     function Disable-ScheduledTask($TaskName){$script:restoreDisabled=$true;$script:restoreCalls+='Disable'}

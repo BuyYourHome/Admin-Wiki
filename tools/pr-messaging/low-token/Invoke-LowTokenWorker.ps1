@@ -55,8 +55,7 @@ function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
     if ($Mode -in @('Validation','Drain','Live')) {
         $managerMode=if($Mode -ceq 'Live'){'Live'}else{'Validation'}
         $argv+=@('-TransportOwner',$cfg.owner,'-Generation',$cfg.generation,'-Mode',$managerMode,'-ClientConfigPath',$cfg.client_path,'-ManifestDirectory',$cfg.manifest_directory,'-ActorTaskId',$cfg.dispatcher_task_id,'-ActorProjectRoom','PR Messaging Dispatcher')
-        $usesCanonicalProduction=$cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14') -and $cfg.manager_path -ceq 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1' -and $Mode -in @('Validation','Live')
-        if(!$usesCanonicalProduction -and $cfg.release -cne '0.4.14'){$argv+=@('-FixtureRoot',$cfg.fixture_root)}
+        if($cfg.release -cne '0.4.14'){$argv+=@('-FixtureRoot',$cfg.fixture_root)}
     }
     if($Mode -ceq 'Canary' -and $Action -ne 'List'){
         $argv+=@('-TransportOwner',$cfg.owner,'-Generation',$cfg.generation,'-Mode','Canary','-ClientConfigPath',$cfg.client_path,'-ManifestDirectory',$cfg.manifest_directory,'-ActorTaskId',$cfg.dispatcher_task_id,'-ActorProjectRoom','PR Messaging Dispatcher')
@@ -141,7 +140,10 @@ try {
     $cfg=Read-LtJson $ConfigPath
     if ($cfg.schema_version -ne 1 -or $cfg.release -notin @('0.2.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')) { throw 'UnsupportedConfigRelease' }
     $health.release=$cfg.release
-    if($cfg.release -ceq '0.4.14'){Assert-LtManagerBundle $cfg $PSScriptRoot}
+    if($cfg.release -ceq '0.4.14'){
+        Assert-LtManagerBundle $cfg $PSScriptRoot
+        $manifests=@(Read-LtPinnedManifests $cfg $PSScriptRoot)
+    }elseif($Mode -eq 'Live' -or ($Mode -eq 'Validation' -and !$cfg.fixture_root)){throw 'BundledReleaseRequired'}
     if((Get-LtPackageHash $PSScriptRoot) -cne $cfg.package_sha256){throw 'PackageReleaseMismatch'}
     if($cfg.expected_machine -cne $env:COMPUTERNAME -or $cfg.expected_sid -cne $health.sid){throw 'WorkerIdentityMismatch'}
     $maxAllowedTick=if($cfg.release -in @('0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')){180}else{55}
@@ -161,7 +163,7 @@ try {
         if($Mode -eq 'Validation' -and $cfg.validation_message_id -cne $MessageId){throw 'ValidationConfigMismatch'}
     } elseif($FailurePoint -ne 'None' -or $CrashTestPauseAt -ne 'None') { throw 'FailureInjectionRequiresFixture' }
     if($Mode -eq 'Shadow' -and !$cfg.fixture_root){
-        if(($cfg.release -cne '0.4.14' -and $cfg.manager_path -cne 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1') -or $cfg.queue_path -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){throw 'ShadowCanonicalManagerRequired'}
+        if($cfg.release -cne '0.4.14' -or $cfg.queue_path -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){throw 'ShadowCanonicalManagerRequired'}
         Assert-LtUnder $cfg.state_directory (Join-Path $env:LOCALAPPDATA 'BuyYourHome\PRMessaging\low-token')
     }
     if ((Get-FileHash -LiteralPath $cfg.manager_path).Hash -ine $cfg.manager_sha256){throw 'ManagerReleaseMismatch'}
@@ -175,7 +177,10 @@ try {
     $health.diagnostics.inventory_count=$records.Count
     Set-LtPhase 'journal_reconciliation';Save-LtCheckpoint
     $client=Read-LtJson $cfg.client_path
-    $manifests=@(Get-ChildItem -LiteralPath $cfg.manifest_directory -Filter '*.json' -File|ForEach-Object{Read-LtJson $_.FullName})
+    if($cfg.release -cne '0.4.14'){
+        Assert-LtFixture $cfg.fixture_root @($cfg.manifest_directory)
+        $manifests=@(Get-ChildItem -LiteralPath $cfg.manifest_directory -Filter '*.json' -File|ForEach-Object{Read-LtJson $_.FullName})
+    }
     $configurationHash=Get-LtConfigHash $client $manifests
     if($Mode -in @('Validation','Drain','Canary','Live')){
         $jp=Join-Path $cfg.state_directory 'journal.json'

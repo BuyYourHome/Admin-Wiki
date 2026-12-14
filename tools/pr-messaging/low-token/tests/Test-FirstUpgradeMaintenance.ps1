@@ -20,7 +20,7 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
         $files=@('Common.ps1','Process.ps1','Canary.Guards.ps1','Invoke-LowTokenWorker.ps1','Invoke-CodexQueueAdapter.ps1','Invoke-ManagerCommand.ps1','Invoke-LowTokenWorkerHidden.vbs')
         # Materialize real 0.4.13 code; all runtime data and identities are synthetic.
         foreach($relative in @('Message-Integrity.ps1')+@($files|ForEach-Object{'low-token/'+$_})){
-            $text=(& git -C (Split-Path (Split-Path $codeSource -Parent) -Parent) show ('5576b851^:tools/pr-messaging/'+$relative)) -join "`r`n"
+            $text=(& git -C (Split-Path (Split-Path $codeSource -Parent) -Parent) show ('ea6601a4c7b0936b9e815ffe06039e4faad3d615:tools/pr-messaging/'+$relative)) -join "`r`n"
             if($LASTEXITCODE){throw 'LegacyFixtureSourceMissing'}
             [IO.File]::WriteAllText((Join-Path $oldRoot $relative),$text,[Text.UTF8Encoding]::new($false))
         }
@@ -70,6 +70,18 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
             if($scenario -ceq 'bundle-failure'){throw 'InjectedBundleFailure'}
             & $installBundleBody $Source $ReleaseRoot
         }
+        $media=$f.manifests
+        $ReviewedSet=Get-LtSha256 ('test.json:'+(Get-FileHash (Join-Path $media 'test.json')).Hash)
+        $ReviewedFiles=@{}
+        foreach($file in $files){$ReviewedFiles["low-token\$file"]=(Get-FileHash (Join-Path $checkout "low-token\$file")).Hash}
+        $ReviewedFiles['Message-Integrity.ps1']=(Get-FileHash (Join-Path $checkout 'Message-Integrity.ps1')).Hash
+        $ReviewedFiles['low-token\CliReview.ps1']=(Get-FileHash (Join-Path $checkout 'low-token\installer\CliReview.ps1')).Hash
+        foreach($file in 'Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1','low-token\installer\CliReview.ps1'){
+            $ReviewedFiles["manager-bundle\$file"]=(Get-FileHash (Join-Path $checkout $file)).Hash
+        }
+        # ACL integration is covered in Test-ReleaseMedia. This mock enforces containment.
+        $mockRoot=$f.root
+        function Assert-TrustedPath($path){Assert-LtUnder $path $mockRoot}
         $savedLocalAppData=$env:LOCALAPPDATA
         try{
             $env:LOCALAPPDATA=$f.root
@@ -83,6 +95,8 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
                 Assert (!$failure) ([string]$failure)
                 Assert ($answer.status -ceq 'LiveUpgraded' -and !$answer.task_enabled -and $answer.resume_requires_authorization)
                 $installed=Read-LtJson $configPath;Assert-LtManagerBundle $installed $pkg
+                Assert ($installed.manifest_directory -cne $media)
+                Assert ((Read-LtPinnedManifests $installed $pkg).project_room -ceq 'Test Recipient')
                 Assert ($installed.cli_path -ceq $newCli -and $installed.cli_sha256 -ceq $reviewedHash)
             }else{
                 $expectedFailure=switch($scenario){'bundle-failure'{'InjectedBundleFailure'}'post-action-failure'{'InjectedPostActionFailure'}'idle-failure'{'InjectedIdleFailure'}}

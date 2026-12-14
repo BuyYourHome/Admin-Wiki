@@ -51,6 +51,11 @@ if($CanaryConfigPath){
 if($LiveConfigPath){
     . "$PSScriptRoot\Canary.Guards.ps1"
     $cfg=Read-LtJson $LiveConfigPath
+    if($cfg.release -ceq '0.4.14'){
+        Assert-LtManagerBundle $cfg $PSScriptRoot
+        Read-LtPinnedManifests $cfg $PSScriptRoot|Out-Null
+        $argv[4]=$message.Replace('C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1',$cfg.manager_path)
+    }
     if($cfg.release -notin @('0.3.0-assisted','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14') -or $DispatcherTaskId -cne $cfg.dispatcher_task_id -or $PayloadHash -cnotmatch '^[0-9a-f]{64}$' -or $CliPath -cne $cfg.cli_path -or $ExpectedCliHash -ine $cfg.cli_sha256){throw 'LiveAdapterIdentityMismatch'}
     if($env:COMPUTERNAME -cne $cfg.expected_machine -or [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $cfg.expected_sid){throw 'LiveAdapterWindowsIdentityMismatch'}
     if($cfg.release -ceq '0.3.0-assisted'){

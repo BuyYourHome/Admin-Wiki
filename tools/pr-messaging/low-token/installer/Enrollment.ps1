@@ -64,7 +64,8 @@ function Invoke-LtValidationEnrollment {
         $regs=@($client.registrations|Where-Object {$_.project_room -ceq $ProjectRoom -or $_.task_id -ceq $DestinationTaskId})
         if($client.machine -cne $Machine -or $regs.Count -ne 1 -or $regs[0].project_room -cne $ProjectRoom -or
             $regs[0].task_id -cne $DestinationTaskId){throw 'EnrollmentRegistrationMismatch'}
-        $allManifests=@(Get-ChildItem -LiteralPath $cfg.manifest_directory -Filter '*.json' -File|ForEach-Object{Read-LtJson $_.FullName})
+        $allManifests=@(Read-LtPinnedManifests $cfg $package)
+        if((Split-Path -Parent $ManifestPath) -cne $cfg.manifest_directory){throw 'EnrollmentManifestOutsideSnapshot'}
         $matches=@($allManifests|Where-Object {$_.project_room -ceq $ProjectRoom -or $_.task_id -ceq $DestinationTaskId})
         $expectedSkill=if($ProjectRoom -ceq 'Codex Environment'){'codex-environment'}elseif($ProjectRoom -ceq 'Smart House'){'smart-house'}elseif($ProjectRoom -ceq 'House Render'){'house-render'}elseif($ProjectRoom -ceq 'Medicare'){'medicare'}else{throw 'EnrollmentEndpointNotAuthorized'}
         if($matches.Count -ne 1 -or $manifest.schema_version -ne 2 -or $manifest.skill -cne $expectedSkill -or $manifest.project_room -cne $ProjectRoom -or
@@ -126,6 +127,7 @@ function Invoke-LtValidationEnrollment {
         $bytes=[Text.UTF8Encoding]::new($false).GetBytes($json)
         $afterHash=Get-LtSha256 $json
         if($receipt -and $receipt.after_config_hash -ine $afterHash){throw 'EnrollmentPreparedConfigMismatch'}
+        Read-LtPinnedManifests $cfg $package|Out-Null
         $scheduleNow=& $GetScheduleEvidence
         if((Get-FileHash -LiteralPath $ConfigPath).Hash -ine $configHash -or
             (Get-FileHash -LiteralPath $ManifestPath).Hash -ine $manifestHash -or

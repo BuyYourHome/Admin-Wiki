@@ -53,6 +53,110 @@ function Assert-LtUnder([string]$Path,[string]$Root) {
         $walk=Split-Path -Parent $walk
     }
 }
+
+# Trust the protected config's independent digest. Hash and parse the same
+# bytes, including when the manager repeats this read under the queue lock.
+function Get-LtManifestSnapshot([string]$Directory,[string]$Expected,[string]$CopyTo) {
+    if($Expected -cnotmatch '^[a-f0-9]{64}$'){throw 'ManifestPinRequired'}
+    $names=[string[]]@(Get-ChildItem -LiteralPath $Directory -Force -ErrorAction Stop | ForEach-Object {
+        if($_.PSIsContainer -or $_.Attributes -band 1024 -or $_.Name -cnotmatch '^[a-z0-9][a-z0-9-]*\.json$'){
+            throw 'UnexpectedManifestEntry'
+        }
+        $_.Name
+    })
+    if(!$names.Count){throw 'EmptyManifestSet'}
+    [Array]::Sort($names,[StringComparer]::Ordinal)
+    $parts=@()
+    $raw=[ordered]@{}
+    foreach($name in $names){
+        $bytes=[IO.File]::ReadAllBytes((Join-Path $Directory $name))
+        $hash=[Security.Cryptography.SHA256]::Create()
+        try{$parts+=($name+':'+[BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-',''))}
+        finally{$hash.Dispose()}
+        $raw[$name]=$bytes
+    }
+    if((Get-LtSha256 ($parts -join [char]10)) -cne $Expected){throw 'ManifestSetMismatch'}
+    $rooms=@{}
+    $records=foreach($name in $names){
+        $json=[Text.UTF8Encoding]::new($false,$true).GetString($raw[$name]).TrimStart([char]0xfeff)
+        if(!$json.TrimStart().StartsWith('{')){throw 'InvalidManifestObject'}
+        $item=$json|ConvertFrom-Json -ErrorAction Stop
+        if([string]::IsNullOrWhiteSpace($item.project_room) -or $rooms.ContainsKey($item.project_room)){throw 'ManifestRoomConflict'}
+        $rooms[$item.project_room]=$true
+        $item
+    }
+    if($CopyTo){
+        New-Item -ItemType Directory -Path $CopyTo -ErrorAction Stop|Out-Null
+        foreach($name in $names){[IO.File]::WriteAllBytes((Join-Path $CopyTo $name),$raw[$name])}
+    }
+    $records
+}
+
+function Read-LtPinnedManifests($Config,[string]$Package) {
+    $id=[string]$Config.manifest_set_sha256
+    if($id -cnotmatch '^[a-f0-9]{64}$'){throw 'ManifestPinRequired'}
+    $root=Split-Path -Parent ([IO.Path]::GetFullPath($Package))
+    $directory=Join-Path $root ('manifests\'+$id)
+    if($Config.manifest_directory -cne $directory){throw 'ManifestDirectoryMismatch'}
+    Assert-LtUnder $directory $root
+    Get-LtManifestSnapshot $directory $id
+}
+
+function Install-LtManifestSnapshot($Config,[string]$Package,[string]$Source,[string]$Expected) {
+    if($Expected -cnotmatch '^[a-f0-9]{64}$'){throw 'ManifestPinRequired'}
+    $root=Split-Path -Parent ([IO.Path]::GetFullPath($Package))
+    $parent=Join-Path $root 'manifests'
+    $directory=Join-Path $parent $Expected
+    Assert-LtUnder $directory $root
+    if(!(Test-Path -LiteralPath $parent)){New-Item -ItemType Directory -Path $parent|Out-Null}
+    if(!(Test-Path -LiteralPath $directory)){
+        Get-LtManifestSnapshot $Source $Expected $directory|Out-Null
+    }
+    $Config.manifest_directory=$directory
+    if($Config -is [Collections.IDictionary]){$Config['manifest_set_sha256']=$Expected}
+    else{$Config|Add-Member manifest_set_sha256 $Expected -Force}
+    $set=@(Read-LtPinnedManifests $Config $Package)
+    foreach($dest in $Config.destinations){
+        if(@($set|Where-Object {$_.project_room -ceq $dest.project_room -and $_.task_id -ceq $dest.task_id -and $_.execution_machine -ceq $dest.machine}).Count -ne 1){
+            throw 'ManifestPinnedDestinationMismatch'
+        }
+    }
+}
+
+
+function Assert-LtInstalledMedia([string]$Root,$Files){
+    if($Files.Count -ne 15){throw 'IncompleteReleaseMap'}
+    foreach($path in $Files.Keys){
+        $copy=Join-Path $Root $path
+        Assert-LtUnder $copy $Root
+        Assert-TrustedPath $copy
+        if((Get-FileHash -LiteralPath $copy).Hash -cne $Files[$path]){throw "InstalledReleaseMismatch $path"}
+    }
+    foreach($dir in 'low-token','manager-bundle'){
+        foreach($file in Get-ChildItem -LiteralPath (Join-Path $Root $dir) -Recurse -Force -File){
+            if($file.Extension -in @('.ps1','.vbs') -and !$Files.ContainsKey($file.FullName.Substring($Root.Length+1))){
+                throw 'UnexpectedReleaseCode'
+            }
+        }
+    }
+}
+
+function Update-LtManifestSnapshot($Path,$ConfigHash,$Source,$Expected){
+    if((Get-FileHash -LiteralPath $Path).Hash -ine $ConfigHash){throw 'RefreshConfigChanged'}
+    $config=Read-LtJson $Path
+    $package=Split-Path -Parent $Path
+    Read-LtPinnedManifests $config $package|Out-Null
+    Install-LtManifestSnapshot $config $package $Source $Expected
+    $temp=Join-Path $package ([guid]::NewGuid().ToString('N')+'.tmp')
+    Write-LtJson $temp $config
+    $next=(Get-FileHash -LiteralPath $temp).Hash
+    if((Get-FileHash -LiteralPath $Path).Hash -ine $ConfigHash){throw 'RefreshConfigChanged'}
+    [IO.File]::Replace($temp,$Path,($temp+'.previous'))
+    if((Get-FileHash -LiteralPath $Path).Hash -ine $next){throw 'RefreshPostWriteMismatch'}
+    Read-LtPinnedManifests (Read-LtJson $Path) $package|Out-Null
+    [pscustomobject]@{status='ManifestSetUpdated';manifest_set_sha256=$Expected;config_sha256=$next}
+}
+
 function Get-LtPackageHash([string]$Directory) {
     $parts=@(Get-ChildItem -LiteralPath $Directory -File|Where-Object {$_.Extension -in @('.ps1','.vbs')}|Sort-Object Name|ForEach-Object{$_.Name+':'+(Get-FileHash -LiteralPath $_.FullName).Hash})
     $parts+=@('Message-Integrity.ps1:'+(Get-FileHash -LiteralPath (Join-Path $Directory '..\Message-Integrity.ps1')).Hash)
@@ -93,11 +197,12 @@ function Get-LtVerifiedPreviousPackage([string]$ConfigPath,$Current) {
     $previous=Read-LtJson $ConfigPath
     $package=Split-Path -Parent ([IO.Path]::GetFullPath($ConfigPath))
     if(!$previous.manager_bundle_sha256){throw 'PreviousPackageNotBundled'}
-    foreach($field in @('owner','generation','expected_machine','expected_sid','dispatcher_task_id','state_directory','queue_path','client_path','manifest_directory')){
+    foreach($field in @('owner','generation','expected_machine','expected_sid','dispatcher_task_id','state_directory','queue_path','client_path','manifest_set_sha256')){
         if([string]$previous.$field -cne [string]$Current.$field){throw 'PreviousPackageIdentityMismatch'}
     }
     if(($previous.destinations|ConvertTo-Json -Depth 12 -Compress) -cne ($Current.destinations|ConvertTo-Json -Depth 12 -Compress)){throw 'PreviousPackagePinsMismatch'}
     Assert-LtManagerBundle $previous $package
+    Read-LtPinnedManifests $previous $package|Out-Null
     if((Get-LtPackageHash $package) -cne $previous.package_sha256 -or (Get-FileHash -LiteralPath $previous.manager_path).Hash -ine $previous.manager_sha256 -or
         $previous.adapter_path -cne (Join-Path $package 'Invoke-CodexQueueAdapter.ps1') -or (Get-FileHash -LiteralPath $previous.adapter_path).Hash -ine $previous.adapter_sha256){throw 'PreviousPackageHashMismatch'}
     if(!(Test-Path -LiteralPath $previous.cli_path -PathType Leaf)){throw 'CliExecutableMissing'}

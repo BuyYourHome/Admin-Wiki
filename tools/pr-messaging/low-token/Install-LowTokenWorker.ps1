@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Stage','StartValidation','PromoteLive','UpgradeLive','RestorePrevious','EnrollValidationDestination','Rollback')]
+    [ValidateSet('Plan','RefreshManifests','Stage','StartValidation','PromoteLive','UpgradeLive','RestorePrevious','EnrollValidationDestination','Rollback')]
     [string]$Action='Plan',
     [string]$ExpectedMachine='WES-VIDEOEDITOR',
     [string]$DispatcherTaskId='01a05d0c-8031-7d92-9474-ab2330008ddb',
@@ -13,7 +13,9 @@ param(
     [string]$ExpectedValidationPayloadHash,
     [string]$ExpectedConfigSha256,
     [string]$ExpectedOwnerGeneration,
-    [string]$PreviousConfigPath
+    [string]$PreviousConfigPath,
+    [hashtable]$ReviewedFiles,
+    [string]$ReviewedSet
 )
 $ErrorActionPreference='Stop'
 $release='0.4.14'
@@ -28,7 +30,18 @@ $ps='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $wscript='C:\Windows\System32\wscript.exe'
 $legacyTask='BYH PR Messaging Assisted Worker - Quickbooks'
 $files=@('Common.ps1','Process.ps1','Canary.Guards.ps1','Invoke-LowTokenWorker.ps1','Invoke-CodexQueueAdapter.ps1','Invoke-ManagerCommand.ps1','Invoke-LowTokenWorkerHidden.vbs')
+# Only Verify-Release.ps1 supplies the reviewed output mapping. The trust
+# boundary is the operator's independent verifier hash, never a caller flag.
+$media=Join-Path $PSScriptRoot 'approved-manifests'
+if($Action -ne 'Plan'){
+    if($MyInvocation.ScriptName -cne (Join-Path $PSScriptRoot 'Verify-Release.ps1') -or
+        $ReviewedFiles.Count -ne 15 -or $ReviewedSet -cnotmatch '^[0-9a-f]{64}$'){throw 'VerifiedReleaseRequired'}
+}
 . (Join-Path $PSScriptRoot 'Common.ps1')
+if($Action -notin @('Plan','UpgradeLive','Stage')){
+    Assert-LtInstalledMedia $root $ReviewedFiles
+    Assert-TrustedPath $configPath
+}
 . (Join-Path $PSScriptRoot 'installer\CliReview.ps1')
 
 function New-LtWorkerTaskAction([string]$Package,[string]$WorkerConfig,[string]$Mode,[string]$MessageId='') {
@@ -66,6 +79,29 @@ if($Action -eq 'Plan'){
 if($env:COMPUTERNAME -cne $ExpectedMachine){throw 'InstallationMachineMismatch'}
 if($DispatcherTaskId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'){throw 'InvalidDispatcherTaskId'}
 
+if($Action -eq 'RefreshManifests'){
+    # Maintenance only. No changes to pins, enrollment, owner or task state.
+    $s=Get-ScheduledTask -TaskName $task
+    $expected=New-LtWorkerTaskAction $pkg $configPath 'Live'
+    if($s.Settings.Enabled -or @($s.Actions).Count -ne 1 -or $s.Actions[0].Arguments -cne $expected.Arguments -or
+        $s.Actions[0].Execute -ine $expected.Execute){throw 'DisabledLiveTaskRequired'}
+    Wait-LtWorkerTaskIdle $task
+    $lock=[IO.File]::Open((Join-Path $state 'worker.lock'),'OpenOrCreate','ReadWrite','None')
+    try{
+        $cfg=Read-LtJson $configPath
+        $owner=Read-LtJson $ownerPath
+        $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        if($cfg.expected_machine -cne $ExpectedMachine -or $cfg.expected_sid -cne $sid -or
+            $cfg.dispatcher_task_id -cne $DispatcherTaskId -or $cfg.release -cne $release -or $cfg.state_directory -cne $state -or
+            $owner.sid -cne $sid -or $owner.machine -cne $ExpectedMachine -or $owner.owner -cne $cfg.owner -or
+            $owner.task_id -cne $DispatcherTaskId -or $owner.mode -cne 'Live' -or $owner.generation -cne $ExpectedOwnerGeneration -or
+            $cfg.generation -cne $ExpectedOwnerGeneration -or !$ExpectedOwnerGeneration){throw 'RefreshOwnerMismatch'}
+        Assert-LtManagerBundle $cfg $pkg
+        Update-LtManifestSnapshot $configPath $ExpectedConfigSha256 $media $ReviewedSet
+    }finally{$lock.Dispose()}
+    return
+}
+
 if($Action -eq 'EnrollValidationDestination'){
     # Only the reviewed WESSTUDIO validation endpoints may be enrolled.
     if($ExpectedMachine -cne 'WESSTUDIO' -or $DispatcherTaskId -cne '01a06337-1b59-7dc2-9586-6660eb7b5da7' -or
@@ -77,7 +113,10 @@ if($Action -eq 'EnrollValidationDestination'){
     }
     . (Join-Path $PSScriptRoot 'installer\Enrollment.ps1')
     $manifestName=if($DestinationProjectRoom -ceq 'Smart House'){'smart-house.json'}elseif($DestinationProjectRoom -ceq 'House Render'){'house-render.json'}elseif($DestinationProjectRoom -ceq 'Medicare'){'medicare.json'}else{'codex-environment.json'}
-    $manifestPath=Join-Path 'C:\Codex\Wiki Files\config\pr-messaging-manifests' $manifestName
+    $active=Read-LtJson $configPath
+    if($active.manifest_set_sha256 -cne $ReviewedSet){throw 'RefreshReviewedSetFirst'}
+    Read-LtPinnedManifests $active $pkg|Out-Null
+    $manifestPath=Join-Path $active.manifest_directory $manifestName
     $expectedAction=New-LtWorkerTaskAction $pkg $configPath 'Live'
     $scheduleEvidence={
         $s=Get-ScheduledTask -TaskName $task -ErrorAction Stop
@@ -152,8 +191,9 @@ if($Action -eq 'UpgradeLive'){
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1') -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\CliReview.ps1') -Destination (Join-Path $pkg 'CliReview.ps1') -Force
         $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
-        . (Join-Path $pkg 'Common.ps1')
+        Assert-LtInstalledMedia $root $ReviewedFiles
         $cfg=$oldCfg
+        Install-LtManifestSnapshot $cfg $pkg $media $ReviewedSet
         $cfg.release=$release
         $cfg.max_tick_seconds=180
         $cfg.manager_path=$managerBundle.path
@@ -210,8 +250,8 @@ if($Action -eq 'Stage'){
     if(!(Test-Path -LiteralPath $clientPath)){throw 'ClientRegistrationMissing'}
     $client=Get-Content -Raw -LiteralPath $clientPath|ConvertFrom-Json
     if($client.machine -cne $ExpectedMachine){throw 'ClientMachineMismatch'}
-    $manifestDirectory='C:\Codex\Wiki Files\config\pr-messaging-manifests'
-    $manifests=@(Get-ChildItem -LiteralPath $manifestDirectory -Filter '*.json' -File|ForEach-Object{Get-Content -Raw -LiteralPath $_.FullName|ConvertFrom-Json})
+    $manifestDirectory=$media
+    $manifests=@(Get-LtManifestSnapshot $media $ReviewedSet)
     $destinations=@()
     foreach($reg in @($client.registrations)){
         if($reg.task_id -ceq $DispatcherTaskId){continue}
@@ -226,8 +266,9 @@ if($Action -eq 'Stage'){
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\Message-Integrity.ps1') -Destination (Join-Path $root 'Message-Integrity.ps1') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\CliReview.ps1') -Destination (Join-Path $pkg 'CliReview.ps1') -Force
     $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
-    . (Join-Path $pkg 'Common.ps1')
-    $cfg=[ordered]@{schema_version=1;release=$release;expected_machine=$ExpectedMachine;expected_sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;owner=('low-token-'+$ExpectedMachine.ToLowerInvariant());generation=$release;dispatcher_task_id=$DispatcherTaskId;queue_path=$queue;manager_path='C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1';manager_sha256=(Get-FileHash 'C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1').Hash;client_path=$clientPath;manifest_directory=$manifestDirectory;state_directory=$state;powershell_path=$ps;max_tick_seconds=180;queued_receipt_warning_seconds=600;adapter_kind='CodexQueue';adapter_path=(Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1');adapter_sha256=(Get-FileHash (Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1')).Hash;cli_path=$cli;cli_sha256=$reviewedCli.sha256;destinations=@($destinations|Sort-Object project_room,task_id)}
+    Assert-LtInstalledMedia $root $ReviewedFiles
+    $cfg=[ordered]@{schema_version=1;release=$release;expected_machine=$ExpectedMachine;expected_sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;owner=('low-token-'+$ExpectedMachine.ToLowerInvariant());generation=$release;dispatcher_task_id=$DispatcherTaskId;queue_path=$queue;manager_path=$managerBundle.path;manager_sha256=$null;client_path=$clientPath;manifest_directory=$manifestDirectory;state_directory=$state;powershell_path=$ps;max_tick_seconds=180;queued_receipt_warning_seconds=600;adapter_kind='CodexQueue';adapter_path=(Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1');adapter_sha256=(Get-FileHash (Join-Path $pkg 'Invoke-CodexQueueAdapter.ps1')).Hash;cli_path=$cli;cli_sha256=$reviewedCli.sha256;destinations=@($destinations|Sort-Object project_room,task_id)}
+    Install-LtManifestSnapshot $cfg $pkg $media $ReviewedSet
     $cfg.manager_path=$managerBundle.path
     $cfg.cli_trust_model=$reviewedCli.trust_model
     $cfg.cli_package_full_name=$reviewedCli.package_full_name
@@ -248,6 +289,9 @@ if($Action -eq 'Stage'){
 if(!(Test-Path -LiteralPath $configPath)){throw 'StagedConfigMissing'}
 . (Join-Path $pkg 'Common.ps1')
 $cfg=Read-LtJson $configPath
+if($cfg.manifest_set_sha256 -cne $ReviewedSet){throw 'RefreshReviewedSetFirst'}
+Read-LtPinnedManifests $cfg $pkg|Out-Null
+Assert-LtManagerBundle $cfg $pkg
 if($cfg.release -cne $release -or $cfg.expected_machine -cne $ExpectedMachine -or $cfg.dispatcher_task_id -cne $DispatcherTaskId){throw 'StagedConfigMismatch'}
 if((Get-LtPackageHash $pkg) -cne $cfg.package_sha256){throw 'StagedPackageMismatch'}
 
@@ -278,7 +322,7 @@ if($Action -eq 'PromoteLive'){
     if([string]::IsNullOrWhiteSpace([string]$cfg.validation_message_id)){throw 'ValidationIdentityMissing'}
     $record=& $cfg.manager_path -Action Get -QueuePath $queue -MessageId $cfg.validation_message_id|ConvertFrom-Json
     if(!(Test-LtCompleted $record) -or [int]$record.attempt_count -ne 1){throw 'ValidationLifecycleIncomplete'}
-    $currentManifests=@(Get-ChildItem -LiteralPath $cfg.manifest_directory -Filter '*.json' -File|ForEach-Object{Read-LtJson $_.FullName})
+    $currentManifests=@(Read-LtPinnedManifests $cfg $pkg)
     foreach($destination in @($cfg.destinations)){
         $match=@($currentManifests|Where-Object {$_.project_room -ceq $destination.project_room -and $_.task_id -ceq $destination.task_id -and $_.execution_machine -ceq $ExpectedMachine -and $_.dispatchable -eq $true -and $_.messaging_readiness.status -ceq 'ready'})
         if($match.Count -ne 1){throw ('DestinationNotReadyForLive: '+$destination.project_room)}
