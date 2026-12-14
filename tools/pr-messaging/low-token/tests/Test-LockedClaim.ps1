@@ -2,9 +2,11 @@
 param()
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
+. "$PSScriptRoot\HoldFixtures.ps1"
 $originalMachine=$env:COMPUTERNAME
 function OfficeFixture($cli) {
     $f=Fixture
+    Initialize-HoldFixture $f
     $cfg=Read-LtJson $f.config
     $cfg|Add-Member cli_path $cli.path
     $cfg|Add-Member cli_sha256 $cli.sha256
@@ -16,7 +18,7 @@ function OfficeFixture($cli) {
     $f
 }
 function LiveArgs($f){
-    $a=ClaimArgs $f;$a.Mode='Live';$a.WorkerConfigPath=$f.config
+    $a=ClaimArgs $f;$a.Mode='Live';$a.TransportOwner='low-token-officeassist';$a.Generation='0.4.0';$a.WorkerConfigPath=$f.config
     $a.ExpectedWorkerConfigHash=(Get-FileHash $f.config).Hash
     $a
 }

@@ -482,7 +482,93 @@ function Test-LtQueueAcknowledgment($Response,[string]$MessageId,[string]$Thread
         return ($a.submitted -is [bool] -and $a.submitted -eq $true -and $a.accepted -is [bool] -and $a.accepted -eq $false -and $a.message_id -ceq $MessageId -and $a.thread_id -ceq $ThreadId -and $a.attempt_id -ceq $AttemptId)
     } catch { return $false }
 }
+
+# These reservations survive absent central attempts, receipt changes and
+# elapsed retry delays. No runtime operation creates or releases a hold.
+function Get-LtReservations {
+    [pscustomobject]@{message_id='prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001';attempt_id='lt-785d0632b11d428481c2ba172bf04e4c';task_id='01a03956-fa4f-77c1-9ab7-f709e5f1174e';project_room='Invoice Entry';disposition='claim outcome unknown'}
+    [pscustomobject]@{message_id='prmsg-codex-environment-handoff-repair-20261008-doc-scan-001';attempt_id='lt-c6c8cb86d9e64488a05fbb9504ffa46a';task_id='01a07d59-9052-7623-a03c-f2b80b9116e0';project_room='Doc Scan';disposition='submitted, not accepted'}
+}
+function Test-LtHeld($Holds,$Id,$Attempt,$Task,$Room){
+    foreach($h in $Holds){
+        if($h.task_id -ieq $Task -or $h.project_room -ieq $Room -or $h.message_id -ieq $Id -or $h.attempt_id -ieq $Attempt){return $true}
+    }
+    return $false
+}
+function Assert-LtReservedTransport($Target,$Attempt){
+    # Legacy transport operations cannot present the protected OA package.
+    # Veto the fixed reservations even from another machine.
+    if(Test-LtHeld @(Get-LtReservations) $Target.message_id $Attempt $Target.destination.task_id $Target.destination.project_room){
+        throw 'PersistentDestinationHold'
+    }
+}
+function Read-LtHolds($Config,[string]$Directory){
+    if($env:COMPUTERNAME -ine 'OFFICEASSIST' -and $Config.expected_machine -ine 'OFFICEASSIST' -and !$Config.hold_register_sha256){return}
+    if($Config.expected_machine -cne 'OFFICEASSIST' -or $Config.expected_machine -cne $env:COMPUTERNAME -or
+        $Config.expected_sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
+        $Config.owner -cne 'low-token-officeassist' -or $Config.generation -cne '0.4.0'){throw 'HoldOwnerMismatch'}
+    $pin=$Config.hold_register_sha256
+    if($pin -isnot [string] -or $pin -cnotmatch '^[a-f0-9]{64}$'){throw 'HoldPinRequired'}
+    $path=Join-Path $Directory 'holds.json'
+    Assert-LtUnder $path $Directory
+    if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'HoldRegisterMissing'}
+    $raw=[IO.File]::ReadAllBytes($path)
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try{$actual=[BitConverter]::ToString($hash.ComputeHash($raw)).Replace('-','')}finally{$hash.Dispose()}
+    if($actual -ine $pin){throw 'HoldDigestMismatch'}
+    # Canonical encoding also rejects duplicate keys, extra fields, arrays,
+    # type coercions and any proposed release time or waiver.
+    $json=[Text.UTF8Encoding]::new($false,$true).GetString($raw)
+    $data=$json|ConvertFrom-Json -ErrorAction Stop
+    $rows=@()
+    foreach($required in Get-LtReservations){
+        $digest=$data.holds[$rows.Count].payload_hash
+        if($digest -isnot [string] -or $digest -cnotmatch '^[a-f0-9]{64}$'){throw 'HoldHashInvalid'}
+        $row=[pscustomobject][ordered]@{message_id=$required.message_id;attempt_id=$required.attempt_id;payload_hash=$digest
+            task_id=$required.task_id;project_room=$required.project_room;machine=$Config.expected_machine
+            owner=$Config.owner;generation=$Config.generation;disposition=$required.disposition}
+        if(!(Test-LtPinnedDestination $Config $row)){throw 'HoldDestinationMismatch'}
+        $rows+=$row
+    }
+    $canonical=[ordered]@{schema_version=1;holds=$rows}|ConvertTo-Json -Depth 5 -Compress
+    if(![string]::Equals($json,$canonical,[StringComparison]::Ordinal)){throw 'HoldRegisterMismatch'}
+    $rows
+}
+function Assert-LtHoldEvidence($Config,$Holds,$Journal,$Records){
+    if(!$Holds){return}
+    if($Journal.schema_version -ne 2 -or $Journal.machine -cne $Config.expected_machine -or $Journal.sid -cne $Config.expected_sid -or
+        $Journal.owner -cne $Config.owner -or $Journal.generation -cne $Config.generation){throw 'HoldJournalIdentityMismatch'}
+    foreach($h in $Holds){
+        $j=@($Journal.entries|Where-Object attempt_id -IEQ $h.attempt_id)
+        if($j.Count -ne 1 -or $j[0].attempt_id -cne $h.attempt_id -or $j[0].message_id -cne $h.message_id -or
+            $j[0].dispatch_id -cne $h.message_id -or $j[0].payload_hash -cne $h.payload_hash -or
+            $j[0].destination_task_id -cne $h.task_id -or $j[0].phase -eq 'closed' -or
+            $j[0].outcome -in @('NotClaimed','NotDelivered','Delivered')){throw 'HoldJournalMismatch'}
+        $items=@($Records|Where-Object message_id -IEQ $h.message_id)
+        if($items.Count -ne 1){throw 'HoldRecordMissingOrDuplicate'}
+        $item=$items[0]
+        if($item.authoritative -ne $true -or $item.message_id -cne $h.message_id -or $item.dispatch_id -cne $h.message_id -or
+            $item.destination.task_id -cne $h.task_id -or $item.destination.machine -cne $h.machine -or
+            $item.destination.project_room -cne $h.project_room -or $item.payload_hash -cne $h.payload_hash -or
+            !(Get-PrMessageHashEvidence $item).valid){throw 'HoldRecordMismatch'}
+        $attempts=@($item.attempts|Where-Object attempt_id -IEQ $h.attempt_id)
+        if($item.attempt_count -ne @($item.attempts).Count -or $attempts.Count -gt 1 -or
+            (!$attempts.Count -and ($h.disposition -cne 'claim outcome unknown' -or $item.attempt_count -ne 0)) -or
+            ($attempts.Count -and ($attempts[0].attempt_id -cne $h.attempt_id -or $attempts[0].transport_owner -cne $h.owner -or
+             $attempts[0].transport_generation -cne $h.generation))){throw 'HoldAttemptMismatch'}
+    }
+}
+function Assert-LtAdapterHolds($Config,$Directory,$Id,$Attempt,$Task){
+    $rows=@(Read-LtHolds $Config $Directory)
+    if(Test-LtHeld $rows $Id $Attempt $Task $null){throw 'PersistentDestinationHold'}
+    if($rows.Count){
+        $records=foreach($row in $rows){& $Config.manager_path -Action Get -MessageId $row.message_id -QueuePath $Config.queue_path|ConvertFrom-Json}
+        Assert-LtHoldEvidence $Config $rows (Read-LtJson (Join-Path $Config.state_directory 'journal.json')) $records
+    }
+}
+
 function Get-LtSubmissionConflict($State,$Entry) {
+    if([IO.Directory]::GetFileSystemEntries($State,('cli-'+$Entry.attempt_id+'.json')).Length){return 'SubmissionResultConflict'}
     # Never infer absence from a failed stat or an unreadable directory.
     $marker=Get-LtSubmissionMarkerPath $State $Entry.message_id $Entry.attempt_id
     $dir=Split-Path -Parent $marker

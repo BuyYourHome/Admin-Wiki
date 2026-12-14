@@ -11,6 +11,7 @@ param(
     [string]$DestinationTaskId,
     [string]$ExpectedManifestSha256,
     [string]$ExpectedValidationPayloadHash,
+    [string]$ExpectedHoldSha256,
     [string]$ExpectedConfigSha256,
     [string]$ExpectedOwnerGeneration,
     [string]$PreviousConfigPath,
@@ -77,6 +78,7 @@ if($Action -eq 'Plan'){
     return
 }
 if($env:COMPUTERNAME -cne $ExpectedMachine){throw 'InstallationMachineMismatch'}
+if($ExpectedMachine -ieq 'OFFICEASSIST' -and $Action -notin @('UpgradeLive','RecoverUpgrade','RefreshManifests')){throw 'HoldProtectedUpgradeRequired'}
 if($DispatcherTaskId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'){throw 'InvalidDispatcherTaskId'}
 
 if($Action -eq 'RefreshManifests'){
@@ -97,6 +99,7 @@ if($Action -eq 'RefreshManifests'){
             $owner.task_id -cne $DispatcherTaskId -or $owner.mode -cne 'Live' -or $owner.generation -cne $ExpectedOwnerGeneration -or
             $cfg.generation -cne $ExpectedOwnerGeneration -or !$ExpectedOwnerGeneration){throw 'RefreshOwnerMismatch'}
         Assert-LtManagerBundle $cfg $pkg
+        Read-LtHolds $cfg $pkg|Out-Null
         Update-LtManifestSnapshot $configPath $ExpectedConfigSha256 $media $ReviewedSet
     }finally{$lock.Dispose()}
     return
@@ -209,7 +212,14 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
     if(!$onOld -and (!$recover -or !(Test-LtActionMatch $scheduled.Actions $taskAction))){throw 'LiveSourceTaskActionMismatch'}
     Assert-LtDisabledAction $task $scheduled.Actions
     $scheduledBefore=Get-LtTaskStructure $scheduled
+    $holdSource=Join-Path $PSScriptRoot 'holds.json'
+    if($ExpectedMachine -ceq 'OFFICEASSIST'){
+        Assert-TrustedPath $holdSource
+        $oldCfg|Add-Member hold_register_sha256 $ExpectedHoldSha256 -Force
+        Read-LtHolds $oldCfg $PSScriptRoot|Out-Null
+    }
     $intent=[ordered]@{
+        hold_register_sha256=$ExpectedHoldSha256
         source=$oldConfigPath;source_hash=(Get-FileHash -LiteralPath $oldConfigPath).Hash
         owner_hash=(Get-FileHash -LiteralPath $ownerPath).Hash;set=$ReviewedSet
         files=@($ReviewedFiles.Keys|Sort-Object|ForEach-Object {$_+':'+$ReviewedFiles[$_]})
@@ -240,6 +250,14 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
         $managerBundle=Install-LtManagerBundle (Split-Path $PSScriptRoot -Parent) $root
         Assert-LtInstalledMedia $root $ReviewedFiles
         $cfg=$oldCfg
+        if($ExpectedMachine -ceq 'OFFICEASSIST'){
+            $holdPath=Join-Path $pkg 'holds.json'
+            [IO.File]::Copy($holdSource,$holdPath,$false)
+            Assert-TrustedPath $holdPath
+            $rows=@(Read-LtHolds $cfg $pkg)
+            $heldRecords=foreach($row in $rows){Read-LtJson (Join-Path $queue ('records\'+$row.message_id+'.json'))}
+            Assert-LtHoldEvidence $cfg $rows (Read-LtJson (Join-Path $state 'journal.json')) $heldRecords
+        }
         Install-LtManifestSnapshot $cfg $pkg $media $ReviewedSet
         $cfg.release=$release
         $cfg.max_tick_seconds=180
@@ -265,6 +283,7 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
         }
         Assert-LtInstalledMedia $root $ReviewedFiles
         Read-LtPinnedManifests (Read-LtJson $configPath) $pkg|Out-Null
+        Read-LtHolds (Read-LtJson $configPath) $pkg|Out-Null
         if((Get-FileHash -LiteralPath $configPath).Hash -cne $configDigest -or
            (Get-FileHash -LiteralPath $ownerPath).Hash -cne $intent.owner_hash -or
            (Get-FileHash -LiteralPath $oldConfigPath).Hash -cne $intent.source_hash){throw 'UpgradeInputsChanged'}

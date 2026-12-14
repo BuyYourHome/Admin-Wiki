@@ -2,14 +2,18 @@
 param()
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
+. "$PSScriptRoot\HoldFixtures.ps1"
+$actualMachine=$env:COMPUTERNAME
 $codeSource=Split-Path $release -Parent
 $installerText=Get-Content -Raw (Join-Path $release 'Install-LowTokenWorker.ps1')
 $blockStart=$installerText.IndexOf("if(`$Action -in @('UpgradeLive','RecoverUpgrade'))")
 $blockEnd=$installerText.IndexOf("if(`$Action -eq 'Rollback')",$blockStart)
 $upgradeBlock=$installerText.Substring($blockStart,$blockEnd-$blockStart)
 $script:transitionEvidence=@()
-foreach($scenario in @('success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
+foreach($scenario in @('oa-success','interrupted-oa','success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
     Check ('first 0.4.13 upgrade has no trigger window '+$scenario) {
+        $office=$scenario -in @('oa-success','interrupted-oa')
+        $env:COMPUTERNAME=if($office){'OFFICEASSIST'}else{$actualMachine}
         $f=Fixture
         $checkout=Join-Path $f.root 'changed-checkout'
         Copy-Item -LiteralPath $codeSource -Destination $checkout -Recurse
@@ -24,7 +28,13 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
             if($LASTEXITCODE){throw 'LegacyFixtureSourceMissing'}
             [IO.File]::WriteAllText((Join-Path $oldRoot $relative),$text,[Text.UTF8Encoding]::new($false))
         }
+        if($office){
+            Initialize-HoldFixture $f conflict
+            $ExpectedHoldSha256=(Read-LtJson $f.config).hold_register_sha256
+            Copy-Item (Join-Path $f.root 'holds.json') (Join-Path $checkout 'low-token')
+        }
         $old=Read-LtJson $f.config;$old.release='0.4.13'
+        if($office){$old.PSObject.Properties.Remove('hold_register_sha256')}
         $old.manager_path=Join-Path $checkout 'Manage-ProjectRoomMessage.ps1';$old.manager_sha256=(Get-FileHash $old.manager_path).Hash
         $old|Add-Member cli_path (Join-Path $f.root 'missing-old-codex.exe')
         $old|Add-Member cli_sha256 ('A'*64)
@@ -37,9 +47,10 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
         $r.attempts=@(@{attempt_id='original-uncertain';outcome='Pending'})
         Write-LtJson $recordPath $r
         $journalPath=Join-Path $f.state 'journal.json';$markerPath=Join-Path $f.state 'original-marker.json'
-        Write-LtJson $journalPath @{entries=@(@{attempt_id='original-uncertain';phase='unresolved'})}
+        if(!$office){Write-LtJson $journalPath @{entries=@(@{attempt_id='original-uncertain';phase='unresolved'})}}
         Write-LtJson $markerPath @{attempt_id='original-uncertain';submitted=$true}
         $evidence=@{};foreach($path in @($recordPath,$journalPath,$markerPath,$oldConfigPath,$ownerPath)){$evidence[$path]=(Get-FileHash $path).Hash}
+        if($office){foreach($p in $f.evidence){$evidence[$p]=(Get-FileHash $p).Hash}}
         $newCli=Join-Path $f.root 'current-reviewed-cli.exe';[IO.File]::WriteAllText($newCli,'fixture only; never execute')
         $reviewedHash=(Get-FileHash $newCli).Hash
         $script:operations=[System.Collections.Generic.List[object]]::new()
@@ -76,6 +87,7 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
         }
         $media=$f.manifests
         $ReviewedSet=Get-LtSha256 ('test.json:'+(Get-FileHash (Join-Path $media 'test.json')).Hash)
+        if($office){$ReviewedSet=Add-FixtureManifests $f}
         $ReviewedFiles=@{}
         foreach($file in $files){$ReviewedFiles["low-token\$file"]=(Get-FileHash (Join-Path $checkout "low-token\$file")).Hash}
         $ReviewedFiles['Message-Integrity.ps1']=(Get-FileHash (Join-Path $checkout 'Message-Integrity.ps1')).Hash
@@ -105,7 +117,7 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
                 $evidencePath='low-token\Common.ps1'
                 $partialHash=(Get-FileHash (Join-Path $root $evidencePath)).Hash
                 Assert (!(Test-Path (Join-Path $root 'upgrade-verified.json')))
-                Assert (($script:fixtureAction.config -ceq $configPath) -eq ($scenario -eq 'interrupted-switch'))
+                Assert (($script:fixtureAction.config -ceq $configPath) -eq ($scenario -in @('interrupted-switch','interrupted-oa')))
                 $Action='RecoverUpgrade'
                 $priorSet=$ReviewedSet
                 try{
@@ -117,7 +129,7 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
                 }finally{$ReviewedSet=$priorSet}
             }
             try{$answer=(& ([scriptblock]::Create($block)))|ConvertFrom-Json}catch{$failure=$_.Exception.Message}
-            if($scenario -eq 'success' -or $scenario -like 'interrupted-*'){
+            if($scenario -in @('success','oa-success') -or $scenario -like 'interrupted-*'){
                 Assert (!$failure) ([string]$failure)
                 Assert ($script:fixtureAction.config -ceq $configPath)
                 Assert (Test-Path (Join-Path $root 'upgrade-verified.json'))
@@ -130,6 +142,9 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
                 }
                 Assert ($answer.status -ceq 'LiveUpgraded' -and !$answer.task_enabled -and $answer.resume_requires_authorization)
                 $installed=Read-LtJson $configPath;Assert-LtManagerBundle $installed $pkg
+                if($office){
+                    Assert ($installed.hold_register_sha256 -ceq $ExpectedHoldSha256 -and @(Read-LtHolds $installed $pkg).Count -eq 2)
+                }
                 Assert ($installed.manifest_directory -cne $media)
                 Assert ((Read-LtPinnedManifests $installed $pkg).project_room -ceq 'Test Recipient')
                 Assert ($installed.cli_path -ceq $newCli -and $installed.cli_sha256 -ceq $reviewedHash)
@@ -144,7 +159,7 @@ foreach($scenario in @('success','bundle-failure','post-action-failure','idle-fa
             foreach($path in $evidence.Keys){Assert ((Get-FileHash $path).Hash -ceq $evidence[$path]) ('Evidence changed: '+$path)}
             Assert (!(Test-Path -LiteralPath $old.cli_path))
             $script:transitionEvidence+=@{scenario=$scenario;operations=@($script:operations);trigger_windows=0;worker_starts=0;claim_evidence_unchanged=$true;old_cli_missing=$true;replays=0}
-        }finally{$env:LOCALAPPDATA=$savedLocalAppData}
+        }finally{$env:LOCALAPPDATA=$savedLocalAppData;$env:COMPUTERNAME=$actualMachine}
     }
 }
 $summary=@{passed=@($results|Where-Object passed).Count;failed=@($results|Where-Object {!$_.passed}).Count;evidence=$script:transitionEvidence;production_access=$false}

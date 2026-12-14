@@ -22,6 +22,7 @@ function Package([string]$Name){
     $cfg|Add-Member cli_path (Join-Path $f.root 'cli-fixture.exe')
     $cfg|Add-Member cli_sha256 ((Get-FileHash -LiteralPath $cfg.cli_path).Hash)
     $testPin=Get-LtSha256 ('test.json:'+(Get-FileHash (Join-Path $f.manifests 'test.json')).Hash)
+    if($f.rows){$testPin=$allPin}
     Install-LtManifestSnapshot $cfg $pkg $f.manifests $testPin
     $cfg.package_sha256=Get-LtPackageHash $pkg
     $path=Join-Path $pkg 'config.json';Write-LtJson $path $cfg
@@ -85,6 +86,47 @@ foreach($fault in $cases.Keys){
         if($fault -in @('valid','repeat')){Assert ((Test-Path $marker) -and $probe.calls -eq 1)}
         else{Assert (!(Test-Path $marker) -and !$probe.calls)}
     }
+}
+Check 'standalone Live adapter vetoes held peers before marker or process' {
+    . "$PSScriptRoot\HoldFixtures.ps1"
+    $originalMachine=$env:COMPUTERNAME
+    try{
+        $env:COMPUTERNAME='OFFICEASSIST'
+        $f=Fixture;Initialize-HoldFixture $f conflict
+        [IO.File]::WriteAllText((Join-Path $f.root 'cli-fixture.exe'),'never invoke')
+        $allPin=Add-FixtureManifests $f
+        $oa=Package 'sandbox'
+        $cfg=$oa.cfg
+        $ad=$cfg.adapter_path
+        [IO.File]::WriteAllText($ad,$body)
+        [IO.File]::WriteAllText((Join-Path $oa.pkg 'Process.ps1'),'function Invoke-LtProcess {$probe.calls++;@{timed_out=$false;exit_code=0;stdout=("Queued message 33333333-3333-4333-8333-333333333333 for thread "+$ThreadId+".");stderr=""}}')
+        [IO.File]::WriteAllText((Join-Path $oa.pkg 'CliReview.ps1'),'function Assert-LtOfficeCliPin {}')
+        Copy-Item (Join-Path $f.root 'holds.json') $oa.pkg
+        $cfg.adapter_kind='CodexQueue'
+        $cfg.adapter_sha256=(Get-FileHash $ad).Hash
+        $cfg.package_sha256=Get-LtPackageHash $oa.pkg
+        Write-LtJson $oa.config $cfg
+        $probe=@{calls=0}
+        foreach($row in $f.rows){
+            $why=''
+            try{
+                & $ad -ThreadId $row.task_id -DispatcherTaskId $f.source -MessageId 'new-peer' -AttemptId 'test-peer' -PayloadHash $row.payload_hash -CliPath $cfg.cli_path -ExpectedCliHash $cfg.cli_sha256 -LiveConfigPath $oa.config -ExpectedWorkerConfigHash (Get-FileHash $oa.config).Hash|Out-Null
+            }catch{$why=$_.Exception.Message}
+            Assert ($why -ceq 'PersistentDestinationHold' -and !$probe.calls -and !(Test-Path (Get-LtSubmissionMarkerPath $f.state 'new-peer' 'test-peer'))) $why
+        }
+        $last=Join-Path $f.state 'last-cli-result.json'
+        $original=(Get-FileHash $last).Hash
+        $other=Record $f
+        $other.attempts=@(@{attempt_id='oa-test';outcome='Pending';transport_owner=$cfg.owner;transport_generation=$cfg.generation})
+        $other.attempt_count=1;$other.state='Delivery Attempted';SaveRecord $f $other
+        $jpath=Join-Path $f.state 'journal.json'
+        $j=Read-LtJson $jpath
+        $j.entries+=@(@{worker_config_sha256=(Get-FileHash $oa.config).Hash;adapter_release=$cfg.release;phase='submission_started';message_id=$f.id;attempt_id='oa-test';dispatch_id=$other.dispatch_id;payload_hash=$other.payload_hash;destination_task_id=$f.task;adapter_sha256=$cfg.adapter_sha256;submission_started_at_utc='2026-12-14T00:00:00Z';submission_evidence=$null;submission_completed_at_utc=$null;outcome=$null})
+        Write-LtJson $jpath $j
+        $reply=& $ad -ThreadId $f.task -DispatcherTaskId $f.source -MessageId $f.id -AttemptId 'oa-test' -PayloadHash $other.payload_hash -CliPath $cfg.cli_path -ExpectedCliHash $cfg.cli_sha256 -LiveConfigPath $oa.config -ExpectedWorkerConfigHash (Get-FileHash $oa.config).Hash|ConvertFrom-Json
+        Assert ($reply.submitted -and $probe.calls -eq 1 -and (Get-FileHash $last).Hash -ceq $original)
+        Assert ((Read-LtJson (Join-Path $f.state 'cli-oa-test.json')).attempt_id -ceq 'oa-test')
+    }finally{$env:COMPUTERNAME=$originalMachine}
 }
 $f=Fixture
 [IO.File]::WriteAllText((Join-Path $f.root 'cli-fixture.exe'),'not an executable; never invoked')

@@ -181,16 +181,22 @@ try {
         Assert-LtFixture $cfg.fixture_root @($cfg.manifest_directory)
         $manifests=@(Get-ChildItem -LiteralPath $cfg.manifest_directory -Filter '*.json' -File|ForEach-Object{Read-LtJson $_.FullName})
     }
+    $holds=@(Read-LtHolds $cfg (Split-Path -Parent $ConfigPath))
     $configurationHash=Get-LtConfigHash $client $manifests
     if($Mode -in @('Validation','Drain','Canary','Live')){
         $jp=Join-Path $cfg.state_directory 'journal.json'
         if(Test-Path -LiteralPath $jp){$journal=Read-LtJson $jp}else{$journal=[pscustomobject]@{schema_version=2;machine=$env:COMPUTERNAME;sid=$health.sid;owner=$cfg.owner;generation=$cfg.generation;created_at_utc=[DateTime]::UtcNow.ToString('o');entries=@()}}
         if($journal.schema_version -ne 2 -or $journal.machine -cne $env:COMPUTERNAME -or $journal.sid -cne $health.sid -or $journal.owner -cne $cfg.owner -or $journal.generation -cne $cfg.generation -or $null -eq $journal.entries){throw 'JournalIdentityOrSchemaMismatch'}
+        Assert-LtHoldEvidence $cfg $holds $journal $records
+        foreach($h in $holds){
+            $health.attention+=@{message_id=$h.message_id;attempt_id=$h.attempt_id;reason='PersistentDestinationHold';disposition=$h.disposition}
+        }
         $keys=@{};$activeJournalEntries=[System.Collections.Generic.List[object]]::new()
         foreach($entry in @($journal.entries)){
             Assert-LtId $entry.message_id;Assert-LtId $entry.attempt_id;Assert-LtUuid $entry.destination_task_id
             if($entry.payload_hash -cnotmatch '^[0-9a-f]{64}$' -or $entry.phase -notin @('planned','claimed','submission_started','submitted','awaiting_completion','unresolved','closed') -or $keys.ContainsKey($entry.attempt_id)){throw 'JournalCorrupt'}
             $keys[$entry.attempt_id]=$true
+            if(Test-LtHeld $holds $entry.message_id $entry.attempt_id $entry.destination_task_id $null){continue}
             if($entry.phase -ceq 'closed'){$health.journal_closed_skipped++}else{$activeJournalEntries.Add($entry)}
         }
         foreach($entry in @($activeJournalEntries)){
@@ -200,6 +206,7 @@ try {
             Recover-Entry $entry ($match|Select-Object -First 1)
         }
         foreach($r in $records){foreach($a in @($r.attempts|Where-Object {$_.transport_owner -ceq $cfg.owner})){
+            if(Test-LtHeld $holds $r.message_id $a.attempt_id $r.destination.task_id $r.destination.project_room){continue}
             if(!$keys.ContainsKey($a.attempt_id)){
                 $health.attention+=@{message_id=$r.message_id;reason='UnjournaledAttempt'}
                 # Unknown journal is uncertainty, never proof that submission did not happen.
@@ -226,6 +233,7 @@ try {
         if($Mode -ceq 'Canary'){Assert-LtCanaryRecord $r; if($cfg.payload_hash -cne $r.payload_hash){throw 'CanaryPinnedHashMismatch'}}
         if($r.destination.task_id -ceq $cfg.dispatcher_task_id){$reason='SelfNotificationForbidden'}
         if($journal -and @($journal.entries|Where-Object {$_.phase -ne 'closed' -and $_.destination_task_id -ceq $r.destination.task_id}).Count){$reason='DestinationOutstanding'}
+        if(Test-LtHeld $holds $r.message_id $null $r.destination.task_id $r.destination.project_room){$reason='PersistentDestinationHold'}
         $health.candidates+=@{message_id=$r.message_id;state=$r.state;reason=$reason;elapsed_ms=$candidateWatch.ElapsedMilliseconds;hash_checks=($script:PrHashMetrics.calls-$candidateHashes)}
         Save-LtCheckpoint
         if($Mode -notin @('Validation','Canary','Live') -or $reason -cne 'Eligible' -or $health.claims -ge 1){continue}
@@ -263,6 +271,10 @@ try {
             $argv=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$cfg.adapter_path,'-CanaryConfigPath',$ConfigPath,'-MessageId',$r.message_id,'-ThreadId',$r.destination.task_id,'-DispatcherTaskId',$cfg.dispatcher_task_id,'-PayloadHash',$r.payload_hash,'-CliPath',$cfg.cli_path,'-ExpectedCliHash',$cfg.cli_sha256,'-AttemptId',$entry.attempt_id,'-TimeoutSeconds','8')
         } elseif($Mode -ceq 'Live' -or ($Mode -ceq 'Validation' -and $cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14'))) {
             $argv=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$cfg.adapter_path,'-LiveConfigPath',$ConfigPath,'-ExpectedWorkerConfigHash',$health.config_sha256,'-MessageId',$r.message_id,'-ThreadId',$r.destination.task_id,'-DispatcherTaskId',$cfg.dispatcher_task_id,'-PayloadHash',$r.payload_hash,'-CliPath',$cfg.cli_path,'-ExpectedCliHash',$cfg.cli_sha256,'-AttemptId',$entry.attempt_id,'-TimeoutSeconds','10')
+        }
+        if($holds.Count){
+            $fresh=@(Read-LtHolds $cfg (Split-Path -Parent $ConfigPath))
+            if(Test-LtHeld $fresh $r.message_id $entry.attempt_id $r.destination.task_id $r.destination.project_room){throw 'PersistentDestinationHold'}
         }
         $health.submissions++
         $adapterBound=if($Mode -in @('Canary','Live') -or ($Mode -ceq 'Validation' -and $cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14'))){20}else{10}

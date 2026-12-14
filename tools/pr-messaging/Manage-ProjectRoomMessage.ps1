@@ -295,6 +295,10 @@ Invoke-WithQueueLock {
     if($record.administrative_closure.disposition -ceq 'ObsoleteRollbackRetired'){
         throw 'MessageAdministrativelyRetired'
     }
+    if($Action -in @('StartAttempt','MarkAttempt','ReconcileProvenPreSubmissionFailure') -and $record.destination.machine -ieq 'OFFICEASSIST'){
+        . "$PSScriptRoot\low-token\Common.ps1"
+        Assert-LtReservedTransport $record $AttemptId
+    }
     if($Action -in @('ConditionalClaim','ReconcileAttempt')){
         # Atomic worker claim/reconciliation. Canary remains exact-ID; Live requires
         # a machine-scoped exclusive ownership record on the canonical queue.

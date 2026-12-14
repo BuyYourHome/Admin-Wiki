@@ -5,12 +5,14 @@ $ErrorActionPreference='Stop'
 
 # Run the installed Live entry point against a local List-only fixture. The
 # production relay refuses mutations outside its canonical share. No real CLI.
+. "$PSScriptRoot\HoldFixtures.ps1"
 $originalMachine=$env:COMPUTERNAME
 try{
     $env:COMPUTERNAME='OFFICEASSIST'
     foreach($fault in @('untrusted','missing','changed','unsigned','unregistered','not-store','trusted')){
         Check ('Office Store pin '+$fault) {
             $f=Fixture
+            Initialize-HoldFixture $f
             $pkg=Join-Path $f.root 'low-token'
             New-Item -ItemType Directory -Path $pkg|Out-Null
             foreach($file in @('Common.ps1','Process.ps1','Canary.Guards.ps1','Invoke-LowTokenWorker.ps1','Invoke-CodexQueueAdapter.ps1','Invoke-ManagerCommand.ps1','Invoke-LowTokenWorkerHidden.vbs')){
@@ -39,8 +41,8 @@ try{
             $cfg|Add-Member cli_sha256 $pin
             $cfg|Add-Member cli_trust_model 'RegisteredSignedOpenAICodexPackage'
             if($fault -eq 'untrusted'){$cfg.cli_trust_model='ReviewedLocalCodexBin'}
-            $cfg|Add-Member destinations @((Record $f).destination)
-            $set=Get-LtSha256 ('test.json:'+(Get-FileHash (Join-Path $f.manifests 'test.json')).Hash)
+            Assert ($cfg.destinations.Count -eq 3)
+            $set=Add-FixtureManifests $f
             Install-LtManifestSnapshot $cfg $pkg $f.manifests $set
             $version=Get-LtVersion (Record $f)
             # Scope mocks to the isolated review helper, leaving worker and relay I/O intact.

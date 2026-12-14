@@ -76,6 +76,7 @@ if($LiveConfigPath){
         $cfg.package_sha256 -cne (Get-LtPackageHash $package)){throw 'AdapterReleaseMismatch'}
     Assert-LtManagerBundle $cfg $package
     if($cfg.manager_sha256 -ine (Get-FileHash -LiteralPath $cfg.manager_path).Hash){throw 'ManagerReleaseMismatch'}
+    Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId
     $set=@(Read-LtPinnedManifests $cfg $package)
     $allowed=@($cfg.destinations|Where-Object {$_.task_id -ceq $ThreadId -and $_.machine -ceq $cfg.expected_machine})
     if($allowed.Count -ne 1){throw 'LiveDestinationNotPinned'}
@@ -106,9 +107,13 @@ if($LiveConfigPath){
         & { . "$PSScriptRoot\CliReview.ps1"; Assert-LtOfficeCliPin $cfg }
     }
     if((Get-FileHash -LiteralPath $LiveConfigPath).Hash -ine $digest){throw 'WorkerConfigChanged'}
+    Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId
     New-LtCanarySubmissionMarker $marker @{message_id=$MessageId;attempt_id=$AttemptId;created_at_utc=[DateTime]::UtcNow.ToString('o');executable=$CliPath;arguments=$argv}
     $result=Invoke-ReviewedQueueSubmission
-    Write-LtJson (Join-Path $cfg.state_directory 'last-cli-result.json') $result
+    if($cfg.hold_register_sha256){
+        # Leave the pre-maintenance last result intact. Preserve each new result separately.
+        New-LtCanarySubmissionMarker (Join-Path $cfg.state_directory ('cli-'+$AttemptId+'.json')) $result
+    }else{Write-LtJson (Join-Path $cfg.state_directory 'last-cli-result.json') $result}
     $result|ConvertTo-Json -Depth 10
     return
 }

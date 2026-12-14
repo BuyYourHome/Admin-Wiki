@@ -1,8 +1,44 @@
 # Protected dispatcher media — 0.4.14 candidate only
 
-Base 9c26334467ade87069eebbf25d91cea57c5d75b9. Hold for independent review.
+Base bba34b6d31cbfc98054f9253c8b9748c274cfae5. Hold for independent review.
 This revision supersedes the checkout and manifest steps in RELEASE-0.4.14.md.
 No scheduled start, migration or message is authorized by this document.
+
+## Required OFFICEASSIST register
+
+INSTALL WHILE DISABLED and RESUME require separate decisions from Wes.
+Before an authorized installation, independently reconcile the journal, exact
+markers, CLI results and authoritative records read-only. Preserve copies.
+Require separate approval of the exact register bytes and SHA-256 alongside
+the release hashes, bootstrap verification and effective permission checks.
+No production register or actual payload hashes are included here.
+
+Use protected low-token\holds.json alongside the verified installer. Pass
+its independently approved lowercase SHA-256 as ExpectedHoldSha256 in
+InstallArguments for UpgradeLive and RecoverUpgrade. Use compact Windows
+PowerShell 5.1 JSON in UTF-8 without BOM or trailing newline, in this order.
+The root has schema_version (integer 1), then holds (array). Each row has
+message_id, attempt_id, payload_hash (verified lowercase SHA-256), task_id,
+project_room, machine (OFFICEASSIST), owner (low-token-officeassist),
+generation (0.4.0), disposition. All row values are strings.
+
+1. prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001,
+   lt-785d0632b11d428481c2ba172bf04e4c,
+   01a03956-fa4f-77c1-9ab7-f709e5f1174e, Invoice Entry, `claim outcome unknown`.
+2. prmsg-codex-environment-handoff-repair-20261008-doc-scan-001,
+   lt-c6c8cb86d9e64488a05fbb9504ffa46a,
+   01a07d59-9052-7623-a03c-f2b80b9116e0, Doc Scan, `submitted, not accepted`.
+
+The installer binds the digest into the upgrade intent and protected config.
+Verify the installed register next to config.json, its digest and permissions,
+and unchanged original evidence before requesting RESUME. Neither reservation
+expires. Missing evidence or disagreement requires continued suspension for
+review. Never infer non-delivery, replay, issue a receipt or return to a worker
+without these guards. Any release of either reservation requires a separately
+reviewed change. Other destinations retain their normal gates. New OA CLI
+results use create-only cli-<attempt_id>.json files in the state directory.
+The old last-cli-result.json remains evidence and may still block recovery of
+another ambiguous submission. Never clear it to enable a retry.
 
 ## Trust and reproducible verification
 
@@ -36,7 +72,7 @@ raw SHA-256 hex rows with LF, no trailing LF. Hash UTF-8 bytes without BOM.
 Use lowercase for the manifest-set digest. Candidate measurements follow.
 
 - Verifier C6E74B9BC0982D68F9BCB9723BABCA418419CCDE626A9F51CA6335090CEA5EA2
-- Code C8604636E38475F38204276FFBE7691AF26406CDCF363524E6365F4F21C7E3EE
+- Code 9EC5FA61184D680C39276F59BEA2F546F5B0B15252646AEC75AD378CE69206BE
 - OA set 39f94a58c21a8e3a852e17251e09649e2e89530d712e3c9650162efee4d4f57f
 - doc-scan.json 26133B4B6E2C01D0819FAAD748DC5EBDA3DB41881D1B970D8C90E6ABD16EDAAC
 - email-monitor.json B1B6548949CE37C8C361357EF13D1C98DCCEED3849A5BA906469F6F1602307EF

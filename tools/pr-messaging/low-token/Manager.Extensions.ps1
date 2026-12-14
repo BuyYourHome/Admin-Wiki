@@ -337,6 +337,19 @@ function Get-LtVerifiedWorkerConfig {
     if(!$QueuePath.StartsWith('\\')){Assert-LtFixture $FixtureRoot @($pin.state_directory)}
     $pin
 }
+function Assert-LtLockedHolds($Target){
+    if($env:COMPUTERNAME -ine 'OFFICEASSIST'){
+        Assert-LtReservedTransport $Target $AttemptId
+        if($Target.destination.machine -ieq 'OFFICEASSIST'){throw 'HoldOwnerMismatch'}
+        return
+    }
+    $config=Get-LtVerifiedWorkerConfig
+    if($config.expected_machine -cne 'OFFICEASSIST'){throw 'HoldOwnerMismatch'}
+    $rows=@(Read-LtHolds $config (Split-Path -Parent $WorkerConfigPath))
+    if(Test-LtHeld $rows $MessageId $AttemptId $Target.destination.task_id $Target.destination.project_room){throw 'PersistentDestinationHold'}
+    $records=foreach($row in $rows){Read-Record (Get-RecordPath -Root $QueuePath -Id $row.message_id)}
+    Assert-LtHoldEvidence $config $rows (Read-LtJson (Join-Path $config.state_directory 'journal.json')) $records
+}
 function Assert-LtLockedRecovery($Record,$Attempt){
     if(!$ExpectedVersion -or $Record.authoritative -ne $true -or $Record.state -cne 'Delivery Attempted' -or
         $Record.message_id -cne $MessageId -or $Record.destination.machine -cne $env:COMPUTERNAME -or
@@ -376,6 +389,7 @@ function Invoke-LtManagerOperation($CliProof) {
     if ($ExpectedHash -cnotmatch '^[0-9a-f]{64}$' -or $r.payload_hash -cne $ExpectedHash -or !(Get-PrMessageHashEvidence $r).valid) { throw 'ImmutableHashMismatch' }
     if ([string]::IsNullOrWhiteSpace($AttemptId)) { throw 'AttemptIdRequired' }
     Assert-LtId $AttemptId
+    Assert-LtLockedHolds $r
     $existing = @($r.attempts | Where-Object attempt_id -CEQ $AttemptId)
     if ($Action -eq 'ConditionalClaim') {
         if($r.destination.task_id -ceq $ActorTaskId){throw 'SelfNotificationForbidden'}
@@ -422,6 +436,7 @@ function Invoke-LtManagerOperation($CliProof) {
             $pin=Get-LtVerifiedWorkerConfig
             Read-LtPinnedManifests $pin $package|Out-Null
         }
+        Assert-LtLockedHolds $r
         $cliMs=0
         if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -and $Mode -in @('Live','Validation')){
             $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -441,6 +456,7 @@ function Invoke-LtManagerOperation($CliProof) {
         if ($attempt.outcome -eq 'Delivered') { return [pscustomobject]@{outcome='Delivered';record=$r;changed=$false} }
         $attempt.outcome='Delivered'; $attempt.completed_at_utc=Get-UtcTimestamp; $attempt.detail='Exact authoritative recipient receipt reconciled.'
         Add-Event $r 'DeliveryReconciled' $AttemptId $ActorProjectRoom $ActorTaskId
+        Assert-LtLockedHolds $r
         Write-JsonAtomic $path $r
         return [pscustomobject]@{outcome='Delivered';record=$r;changed=$true}
     }
@@ -451,6 +467,7 @@ function Invoke-LtManagerOperation($CliProof) {
     $attempt.outcome=$AttemptOutcome; $attempt.completed_at_utc=Get-UtcTimestamp; $attempt.detail=$Detail
     $r.state=if($AttemptOutcome -eq 'NotDelivered'){'Queued'}else{'Delivery Ambiguous'}
     Add-Event $r 'DeliveryAttemptCompleted' "$AttemptOutcome`: $Detail" $ActorProjectRoom $ActorTaskId
+    Assert-LtLockedHolds $r
     Write-JsonAtomic $path $r
     [pscustomobject]@{outcome=$AttemptOutcome;record=$r;changed=$true}
 }
