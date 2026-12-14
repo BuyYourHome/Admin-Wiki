@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$GateOnly)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
 . "$PSScriptRoot\HoldFixtures.ps1"
@@ -8,16 +8,38 @@ $codeSource=Split-Path $release -Parent
 $installerText=Get-Content -Raw (Join-Path $release 'Install-LowTokenWorker.ps1')
 $blockStart=$installerText.IndexOf("if(`$Action -in @('UpgradeLive','RecoverUpgrade'))")
 $blockEnd=$installerText.IndexOf("if(`$Action -eq 'Rollback')",$blockStart)
-$upgradeBlock=$installerText.Substring($blockStart,$blockEnd-$blockStart)
+$guardStart=$installerText.IndexOf('if(($RecoverB0Partial -or $ExpectedPriorIntentSha256)')
+$guardEnd=$installerText.IndexOf("if("+[char]36+"Action -eq 'RefreshManifests'){",$guardStart)
+Assert ($guardStart -gt 0 -and $guardEnd -gt $guardStart)
+$upgradeBlock=$installerText.Substring($guardStart,$guardEnd-$guardStart)+$installerText.Substring($blockStart,$blockEnd-$blockStart)
 $script:transitionEvidence=@()
-foreach($scenario in @('oa-success','interrupted-oa','success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
+Check 'strict first hash preserves existing counters and snapshot across load' {
+    $f=Fixture;$record=Record $f
+    Set-StrictMode -Version 2
+    Assert ($PSVersionTable.PSVersion.Major -eq 5 -and $PSVersionTable.PSVersion.Minor -eq 1)
+    Assert (Get-PrMessageHashEvidence $record).valid
+    $script:PrHashMetrics=@{calls=9;calculations=8;cache_hits=1;elapsed_ms=5.0}
+    try{
+        Start-PrIntegritySnapshot
+        Assert (Get-PrMessageHashEvidence $record).valid
+        . (Join-Path $codeSource 'Message-Integrity.ps1')
+        Assert (Get-PrMessageHashEvidence $record).valid
+        Assert ($script:PrHashMetrics.calls -eq 11 -and $script:PrHashMetrics.calculations -eq 9 -and
+            $script:PrHashMetrics.cache_hits -eq 2 -and $script:PrHashMetrics.elapsed_ms -ge 5)
+        $record.payload.synthetic_test=$false
+        Assert (!(Get-PrMessageHashEvidence $record).valid)
+    }finally{Stop-PrIntegritySnapshot;$script:PrHashMetrics=$null}
+}
+foreach($scenario in @('gate-a','gate-restart','oa-success','interrupted-oa','success','bundle-failure','post-action-failure','idle-failure','interrupted-copy','interrupted-switch','wrong-action','wrong-state','restore-failure')){
+    if($GateOnly -and $scenario -notlike 'gate-*'){continue}
     Check ('first 0.4.13 upgrade has no trigger window '+$scenario) {
-        $office=$scenario -in @('oa-success','interrupted-oa')
+        $gate=$scenario -like 'gate-*'
+        $office=$scenario -in @('gate-restart','gate-a','oa-success','interrupted-oa')
         $env:COMPUTERNAME=if($office){'OFFICEASSIST'}else{$actualMachine}
         $f=Fixture
         $checkout=Join-Path $f.root 'changed-checkout'
         Copy-Item -LiteralPath $codeSource -Destination $checkout -Recurse
-        [IO.File]::AppendAllText((Join-Path $checkout 'low-token\Manager.Extensions.ps1'),"`r`n# checkout changed before upgrade")
+        if(!$gate){[IO.File]::AppendAllText((Join-Path $checkout 'low-token\Manager.Extensions.ps1'),"`r`n# checkout changed before upgrade")}
         $oldRoot=Join-Path $f.root 'BuyYourHome\PRMessaging\low-token\releases\0.4.13'
         $oldPkg=Join-Path $oldRoot 'low-token'
         New-Item -ItemType Directory -Path $oldPkg -Force|Out-Null
@@ -55,7 +77,7 @@ foreach($scenario in @('oa-success','interrupted-oa','success','bundle-failure',
         $reviewedHash=(Get-FileHash $newCli).Hash
         $script:operations=[System.Collections.Generic.List[object]]::new()
         $script:fixtureEnabled=$false;$script:fixtureStarts=0;$script:fixtureStructureReads=0
-        $script:fixtureAction=[pscustomobject]@{config=$oldConfigPath;Execute='host';Arguments=$oldConfigPath}
+        $script:fixtureAction=[pscustomobject]@{config=$oldConfigPath;WorkingDirectory='';Execute='host';Arguments=$oldConfigPath}
         function Record-TaskOperation($Operation){
             $script:operations.Add([pscustomobject]@{operation=$Operation;enabled=$script:fixtureEnabled})
             if($script:fixtureEnabled){$script:fixtureStarts++}
@@ -79,7 +101,7 @@ foreach($scenario in @('oa-success','interrupted-oa','success','bundle-failure',
         }
         function Start-ScheduledTask($TaskName){$script:fixtureStarts++;Record-TaskOperation 'Start'}
         function Wait-LtWorkerTaskIdle($TaskName){Record-TaskOperation 'WaitIdle';if($scenario -ceq 'idle-failure'){throw 'InjectedIdleFailure'}}
-        function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{config=$WorkerConfig;mode=$Mode;Execute='host';Arguments=$WorkerConfig}}
+        function New-LtWorkerTaskAction($Package,$WorkerConfig,$Mode){[pscustomobject]@{config=$WorkerConfig;WorkingDirectory='';mode=$Mode;Execute='host';Arguments=$WorkerConfig}}
         $installBundleBody=${function:Install-LtManagerBundle}
         function Install-LtManagerBundle($Source,$ReleaseRoot){
             if($scenario -ceq 'bundle-failure'){throw 'InjectedBundleFailure'}
@@ -106,6 +128,95 @@ foreach($scenario in @('oa-success','interrupted-oa','success','bundle-failure',
             $pkg=Join-Path $root 'low-token';$configPath=Join-Path $pkg 'config.json'
             $block=$upgradeBlock.Replace('$PSScriptRoot',("'"+(Join-Path $checkout 'low-token')+"'"))
             [string]$Action='UpgradeLive';$failure=$null;$answer=$null
+            $RecoverB0Partial=$false;$ExpectedPriorIntentSha256=''
+            if($gate){
+                # Execute only the base upgrade block with the same local mocks.
+                # Its .ps1 scope has no worker variables. Never run staged files.
+                $base='b0bd5edc9878c1ff1d54efd3ddf8c9aa8c5cde35'
+                $zip=Join-Path $f.root 'base.zip'
+                git -C (Split-Path (Split-Path $codeSource -Parent) -Parent) archive --format=zip --output=$zip ($base+':tools/pr-messaging') Message-Integrity.ps1 low-token/Install-LowTokenWorker.ps1
+                if($LASTEXITCODE){throw 'PriorSourceMissing'}
+                $priorDir=Join-Path $f.root 'b'
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                [IO.Compression.ZipFile]::ExtractToDirectory($zip,$priorDir)
+                $priorText=Get-Content (Join-Path $priorDir 'low-token\Install-LowTokenWorker.ps1') -Raw
+                $start=$priorText.IndexOf("if("+[char]36+"Action -in @('UpgradeLive','RecoverUpgrade'))")
+                $end=$priorText.IndexOf("if("+[char]36+"Action -eq 'Rollback')",$start)
+                Assert ($start -gt 0 -and $end -gt $start)
+                $oldLib=Join-Path $priorDir 'Message-Integrity.ps1'
+                $oldHash=(Get-FileHash $oldLib).Hash
+                Assert ($oldHash -ceq '8FE83D18E06AE84919213B9B730736C6813FC3CD97F863DCA99BF650DF2BD3D9')
+                $oldMedia=Join-Path $priorDir 'low-token'
+                foreach($key in $ReviewedFiles.Keys){
+                    if($key -like 'low-token\*'){
+                        $p=Join-Path $priorDir $key
+                        if($key -ne 'low-token\CliReview.ps1' -and !(Test-Path $p)){Copy-Item (Join-Path $checkout $key) $p}
+                    }
+                }
+                Copy-Item (Join-Path $checkout 'Manage-ProjectRoomMessage.ps1') $priorDir
+                Copy-Item (Join-Path $checkout 'low-token\installer') $oldMedia -Recurse
+                Copy-Item (Join-Path $checkout 'low-token\Manager.Extensions.ps1') $oldMedia
+                Copy-Item (Join-Path $checkout 'low-token\holds.json') $oldMedia
+                $prelude='$script:fixtureAction=$fixtureAction;$script:fixtureEnabled=$fixtureEnabled;$script:fixtureStructureReads=0;$script:operations=$operations;$script:fixtureStarts=0'+[char]10+'. "$PSScriptRoot\Common.ps1"'+[char]10+'Set-StrictMode -Version 2'+[char]10
+                $runner=Join-Path $oldMedia 'fixture.ps1'
+                [IO.File]::WriteAllText($runner,$prelude+"try{"+[char]10+$priorText.Substring($start,$end-$start)+[char]10+'}finally{$probe.action=$script:fixtureAction;$probe.starts=$script:fixtureStarts;$probe.enabled=$script:fixtureEnabled}')
+                $probe=@{}
+                $priorError=$null
+                try{
+                    & {
+                        $ReviewedFiles=$ReviewedFiles.Clone()
+                        $ReviewedFiles['Message-Integrity.ps1']=$oldHash
+                        $ReviewedFiles['manager-bundle\Message-Integrity.ps1']=$oldHash
+                        & $runner
+                    }|Out-Null
+                }catch{$priorError=$_}
+                Assert ($priorError.FullyQualifiedErrorId -like 'VariableIsUndefined*' -and $priorError.Exception.Message.Contains('PrHashMetrics')) ([string]$priorError)
+                Assert (!$probe.enabled -and $probe.starts -eq 0 -and $probe.action.config -ceq $oldConfigPath)
+                $script:fixtureAction=$probe.action
+                $parent=Split-Path $root
+                $intentPath=Join-Path $parent '0.4.14.upgrading.json'
+                $originalIntentHash=(Get-FileHash $intentPath).Hash
+                $ExpectedPriorIntentSha256=$originalIntentHash
+                $preserved=@{}
+                foreach($p in Get-ChildItem $root -Recurse -File){$preserved[$p.FullName.Substring($root.Length+1)]=(Get-FileHash $p.FullName).Hash}
+                Assert ($preserved.Count -eq 16 -and $preserved['low-token\holds.json'] -ieq $ExpectedHoldSha256)
+                Assert (!(Test-Path $configPath) -and !(Test-Path (Join-Path $root 'upgrade-verified.json')) -and !(Test-Path $old.cli_path))
+                Assert-LtDisabledAction $task (New-LtWorkerTaskAction $oldPkg $oldConfigPath Live)
+                $Action='RecoverUpgrade'
+                foreach($fault in 'no-opt-in','pin-only','wrong-pin','wrong-set','changed-copy'){
+                    $why=''
+                    try{
+                        & {
+                            $RecoverB0Partial=$fault -notin @('no-opt-in','pin-only')
+                            if($fault -eq 'no-opt-in'){$ExpectedPriorIntentSha256=''}
+                            if($fault -eq 'wrong-pin'){$ExpectedPriorIntentSha256='0'*64}
+                            if($fault -eq 'wrong-set'){$ReviewedSet='0'*64}
+                            if($fault -eq 'changed-copy'){
+                                $bad=Join-Path $root 'Message-Integrity.ps1'
+                                $bytes=[IO.File]::ReadAllBytes($bad)
+                                [IO.File]::AppendAllText($bad,'!')
+                            }
+                            try{& ([scriptblock]::Create($block))}finally{if($fault -eq 'changed-copy'){[IO.File]::WriteAllBytes($bad,$bytes)}}
+                        }|Out-Null
+                    }catch{$why=$_.Exception.Message}
+                    $expected=switch($fault){'pin-only'{'InvalidPartialRecoveryMode'}'wrong-pin'{'PriorPartialStateMismatch'}'changed-copy'{'InstalledReleaseMismatch Message-Integrity.ps1'}default{'UpgradeRecoveryIdentityMismatch'}}
+                    Assert ($why -ceq $expected) ("$fault rejected by "+$why)
+                    Assert ((Get-FileHash $intentPath).Hash -ceq $ExpectedPriorIntentSha256 -and !(Test-Path $configPath))
+                    Assert-LtDisabledAction $task (New-LtWorkerTaskAction $oldPkg $oldConfigPath Live)
+                }
+                $RecoverB0Partial=$true
+                if($scenario -ceq 'gate-restart'){
+                    # Simulate loss of the process immediately after the intent
+                    # swap, before the legacy partial directory is archived.
+                    $cut=$block.IndexOf('    if(!$recover){Write-LtJson $intentPath $intent}')
+                    Assert ($cut -gt 0)
+                    $partial=$block.Insert($cut,"return 'intent-swapped'"+[char]10)
+                    Assert ((& {Set-StrictMode -Version 2;& ([scriptblock]::Create($partial))}) -ceq 'intent-swapped')
+                    Assert ((Get-FileHash $intentPath).Hash -cne $ExpectedPriorIntentSha256 -and !(Test-Path $configPath))
+                    Assert-LtDisabledAction $task (New-LtWorkerTaskAction $oldPkg $oldConfigPath Live)
+                    $RecoverB0Partial=$false;$ExpectedPriorIntentSha256=''
+                }
+            }
             if($scenario -like 'interrupted-*'){
                 # Exit the disposable installer scope without running its catch.
                 # The exclusive handles are released. No rollback code runs.
@@ -128,8 +239,23 @@ foreach($scenario in @('oa-success','interrupted-oa','success','bundle-failure',
                     Assert ((Get-FileHash (Join-Path $root $evidencePath)).Hash -ceq $partialHash)
                 }finally{$ReviewedSet=$priorSet}
             }
-            try{$answer=(& ([scriptblock]::Create($block)))|ConvertFrom-Json}catch{$failure=$_.Exception.Message}
-            if($scenario -in @('success','oa-success') -or $scenario -like 'interrupted-*'){
+            try{
+                $answer=(& {
+                    if($office){Set-StrictMode -Version 2}
+                    & ([scriptblock]::Create($block))
+                })|ConvertFrom-Json
+            }catch{$failure=$_.Exception.Message;if($gate){throw ($failure+' '+$_.ScriptStackTrace)}}
+            if($gate){
+                Assert-LtDisabledAction $task (New-LtWorkerTaskAction $pkg $configPath Live)
+                $archive=@(Get-ChildItem $parent -Directory -Filter 'p*')
+                Assert ($archive.Count -eq 1 -and (Get-FileHash (Join-Path $parent '0.4.14.b0bd5edc.intent.json')).Hash -ceq $originalIntentHash)
+                foreach($key in $preserved.Keys){Assert ((Get-FileHash (Join-Path $archive[0].FullName $key)).Hash -ceq $preserved[$key]) $key}
+                foreach($key in $ReviewedFiles.Keys){Assert ((Get-FileHash (Join-Path $root $key)).Hash -ceq $ReviewedFiles[$key]) $key}
+                Assert ((Read-LtJson (Join-Path $root 'upgrade-verified.json')).intent_sha256 -ceq (Get-FileHash $intentPath).Hash)
+                Assert (!(CountSubmissions $f))
+                Assert (($script:operations|Where-Object operation -eq SetAction|Select-Object -Last 1).enabled -eq $false)
+            }
+            if($scenario -in @('gate-restart','gate-a','success','oa-success') -or $scenario -like 'interrupted-*'){
                 Assert (!$failure) ([string]$failure)
                 Assert ($script:fixtureAction.config -ceq $configPath)
                 Assert (Test-Path (Join-Path $root 'upgrade-verified.json'))

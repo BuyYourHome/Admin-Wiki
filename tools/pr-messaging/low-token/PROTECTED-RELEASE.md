@@ -1,6 +1,6 @@
 # Protected dispatcher media — 0.4.14 candidate only
 
-Base bba34b6d31cbfc98054f9253c8b9748c274cfae5. Hold for independent review.
+Base b0bd5edc9878c1ff1d54efd3ddf8c9aa8c5cde35. Hold for independent review.
 This revision supersedes the checkout and manifest steps in RELEASE-0.4.14.md.
 No scheduled start, migration or message is authorized by this document.
 
@@ -85,7 +85,7 @@ raw SHA-256 hex rows with LF, no trailing LF. Hash UTF-8 bytes without BOM.
 Use lowercase for the manifest-set digest. Candidate measurements follow.
 
 - Verifier C6E74B9BC0982D68F9BCB9723BABCA418419CCDE626A9F51CA6335090CEA5EA2
-- Code 38F13BC136F2377F4434A71B6734081D53F311AA016C6B3E97F88F2CC7804236
+- Code 92E3069ACFFE7F5CB029260EADF81C4896B256099578C246BEF36EF9143D0954
 - OA set 39f94a58c21a8e3a852e17251e09649e2e89530d712e3c9650162efee4d4f57f
 - doc-scan.json 26133B4B6E2C01D0819FAAD748DC5EBDA3DB41881D1B970D8C90E6ABD16EDAAC
 - email-monitor.json B1B6548949CE37C8C361357EF13D1C98DCCEED3849A5BA906469F6F1602307EF
@@ -137,6 +137,58 @@ of that identity or an administrator is outside this guarantee.
    Recovery to unbundled 0.4.13 requires separate review. This verifier does
    not expose Rollback or RestorePrevious. A separate approval is required
    for scheduling and subsequent natural-tick validation.
+
+## Gate A proposal for the failed b0bd5edc installation only
+
+Previous authorization cannot approve this correction. Obtain new approval
+for the exact corrective commit, verifier, executable set, OFFICEASSIST
+manifest set, existing hold digest and independently verified SHA-256 of
+the original 0.4.14.upgrading.json. Keep all local evidence outside Git.
+Do not execute the partial package or run UpgradeLive again.
+
+1. Use the protected media and independent bootstrap checks above. On
+   OFFICEASSIST as the normal user, verify effective permissions, the
+   registered signed Store CLI and current executable hash. Confirm the
+   old disabled 0.4.13 Live action and idle instances. Preserve evidence
+   hashes, owner, task XML and both reservations as described above.
+   Confirm holds.json exists in the partial low-token folder, with no new
+   config.json or upgrade-verified.json. The old missing CLI is not needed.
+2. Only after approval, use Windows PowerShell 5.1 from the newly reviewed
+   protected low-token media. Supply independently approved values below.
+   Never compute an approval from unverified local files.
+
+```powershell
+$ErrorActionPreference='Stop'
+$verifier=(Resolve-Path .\Verify-Release.ps1).Path
+if($approvedVerifier -notmatch '^[0-9a-fA-F]{64}$' -or
+   (Get-FileHash -LiteralPath $verifier).Hash -ine $approvedVerifier){throw 'VerifierMismatch'}
+$install=@{
+    Action='RecoverUpgrade'
+    RecoverB0Partial=$true
+    ExpectedPriorIntentSha256=$approvedPriorIntent
+    ExpectedHoldSha256=$approvedHolds
+    ExpectedMachine='OFFICEASSIST'
+    DispatcherTaskId='01a09d84-a309-7591-a790-e770fcb53dee'
+    LegacyAutomationId='officeassist-morning-email-summary-and-instruction-monitor'
+}
+& $verifier -ExpectedCodeSha256 $approvedCode -ExpectedSetSha256 $approvedSet -InstallArguments $install
+```
+
+3. The guarded transition checks the prior 15-file map, exact partial
+   inventory, unchanged intent fields and held evidence under maintenance
+   locks. It replaces the intent atomically, preserving the original as
+   0.4.14.b0bd5edc.intent.json. It archives the partial tree and restages
+   all files from approved media. Verify the backup and archive against
+   original hashes. Confirm the new intent, completion marker, config,
+   installed files, both hold bindings, signed CLI, owner, unchanged
+   journal, markers, CLI evidence, records and actual registered hidden
+   action, principal and schedule. Require Disabled and zero starts,
+   claims or submissions. Stop here. Never enable scheduling.
+4. Stop on any mismatch or interruption. Preserve all evidence. After
+   the intent swap a second interruption requires separate review of the
+   matching corrected intent and original backup. Only ordinary matching
+   RecoverUpgrade applies then, without either transition parameter.
+   Never delete, edit or reuse partial files.
 
 ## Interrupted UpgradeLive
 

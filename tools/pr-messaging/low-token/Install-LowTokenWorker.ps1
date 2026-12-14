@@ -11,6 +11,8 @@ param(
     [string]$DestinationTaskId,
     [string]$ExpectedManifestSha256,
     [string]$ExpectedValidationPayloadHash,
+    [switch]$RecoverB0Partial,
+    [string]$ExpectedPriorIntentSha256,
     [string]$ExpectedHoldSha256,
     [string]$ExpectedConfigSha256,
     [string]$ExpectedOwnerGeneration,
@@ -77,6 +79,7 @@ if($Action -eq 'Plan'){
     [ordered]@{schema_version=1;release=$release;action=$Action;machine=$ExpectedMachine;dispatcher_task_id=$DispatcherTaskId;task_name=$task;schedule='Every 60 seconds, 24/7';launcher='wscript.exe hidden window host';stage_changes_transport=$false;validation='One exact synthetic record before live promotion';active_embedded_fallback_exception=$embeddedFallbackException;exclusive_owner=$ownerPath;rollback='Remove only this worker and owner; preserve journals and central records; explicitly restore the prior dispatcher.'}|ConvertTo-Json -Depth 8
     return
 }
+if(($RecoverB0Partial -or $ExpectedPriorIntentSha256) -and ($Action -cne 'RecoverUpgrade' -or !$RecoverB0Partial)){throw 'InvalidPartialRecoveryMode'}
 if($env:COMPUTERNAME -cne $ExpectedMachine){throw 'InstallationMachineMismatch'}
 if($ExpectedMachine -ieq 'OFFICEASSIST' -and $Action -notin @('UpgradeLive','RecoverUpgrade','RefreshManifests')){throw 'HoldProtectedUpgradeRequired'}
 if($DispatcherTaskId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'){throw 'InvalidDispatcherTaskId'}
@@ -225,15 +228,61 @@ if($Action -in @('UpgradeLive','RecoverUpgrade')){
         files=@($ReviewedFiles.Keys|Sort-Object|ForEach-Object {$_+':'+$ReviewedFiles[$_]})
         task=$task;triggers=$scheduledBefore.triggers;settings=$scheduledBefore.settings;principal=$scheduledBefore.principal
     }
+    $replaceIntent=$false
     if($recover){
         $saved=Read-LtJson $intentPath
-        if(($saved|ConvertTo-Json -Depth 15 -Compress) -cne ($intent|ConvertTo-Json -Depth 15 -Compress)){throw 'UpgradeRecoveryIdentityMismatch'}
+        if(($saved|ConvertTo-Json -Depth 15 -Compress) -cne ($intent|ConvertTo-Json -Depth 15 -Compress)){
+            # Only the known b0bd5edc failure, before config publication. Require
+            # independent approval of the old intent bytes, plus exact media.
+            if(!$RecoverB0Partial -or !$onOld -or $ExpectedMachine -cne 'OFFICEASSIST' -or
+                $sourceRelease -cne '0.4.13' -or $ExpectedPriorIntentSha256 -notmatch '^[a-fA-F0-9]{64}$'){
+                throw 'UpgradeRecoveryIdentityMismatch'
+            }
+            $priorFiles=$ReviewedFiles.Clone()
+            foreach($key in 'Message-Integrity.ps1','manager-bundle\Message-Integrity.ps1'){
+                $priorFiles[$key]='8FE83D18E06AE84919213B9B730736C6813FC3CD97F863DCA99BF650DF2BD3D9'
+            }
+            $priorMap=@($priorFiles.Keys|Sort-Object|ForEach-Object {$_+':'+$priorFiles[$_]})
+            if((Get-LtSha256 ($priorMap -join [char]10)) -cne 'e7816c131445183ab43d58204ee5948f83e2d6272bda767cdf2906daecf078bf'){throw 'UnrecognizedPriorPackage'}
+            $prior=$intent|ConvertTo-Json -Depth 15|ConvertFrom-Json
+            $prior.files=$priorMap
+            if(($saved|ConvertTo-Json -Depth 15 -Compress) -cne ($prior|ConvertTo-Json -Depth 15 -Compress)){throw 'UpgradeRecoveryIdentityMismatch'}
+            $replaceIntent=$true
+        }elseif($RecoverB0Partial){throw 'PriorIntentNotPresent'}
     }
     $reviewedCli=Get-LtReviewedCli -StoreOnly:($ExpectedMachine -ceq 'OFFICEASSIST')
     Wait-LtWorkerTaskIdle $task
     Assert-LtDisabledAction $task $scheduled.Actions
     $workerLock=[IO.File]::Open((Join-Path $oldCfg.state_directory 'worker.lock'),'OpenOrCreate','ReadWrite','None')
     try{
+    if($replaceIntent){
+        Assert-LtDisabledAction $task $oldAction
+        $backup=Join-Path $parent '0.4.14.b0bd5edc.intent.json'
+        if((Test-Path -LiteralPath $backup) -or (Test-Path -LiteralPath $configPath) -or
+            (Test-Path -LiteralPath $completePath) -or (Get-FileHash -LiteralPath $intentPath).Hash -ine $ExpectedPriorIntentSha256){
+            throw 'PriorPartialStateMismatch'
+        }
+        Assert-LtInstalledMedia $root $priorFiles
+        $expectedPaths=@($priorFiles.Keys)+@('low-token\holds.json')
+        $inventory=@(Get-ChildItem -LiteralPath $root -Recurse -Force -ErrorAction Stop)
+        foreach($item in $inventory){
+            Assert-TrustedPath $item.FullName
+            if(!$item.PSIsContainer -and $item.FullName.Substring($root.Length+1) -cnotin $expectedPaths){throw 'UnexpectedPartialFile'}
+        }
+        if(@($inventory|Where-Object {!$_.PSIsContainer}).Count -ne $expectedPaths.Count){throw 'IncompletePartialPackage'}
+        $priorRows=@(Read-LtHolds $oldCfg $pkg)
+        $records=foreach($row in $priorRows){Read-LtJson (Join-Path $queue ('records\'+$row.message_id+'.json'))}
+        Assert-LtHoldEvidence $oldCfg $priorRows (Read-LtJson (Join-Path $state 'journal.json')) $records
+        # Atomic local intent replacement with backup. After this point a
+        # second interruption uses ordinary matching-intent RecoverUpgrade.
+        $next=Join-Path $parent ([guid]::NewGuid().ToString('N')+'.tmp')
+        Write-LtJson $next $intent
+        Assert-TrustedPath $next
+        $nextHash=(Get-FileHash -LiteralPath $next).Hash
+        [IO.File]::Replace($next,$intentPath,$backup)
+        if((Get-FileHash -LiteralPath $backup).Hash -ine $ExpectedPriorIntentSha256 -or
+            (Get-FileHash -LiteralPath $intentPath).Hash -cne $nextHash){throw 'IntentReplacementMismatch'}
+    }
     if(!$recover){Write-LtJson $intentPath $intent}
     if(!$onOld){Restore-LtDisabledAction $task $oldAction 'InterruptedUpgrade'}
     if($recover -and (Test-Path -LiteralPath $root)){

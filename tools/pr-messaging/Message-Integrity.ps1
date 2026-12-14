@@ -2,6 +2,11 @@
 # Preserve JSON token order/numeric spelling; translate ONLY five HTML escapes
 # inside string tokens. Escaped backslashes are consumed as units, so literal
 # text such as \\u0027 is never interpreted as an apostrophe.
+# Installers can reach the hash functions before any worker starts. Preserve
+# instrumentation and active snapshots when this library is loaded again.
+if(!(Test-Path Variable:script:PrHashMetrics)){$script:PrHashMetrics=$null}
+if(!(Test-Path Variable:script:PrIntegritySnapshot)){$script:PrIntegritySnapshot=$null}
+
 function Convert-PrMessageJsonEscaping([string]$Json,[bool]$Html) {
     [regex]::Replace($Json, '"(?:\\.|[^"\\])*"', [Text.RegularExpressions.MatchEvaluator]{
         param($token)
