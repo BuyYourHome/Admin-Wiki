@@ -66,7 +66,9 @@ function Invoke-Manager([string]$Action,[hashtable]$Extra=@{}) {
     foreach($k in $Extra.Keys){$argv+=@("-$k",[string]$Extra[$k])}
     $managerBound=if($cfg.release -in @('0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14')){if($Action -ceq 'List'){60}else{120}}else{if($Action -ceq 'List'){25}else{15}}
     $callWatch=[Diagnostics.Stopwatch]::StartNew()
-    try{$p=Invoke-LtProcess $cfg.powershell_path $argv ([Math]::Min($managerBound,$left))}
+    $invocation=@{}
+    if($Action -eq 'ConditionalClaim' -and $claimNonce){$invocation.ClaimNonce=$claimNonce}
+    try{$p=Invoke-LtProcess $cfg.powershell_path $argv ([Math]::Min($managerBound,$left)) @invocation}
     finally{$health.diagnostics.manager_calls+=@{action=$Action;elapsed_ms=$callWatch.ElapsedMilliseconds;started_elapsed_ms=($watch.ElapsedMilliseconds-$callWatch.ElapsedMilliseconds)}}
     if($p.timed_out){throw 'ManagerTimeoutUncertain'}
     if($p.exit_code -ne 0){throw ('ManagerFailed: '+$p.stderr)}
@@ -251,6 +253,13 @@ try {
         # codex queue serializes behind an existing turn. No desktop status connection.
         # The journal plus the manager's locked same-destination check serialize our work.
         $entry=New-JournalEntry $r ('lt-'+[guid]::NewGuid().ToString('N')) 'planned'
+        # Only this process can supply the fresh preimage. A restarted worker
+        # never reconstructs it from the saved plan or a CLI result.
+        $claimNonce=$null
+        if($holds.Count){
+            $claimNonce=[guid]::NewGuid().ToString('N')
+            $entry|Add-Member claim_nonce_sha256 (Get-LtSha256 $claimNonce)
+        }
         $journal.entries+=@($entry);Save-Journal
         Invoke-CrashTestPause 'AfterPlan'
         if($FailurePoint -eq 'AfterPlan'){throw 'InjectedAfterPlan'}

@@ -40,7 +40,11 @@ results use create-only cli-<attempt_id>.json files in the state directory.
 The original last-cli-result.json remains evidence. An unrelated result
 leaves an interrupted planned or claimed entry unresolved and blocks that
 destination. Other destinations remain subject to their normal checks.
-Never clear evidence to enable a retry.
+Never clear evidence to enable a retry. For a new OA plan, the worker
+persists a nonce digest and passes the nonce only to its claim process.
+A restarted process cannot derive the nonce from the journal. The manager
+checks active journal reservations under the lock for all action casings.
+This control assumes the trusted worker account and process are intact.
 
 The expected preflight evidence is a planned Capital One entry with no
 marker and zero central attempts or just the matching Pending attempt.
@@ -81,7 +85,7 @@ raw SHA-256 hex rows with LF, no trailing LF. Hash UTF-8 bytes without BOM.
 Use lowercase for the manifest-set digest. Candidate measurements follow.
 
 - Verifier C6E74B9BC0982D68F9BCB9723BABCA418419CCDE626A9F51CA6335090CEA5EA2
-- Code 47CC25C0BBA34B99C461DED4BAE7BEA51DE8FF452368F129662B92903906DB06
+- Code 38F13BC136F2377F4434A71B6734081D53F311AA016C6B3E97F88F2CC7804236
 - OA set 39f94a58c21a8e3a852e17251e09649e2e89530d712e3c9650162efee4d4f57f
 - doc-scan.json 26133B4B6E2C01D0819FAAD748DC5EBDA3DB41881D1B970D8C90E6ABD16EDAAC
 - email-monitor.json B1B6548949CE37C8C361357EF13D1C98DCCEED3849A5BA906469F6F1602307EF

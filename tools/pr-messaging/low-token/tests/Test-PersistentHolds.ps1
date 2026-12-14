@@ -113,7 +113,7 @@ try{
             $o.mode='Live';Write-LtJson (Get-LtTransportOwnerPath $f.queue) $o
             $jp=Join-Path $f.state 'journal.json'
             $j=Read-LtJson $jp
-            $j.entries+=@(@{phase=$phase;message_id=$fourth.message_id;dispatch_id=$fourth.dispatch_id;destination_task_id=$dest;attempt_id='interrupted-id';payload_hash=$fourth.payload_hash;outcome=$null;submission_started_at_utc=$null;submission_completed_at_utc=$null;submission_evidence=$null})
+            $j.entries+=@(@{phase=$phase;claim_nonce_sha256=(Get-LtSha256 ([guid]::NewGuid().ToString('N')));message_id=$fourth.message_id;dispatch_id=$fourth.dispatch_id;destination_task_id=$dest;attempt_id='interrupted-id';payload_hash=$fourth.payload_hash;outcome=$null;submission_started_at_utc=$null;submission_completed_at_utc=$null;submission_evidence=$null})
             Write-LtJson $jp $j
             $before=Get-LtVersion (Read-LtJson $jp).entries
             $hashes=@{}
@@ -123,6 +123,9 @@ try{
                 $d=Tick $f Drain
                 Assert ($d.status -ceq 'DrainComplete' -and @($d.candidates|Where-Object {$_.message_id -ceq $peer.message_id -and $_.reason -ceq 'DestinationOutstanding'}).Count -eq 1)
                 Assert-Denied $f $peer.message_id 'peer-attempt' ConditionalClaim DestinationOutstanding
+                Assert-Denied $f $peer.message_id 'peer-attempt' conditionalclaim DestinationOutstanding
+                $sameError=if($phase -ceq 'planned'){'UnprovenCurrentPlan'}else{'ClaimJournalMismatch'}
+                Assert-Denied $f $fourth.message_id 'interrupted-id' CONDITIONALCLAIM $sameError
                 $h=Tick $f
                 Assert ($h.status -ceq 'TickComplete' -and @($h.attention|Where-Object reason -ceq SubmissionResultInconclusive).Count -eq 1) ($h|ConvertTo-Json -Depth 4 -Compress)
                 Assert ((CountSubmissions $f) -eq 1 -and (Record $f).attempt_count -eq 1)

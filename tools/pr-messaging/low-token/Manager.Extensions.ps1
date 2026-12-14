@@ -350,12 +350,16 @@ function Assert-LtLockedHolds($Target){
     $records=foreach($row in $rows){Read-Record (Get-RecordPath -Root $QueuePath -Id $row.message_id)}
     $journal=Read-LtJson (Join-Path $config.state_directory 'journal.json')
     Assert-LtHoldEvidence $config $rows $journal $records
-    if($Action -ceq 'ConditionalClaim'){
+    if($Action -eq 'ConditionalClaim'){
         Assert-LtJournalDestination $journal $AttemptId $Target.destination.task_id
         $same=@($journal.entries|Where-Object attempt_id -IEQ $AttemptId)
         if($same.Count -and ($same.Count -ne 1 -or $same[0].message_id -cne $Target.message_id -or
             $same[0].phase -cne 'planned' -or $same[0].payload_hash -cne $Target.payload_hash -or
             $same[0].destination_task_id -cne $Target.destination.task_id)){throw 'ClaimJournalMismatch'}
+        if($same.Count -and ($env:BYH_LT_CLAIM_NONCE -cnotmatch '^[a-f0-9]{32}$' -or
+            !$env:BYH_LT_CLAIM_NONCE -or $same[0].claim_nonce_sha256 -cne (Get-LtSha256 $env:BYH_LT_CLAIM_NONCE))){
+            throw 'UnprovenCurrentPlan'
+        }
     }
 }
 function Assert-LtLockedRecovery($Record,$Attempt){
