@@ -204,8 +204,9 @@ try {
             Assert-LtId $entry.message_id;Assert-LtId $entry.attempt_id;Assert-LtUuid $entry.destination_task_id
             if($entry.payload_hash -cnotmatch '^[0-9a-f]{64}$' -or $entry.phase -notin @('planned','claimed','submission_started','submitted','awaiting_completion','unresolved','closed') -or $keys.ContainsKey($entry.attempt_id)){throw 'JournalCorrupt'}
             $keys[$entry.attempt_id]=$true
+            if($entry.phase -ceq 'closed'){$health.journal_closed_skipped++;continue}
             if(Test-LtHeld $holds $entry.message_id $entry.attempt_id $entry.destination_task_id $null){continue}
-            if($entry.phase -ceq 'closed'){$health.journal_closed_skipped++}else{$activeJournalEntries.Add($entry)}
+            $activeJournalEntries.Add($entry)
         }
         foreach($entry in @($activeJournalEntries)){
             if($watch.Elapsed.TotalSeconds -gt $cfg.max_tick_seconds-5){throw 'TickBudgetExhausted'}
@@ -225,6 +226,14 @@ try {
         if($script:centralRecordChanged){$records=@(Invoke-Manager 'List' @{DestinationMachine=$env:COMPUTERNAME})}
     }
     Set-LtPhase 'candidate_evaluation';Save-LtCheckpoint
+    # Snapshot after recovery, including held and newly reconciled entries.
+    # Rejected claims close their plan. A successful claim ends this pass.
+    $outstandingTasks=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if($journal){
+        foreach($je in $journal.entries){
+            if($je.phase -ne 'closed'){[void]$outstandingTasks.Add([string]$je.destination_task_id)}
+        }
+    }
     Start-PrIntegritySnapshot
     $integrityCachePath=Join-Path $cfg.state_directory 'integrity-cache.json'
     $integrityCache=Get-LtIntegrityValidityIndex $records $integrityCachePath $env:COMPUTERNAME $health.sid
@@ -233,6 +242,7 @@ try {
     $health.diagnostics.integrity_cache=[ordered]@{authoritative=$false;entries=$integrityCache.entries;hits=$integrityCache.cache_hits;calculations=$integrityCache.calculations}
     $scoped=@(if($MessageId){$records|Where-Object message_id -CEQ $MessageId}else{$records|Where-Object {$_.destination.machine -ceq $env:COMPUTERNAME -and $_.state -in @('Queued','Delivery Ambiguous')}})
     if($MessageId -and $scoped.Count -ne 1){$health.attention+=@{message_id=$MessageId;reason='MissingOrDuplicateTarget'}}
+    $nextCheckpoint=0
     foreach($r in @(Get-LtOrderedCandidates $scoped)){
         $candidateWatch=[Diagnostics.Stopwatch]::StartNew();$candidateHashes=$script:PrHashMetrics.calls
         $evaluationMode=if($Mode -eq 'Validation'){'Validation'}else{'Live'}
@@ -240,10 +250,14 @@ try {
         if($cfg.release -in @('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.10','0.4.11','0.4.12','0.4.13','0.4.14') -and !(Test-LtPinnedDestination $cfg $r.destination)){$reason='DestinationNotPinned'}
         if($Mode -ceq 'Canary'){Assert-LtCanaryRecord $r; if($cfg.payload_hash -cne $r.payload_hash){throw 'CanaryPinnedHashMismatch'}}
         if($r.destination.task_id -ceq $cfg.dispatcher_task_id){$reason='SelfNotificationForbidden'}
-        if($journal -and @($journal.entries|Where-Object {$_.phase -ne 'closed' -and $_.destination_task_id -ceq $r.destination.task_id}).Count){$reason='DestinationOutstanding'}
+        if($outstandingTasks.Contains([string]$r.destination.task_id)){$reason='DestinationOutstanding'}
         if(Test-LtHeld $holds $r.message_id $null $r.destination.task_id $r.destination.project_room){$reason='PersistentDestinationHold'}
         $health.candidates+=@{message_id=$r.message_id;state=$r.state;reason=$reason;elapsed_ms=$candidateWatch.ElapsedMilliseconds;hash_checks=($script:PrHashMetrics.calls-$candidateHashes)}
-        Save-LtCheckpoint
+        # Keep full diagnostics, but bound rewrites of the growing candidate list.
+        if($watch.ElapsedMilliseconds -ge $nextCheckpoint){
+            Save-LtCheckpoint
+            $nextCheckpoint=$watch.ElapsedMilliseconds+1000
+        }
         if($Mode -notin @('Validation','Canary','Live') -or $reason -cne 'Eligible' -or $health.claims -ge 1){continue}
         if($Mode -ceq 'Canary'){Assert-LtCanaryRecord $r -ForSubmission}
         $health.diagnostics.before_conditional_claim+=@{elapsed_ms=$watch.ElapsedMilliseconds;remaining_ms=($cfg.max_tick_seconds*1000-$watch.ElapsedMilliseconds);hash_checks=$script:PrHashMetrics.calls}

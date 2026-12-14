@@ -270,7 +270,11 @@ if ($Action -eq "Health") {
 if (-not (Test-Path -LiteralPath $QueuePath)) { throw "Central PR messaging host is unavailable: $QueuePath" }
 
 if ($Action -eq "List") {
-    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+    # List already has each full path. Open directly without another metadata probe.
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object {
+        [IO.File]::ReadAllText($_.FullName,$utf8) | ConvertFrom-Json
+    })
     if (-not [string]::IsNullOrWhiteSpace($DestinationMachine)) { $items = @($items | Where-Object { $_.destination.machine -eq $DestinationMachine }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationProjectRoom)) { $items = @($items | Where-Object { $_.destination.project_room -eq $DestinationProjectRoom }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationTaskId)) { $items = @($items | Where-Object { $_.destination.task_id -eq $DestinationTaskId }) }

@@ -38,7 +38,17 @@ foreach($scenario in @('gate-a','gate-restart','oa-success','interrupted-oa','su
         $env:COMPUTERNAME=if($office){'OFFICEASSIST'}else{$actualMachine}
         $f=Fixture
         $checkout=Join-Path $f.root 'changed-checkout'
-        Copy-Item -LiteralPath $codeSource -Destination $checkout -Recurse
+        if($gate){
+            # This specific b0 recovery is pinned to historical Gate A media.
+            # Keep testing the installer guard against those exact bytes.
+            $media=Join-Path $f.root 'gate.zip'
+            git -C (Split-Path (Split-Path $codeSource -Parent) -Parent) archive --format=zip --output=$media '0803bcf575423ce1ae7e6acf438a57f78020ad8a:tools/pr-messaging' '*.ps1' '*.vbs' ':(exclude)**/tests/**'
+            Assert ($LASTEXITCODE -eq 0) 'Gate A media unavailable'
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($media,$checkout)
+        }else{
+            Copy-Item -LiteralPath $codeSource -Destination $checkout -Recurse
+        }
         if(!$gate){[IO.File]::AppendAllText((Join-Path $checkout 'low-token\Manager.Extensions.ps1'),"`r`n# checkout changed before upgrade")}
         $oldRoot=Join-Path $f.root 'BuyYourHome\PRMessaging\low-token\releases\0.4.13'
         $oldPkg=Join-Path $oldRoot 'low-token'
