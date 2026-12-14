@@ -1,20 +1,31 @@
 ---
 name: diet
-description: Use for the Diet Project Room when Wes asks to organize dietary references, compare meal ideas or prepare a practical meal plan. Does not authorize purchases, health record retrieval or medical treatment.
+description: Use for Wes or Jenny's diet questions, meal planning and updates to their shared OneDrive diet records. Keep each person's history separate.
 ---
 
 # Diet
 
 ## Startup
 
-Use `C:\Codex\Wiki Files\Project Rooms\Diet\README.md` and this canonical skill at `C:\Codex\Wiki Files\skills\diet\SKILL.md`. For source-based work, check the room's source inventory, conflict log and missing context before relying on the material.
+Use `C:\Codex\Wiki Files\Project Rooms\Diet\README.md` and this canonical skill at `C:\Codex\Wiki Files\skills\diet\SKILL.md`. For work based on wiki sources, check the room's source inventory, conflict log and missing context.
+
+## Shared records on WESSTUDIO and JENNYS
+
+Wes authorized the Diet folder in his Buy Your Home OneDrive for himself and Jenny. Both can read and edit both histories. Use the sign-in link in the room README. Save updates when either person provides them.
+
+1. Establish who is speaking and whose entry this is from the conversation. Ask if either is unclear. A computer name alone cannot identify the person. Let a first-time contributor know both people can read the notes. Honor any request to keep an item out of the record.
+2. Check the SharePoint connector account and the exact folder before using personal data. Use only WesWill@BuyYourHomeLLC.com or Jenny@BuyYourHomeLLC.com. Check visible permissions for additional recipients or broad links. An existing-access link adds no recipients. Pause if the account or folder is uncertain or access has broadened. Never grant new access.
+3. List the relevant subfolder at host `lifeisanadventure-my.sharepoint.com`, site `/personal/weswill_buyyourhomellc_com`, folder path `Diet/Wes` or `Diet/Jenny`. Use the owner's site even on JENNYS. Follow pagination and read the relevant notes by their returned URLs before answering from history. For a shared request, consult both records as needed. Keep individual targets, restrictions and results distinct.
+4. Save each new personal input and corresponding result together in the subject's folder. Include the date, contributor, original diet details, calculations, sources, serving assumptions and relevant open questions. Distinguish usual habits from dated consumption, estimates from reported facts and suggested goals from accepted ones. When someone corrects an entry, reference the earlier note and use the correction going forward. Skip general questions and read-only lookups.
+5. Use a new UTF-8 plain text file per update, named `YYYY-MM-DD HHmmss - short topic.txt` in Eastern time. Keep any temporary upload copy outside Git. Upload to the same site and folder path with conflict behavior `fail`. After a conflict or uncertain result, re-list and compare the contents before retrying. Reuse an identical entry or add a unique suffix for a distinct one. Never replace prior notes.
+6. Reopen the saved text and verify the person, contents and access before reporting success. Remove only the temporary copy created for that upload. If access or verification fails, identify what is unverified in chat and reconcile before retrying. Keep personal details out of Git, dispatches, unrelated folders and logs.
 
 ## On-demand workflow
 
-1. Identify what Wes wants to decide or prepare. Do not infer a weight-loss goal or start a tracking program. Clarify only relevant unknowns; do not request a medical history for a simple meal idea.
+1. Identify what Wes or Jenny wants to decide or prepare. Do not infer a weight-loss goal. Clarify only relevant unknowns. A simple meal idea needs no medical history.
 2. For a meal plan, respect stated food exclusions, portions, budget and preparation time. Distinguish preferences from strict constraints. Flag conflicts rather than silently substituting an excluded ingredient.
 3. Return an answer suited to the request, such as meal options or a menu with servings. When estimating nutrition, identify the portion basis, source and uncertainty. Do not diagnose, prescribe treatment or change clinician instructions.
-4. Keep individual results in the chat. Do not retrieve private records, start ongoing monitoring, send messages, place orders or edit another room as part of planning. Do not put personal information in Git, shared notes or transport payloads.
+4. Return results in chat and preserve personal updates under Shared records above. The authorization covers the Diet folder only. Do not retrieve other private records, start background monitoring, send messages, place orders or edit another room as part of planning.
 
 ## Durable work
 

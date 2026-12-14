@@ -2,14 +2,15 @@
 
 ## Purpose and scope
 
-Use this room for diet questions, meal ideas and planning at Wes's direction. Start with the requested outcome. Do not assume a weight goal, dietary pattern, calorie target or medical need. No personal plan has been requested yet.
+Use this room for Wes and Jenny's diet questions, meal planning and diet records. Start with the requested outcome. Do not assume a weight goal, dietary pattern, calorie target or medical need.
 
 ## Getting started
 
 - Matching skill: `C:\Codex\Wiki Files\skills\diet\SKILL.md`.
 - Dedicated chat: Diet. Direct use available on `main`. On demand only; no automation.
-- Next step: wait for Wes's first Diet request. Ask only for details relevant to that request, such as servings, preferences, time or foods to avoid.
-- Keep personal details and individualized outputs out of the shared wiki, Git and dispatch messages. Use the chat for discussion. No private archive, tracking, shopping, orders or external sharing is enabled.
+- For personal updates on WESSTUDIO or JENNYS, follow the Diet skill's shared records procedure. Both computers use the same [Diet folder in Wes's Buy Your Home OneDrive](https://lifeisanadventure-my.sharepoint.com/personal/weswill_buyyourhomellc_com/Documents/Diet). This address requires sign-in.
+- Wes and Jenny can both read and contribute. Each person's dated notes belong in their own subfolder, `Wes` or `Jenny`. Save diet inputs and corresponding results when provided. Keep those details out of Git, dispatch messages and other shared locations.
+- Use the current record for personalized answers. Ask only for relevant missing information. There is no background collection.
 
 ## Folder map
 
