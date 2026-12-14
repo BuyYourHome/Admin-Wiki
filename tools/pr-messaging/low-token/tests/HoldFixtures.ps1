@@ -29,10 +29,10 @@ function Initialize-HoldFixture($f,$variant='absent'){
         }
         $entry=[ordered]@{message_id=$id;dispatch_id=$id;attempt_id=$att;destination_task_id=$taskId;payload_hash=$r.payload_hash;phase='planned';outcome=$null;submission_started_at_utc=$null;submission_completed_at_utc=$null;submission_evidence=$null;adapter_release='0.4.13'}
         if($i){
-            $entry.phase='submitted';$entry.submission_started_at_utc='2026-10-08T00:00:01Z';$entry.submission_completed_at_utc='2026-10-08T00:00:02Z'
-            $entry.submission_evidence=@{queue_acknowledged=$true;submitted=$true}
+            $entry.phase='submitted';$entry.outcome='QueuedAwaitingReceipt';$entry.submission_started_at_utc='2026-10-08T00:00:01Z';$entry.submission_completed_at_utc='2026-10-08T00:00:02Z'
+            $entry.submission_evidence=@{queue_acknowledged=$true;accepted=$false;submission_marker_present=$true}
             $marker=Get-LtSubmissionMarkerPath $f.state $id $att
-            Write-LtJson $marker @{message_id=$id;attempt_id=$att;submitted=$true}
+            Write-LtJson $marker @{message_id=$id;attempt_id=$att;arguments=@('queue','--thread',$taskId,'--message',('synthetic '+$r.payload_hash))}
             $hashes+=@($marker)
             if($variant -eq 'conflict'){
                 $last=Join-Path $f.state 'last-cli-result.json'

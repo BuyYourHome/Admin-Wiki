@@ -556,6 +556,32 @@ function Assert-LtHoldEvidence($Config,$Holds,$Journal,$Records){
             (!$attempts.Count -and ($h.disposition -cne 'claim outcome unknown' -or $item.attempt_count -ne 0)) -or
             ($attempts.Count -and ($attempts[0].attempt_id -cne $h.attempt_id -or $attempts[0].transport_owner -cne $h.owner -or
              $attempts[0].transport_generation -cne $h.generation))){throw 'HoldAttemptMismatch'}
+        if($item.receipt -or $item.result -or $item.attempt_count -ne $attempts.Count -or
+            ($attempts.Count -and ($attempts[0].outcome -cne 'Pending' -or $attempts[0].completed_at_utc -or $item.state -cne 'Delivery Attempted')) -or
+            (!$attempts.Count -and $item.state -cne 'Queued')){throw 'HoldCentralConflict'}
+        $marker=Get-LtSubmissionMarkerPath $Config.state_directory $h.message_id $h.attempt_id
+        Assert-LtUnder $marker $Config.state_directory
+        if($h.disposition -ceq 'submitted, not accepted'){
+            $evidence=$j[0].submission_evidence
+            if($j[0].phase -cne 'submitted' -or $j[0].outcome -cne 'QueuedAwaitingReceipt' -or
+                $evidence.queue_acknowledged -isnot [bool] -or !$evidence.queue_acknowledged -or
+                $evidence.accepted -isnot [bool] -or $evidence.accepted -or !$evidence.submission_marker_present -or
+                !(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'HoldSubmissionConflict'}
+            $proof=Read-LtJson $marker
+            if($proof.message_id -cne $h.message_id -or $proof.attempt_id -cne $h.attempt_id -or
+                $proof.arguments[2] -cne $h.task_id -or !$proof.arguments[4].Contains($h.payload_hash)){throw 'HoldMarkerMismatch'}
+        }else{
+            if($j[0].phase -cne 'planned' -or $j[0].outcome -or $j[0].submission_started_at_utc -or
+                $j[0].submission_completed_at_utc -or $j[0].submission_evidence -or
+                (Test-Path -LiteralPath $marker)){throw 'HoldPlanningConflict'}
+        }
+    }
+}
+function Assert-LtJournalDestination($Journal,$Attempt,$Task){
+    foreach($other in $Journal.entries){
+        if($other.destination_task_id -ieq $Task -and $other.attempt_id -cne $Attempt -and $other.phase -cne 'closed'){
+            throw 'DestinationOutstanding'
+        }
     }
 }
 function Assert-LtAdapterHolds($Config,$Directory,$Id,$Attempt,$Task){
@@ -563,7 +589,9 @@ function Assert-LtAdapterHolds($Config,$Directory,$Id,$Attempt,$Task){
     if(Test-LtHeld $rows $Id $Attempt $Task $null){throw 'PersistentDestinationHold'}
     if($rows.Count){
         $records=foreach($row in $rows){& $Config.manager_path -Action Get -MessageId $row.message_id -QueuePath $Config.queue_path|ConvertFrom-Json}
-        Assert-LtHoldEvidence $Config $rows (Read-LtJson (Join-Path $Config.state_directory 'journal.json')) $records
+        $journal=Read-LtJson (Join-Path $Config.state_directory 'journal.json')
+        Assert-LtHoldEvidence $Config $rows $journal $records
+        Assert-LtJournalDestination $journal $Attempt $Task
     }
 }
 

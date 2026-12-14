@@ -348,7 +348,15 @@ function Assert-LtLockedHolds($Target){
     $rows=@(Read-LtHolds $config (Split-Path -Parent $WorkerConfigPath))
     if(Test-LtHeld $rows $MessageId $AttemptId $Target.destination.task_id $Target.destination.project_room){throw 'PersistentDestinationHold'}
     $records=foreach($row in $rows){Read-Record (Get-RecordPath -Root $QueuePath -Id $row.message_id)}
-    Assert-LtHoldEvidence $config $rows (Read-LtJson (Join-Path $config.state_directory 'journal.json')) $records
+    $journal=Read-LtJson (Join-Path $config.state_directory 'journal.json')
+    Assert-LtHoldEvidence $config $rows $journal $records
+    if($Action -ceq 'ConditionalClaim'){
+        Assert-LtJournalDestination $journal $AttemptId $Target.destination.task_id
+        $same=@($journal.entries|Where-Object attempt_id -IEQ $AttemptId)
+        if($same.Count -and ($same.Count -ne 1 -or $same[0].message_id -cne $Target.message_id -or
+            $same[0].phase -cne 'planned' -or $same[0].payload_hash -cne $Target.payload_hash -or
+            $same[0].destination_task_id -cne $Target.destination.task_id)){throw 'ClaimJournalMismatch'}
+    }
 }
 function Assert-LtLockedRecovery($Record,$Attempt){
     if(!$ExpectedVersion -or $Record.authoritative -ne $true -or $Record.state -cne 'Delivery Attempted' -or

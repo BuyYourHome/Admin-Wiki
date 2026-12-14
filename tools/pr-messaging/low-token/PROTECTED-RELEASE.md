@@ -37,8 +37,17 @@ review. Never infer non-delivery, replay, issue a receipt or return to a worker
 without these guards. Any release of either reservation requires a separately
 reviewed change. Other destinations retain their normal gates. New OA CLI
 results use create-only cli-<attempt_id>.json files in the state directory.
-The old last-cli-result.json remains evidence and may still block recovery of
-another ambiguous submission. Never clear it to enable a retry.
+The original last-cli-result.json remains evidence. An unrelated result
+leaves an interrupted planned or claimed entry unresolved and blocks that
+destination. Other destinations remain subject to their normal checks.
+Never clear evidence to enable a retry.
+
+The expected preflight evidence is a planned Capital One entry with no
+marker and zero central attempts or just the matching Pending attempt.
+Doc Scan requires the matching Pending attempt, submitted journal entry,
+QueuedAwaitingReceipt outcome, queue acknowledgment and exact marker.
+Both require no receipt or result. Stop if actual evidence differs. Do
+not adapt the evidence to the fixture or manufacture missing fields.
 
 ## Trust and reproducible verification
 
@@ -72,7 +81,7 @@ raw SHA-256 hex rows with LF, no trailing LF. Hash UTF-8 bytes without BOM.
 Use lowercase for the manifest-set digest. Candidate measurements follow.
 
 - Verifier C6E74B9BC0982D68F9BCB9723BABCA418419CCDE626A9F51CA6335090CEA5EA2
-- Code 9EC5FA61184D680C39276F59BEA2F546F5B0B15252646AEC75AD378CE69206BE
+- Code 47CC25C0BBA34B99C461DED4BAE7BEA51DE8FF452368F129662B92903906DB06
 - OA set 39f94a58c21a8e3a852e17251e09649e2e89530d712e3c9650162efee4d4f57f
 - doc-scan.json 26133B4B6E2C01D0819FAAD748DC5EBDA3DB41881D1B970D8C90E6ABD16EDAAC
 - email-monitor.json B1B6548949CE37C8C361357EF13D1C98DCCEED3849A5BA906469F6F1602307EF

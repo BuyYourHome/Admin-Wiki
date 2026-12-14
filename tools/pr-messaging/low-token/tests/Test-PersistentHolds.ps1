@@ -82,6 +82,55 @@ try{
             }
         }
     }
+    foreach($phase in 'planned','claimed'){
+        Check ("preserved unrelated CLI result isolates interrupted "+$phase){
+            $f=Fixture;Initialize-HoldFixture $f conflict
+            $cfg=Read-LtJson $f.config
+            $dest='44444444-4444-4444-8444-444444444444'
+            $fourth=Record $f
+            $fourth.message_id='interrupted-other';$fourth.dispatch_id=$fourth.message_id
+            $fourth.destination.task_id=$dest;$fourth.destination.project_room='Interrupted'
+            $fourth.payload_hash=Get-LtPayloadHash $fourth
+            $cfg.destinations+=@($fourth.destination)
+            Write-LtJson $f.config $cfg
+            $client=Read-LtJson $f.client
+            $client.registrations+=@(@{task_id=$dest;project_room='Interrupted'})
+            Write-LtJson $f.client $client
+            $m=Read-LtJson (Join-Path $f.manifests 'test.json')
+            $m.task_id=$dest;$m.project_room='Interrupted'
+            Write-LtJson (Join-Path $f.manifests 'other.json') $m
+            $peer=$fourth|ConvertTo-Json -Depth 30|ConvertFrom-Json
+            $peer.message_id='interrupted-peer';$peer.dispatch_id=$peer.message_id
+            $peerFile=Join-Path $f.queue 'records\interrupted-peer.json'
+            Write-LtJson $peerFile $peer
+            if($phase -ceq 'claimed'){
+                $fourth.attempts=@(@{attempt_id='interrupted-id';transport_owner=$cfg.owner;transport_generation=$cfg.generation;outcome='Pending'})
+                $fourth.state='Delivery Attempted';$fourth.attempt_count=1
+            }
+            $file=Join-Path $f.queue 'records\interrupted-other.json'
+            Write-LtJson $file $fourth
+            $o=Read-LtJson (Join-Path $f.queue '.transport-owner.json')
+            $o.mode='Live';Write-LtJson (Get-LtTransportOwnerPath $f.queue) $o
+            $jp=Join-Path $f.state 'journal.json'
+            $j=Read-LtJson $jp
+            $j.entries+=@(@{phase=$phase;message_id=$fourth.message_id;dispatch_id=$fourth.dispatch_id;destination_task_id=$dest;attempt_id='interrupted-id';payload_hash=$fourth.payload_hash;outcome=$null;submission_started_at_utc=$null;submission_completed_at_utc=$null;submission_evidence=$null})
+            Write-LtJson $jp $j
+            $before=Get-LtVersion (Read-LtJson $jp).entries
+            $hashes=@{}
+            foreach($p in @($file,$peerFile)+$f.evidence){$hashes[$p]=(Get-FileHash $p).Hash}
+            foreach($offset in 0,86400){
+                $env:BYH_FIXTURE_OFFSET=[string]$offset
+                $d=Tick $f Drain
+                Assert ($d.status -ceq 'DrainComplete' -and @($d.candidates|Where-Object {$_.message_id -ceq $peer.message_id -and $_.reason -ceq 'DestinationOutstanding'}).Count -eq 1)
+                Assert-Denied $f $peer.message_id 'peer-attempt' ConditionalClaim DestinationOutstanding
+                $h=Tick $f
+                Assert ($h.status -ceq 'TickComplete' -and @($h.attention|Where-Object reason -ceq SubmissionResultInconclusive).Count -eq 1) ($h|ConvertTo-Json -Depth 4 -Compress)
+                Assert ((CountSubmissions $f) -eq 1 -and (Record $f).attempt_count -eq 1)
+                Assert ((Get-LtVersion (Read-LtJson $jp).entries[0..2]) -ceq $before)
+                foreach($p in $hashes.Keys){Assert ((Get-FileHash $p).Hash -ceq $hashes[$p]) $p}
+            }
+        }
+    }
     Check 'legacy manager cannot reclassify or start reserved work' {
         $f=Fixture;Initialize-HoldFixture $f pending
         foreach($row in $f.rows){
@@ -94,7 +143,7 @@ try{
             }
         }
     }
-    $errors=@{missing='HoldRegisterMissing';damaged='HoldDigestMismatch';pin='HoldPinRequired';generation='HoldRegisterMismatch';hash='HoldJournalMismatch';expiry='HoldRegisterMismatch';identity='HoldRegisterMismatch';payload='HoldRecordMismatch'}
+    $errors=@{marker='HoldMarkerMismatch';receipt='HoldCentralConflict';phase='HoldSubmissionConflict';missing='HoldRegisterMissing';damaged='HoldDigestMismatch';pin='HoldPinRequired';generation='HoldRegisterMismatch';hash='HoldJournalMismatch';expiry='HoldRegisterMismatch';identity='HoldRegisterMismatch';payload='HoldRecordMismatch'}
     foreach($fault in $errors.Keys){
         Check ("register blocks dispatch "+$fault){
             $f=Fixture;Initialize-HoldFixture $f
@@ -103,6 +152,18 @@ try{
             $o.mode='Live';Write-LtJson (Get-LtTransportOwnerPath $f.queue) $o
             $data=Read-LtJson $reg
             switch($fault){
+                marker {
+                    $row=$f.rows[1]
+                    Write-LtJson (Get-LtSubmissionMarkerPath $f.state $row.message_id $row.attempt_id) @{attempt_id='wrong'}
+                }
+                receipt {
+                    $p=Join-Path $f.queue ('records\'+$data.holds[1].message_id+'.json')
+                    $r=Read-LtJson $p;$r.receipt=@{invalid=$true};Write-LtJson $p $r
+                }
+                phase {
+                    $p=Join-Path $f.state 'journal.json'
+                    $j=Read-LtJson $p;$j.entries[1].phase='planned';Write-LtJson $p $j
+                }
                 missing {[IO.File]::Move($reg,$reg+'.saved')}
                 damaged {[IO.File]::AppendAllText($reg,'!')}
                 pin {$cfg.PSObject.Properties.Remove('hold_register_sha256')}

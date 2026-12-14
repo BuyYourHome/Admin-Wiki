@@ -82,6 +82,12 @@ function Recover-Entry($Entry,$Record) {
     if($early){
         if($Record.authoritative -ne $true -or @($Record.attempts).Count -ne $Record.attempt_count){throw 'RecoveryRecordConflict'}
         $conflict=Get-LtSubmissionConflict $cfg.state_directory $Entry
+        if($holds.Count -and $conflict -ceq 'SubmissionResultInconclusive'){
+            # An older result is never proof of non-submission. Retain this
+            # exact entry and its destination veto without stalling other rooms.
+            $health.attention+=@{message_id=$Entry.message_id;attempt_id=$Entry.attempt_id;reason=$conflict}
+            return
+        }
         if($conflict){throw $conflict}
     }
     $a=@($Record.attempts | Where-Object attempt_id -CEQ $Entry.attempt_id)
