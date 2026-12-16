@@ -183,6 +183,9 @@ function verifyLocal(local,store,witness){
   const {files}=current(store,witness)
   assert.equal(digest(capture(local)),digest(files),'Local rollback or drift')
 }
+function manifestBytes(generation,parent,pin,snapshot,changed){
+  return bytes({generation,parent,pin,snapshot,changed})
+}
 function save(local,store,pin,prior=null,interrupt=()=>{}){
   checkDir(store,'prmsg-vault-')
   const generation=prior?prior.generation+1:1
@@ -212,7 +215,7 @@ function save(local,store,pin,prior=null,interrupt=()=>{}){
     acceptanceOnly(inspect(before,pin).persisted,restored.persisted)
   }
   assert.equal(digest(capture(local)),snapshot,'Source changed during backup')
-  const manifest=bytes({generation,parent:prior?.digest??null,pin,snapshot,changed})
+  const manifest=manifestBytes(generation,prior?.digest??null,pin,snapshot,changed)
   write(stage,'complete.json',manifest)
   interrupt('publication')
   fs.renameSync(stage,path.join(store,'G'+generation))
@@ -234,8 +237,8 @@ function baseline(local,store,pin,witness,interrupt){
 function recoverDecision(base,witness){
   checkDir(witness,'prmsg-witness-')
   const names=fs.readdirSync(witness).sort()
-  if(names.includes('G2'))latest(witness)
-  else assert.deepEqual(names,['G1','change','decision','pending'],'No complete decision')
+  const head=names.includes('G2')?latest(witness):null
+  if(!head)assert.deepEqual(names,['G1','change','decision','pending'],'No complete decision')
   const first=JSON.parse(read(witness,'G1'))
   assert.equal(first.generation,1)
   const delta=decision(witness,first),files=chain(base,first)
@@ -245,9 +248,17 @@ function recoverDecision(base,witness){
   apply(file,delta,files.get(delta.attempt+'.req'),ack)
   files.set('synthetic.db',read(dir,'synthetic.db'))
   files.set(delta.attempt+'.ack',ack)
+  // G2 has exactly these two changed files, in the same order as save().
+  // Reproduce the sealed manifest even when the G2 vault itself was lost.
+  const changed=inventory(new Map([['synthetic.db',files.get('synthetic.db')],[delta.attempt+'.ack',ack]]))
+  const snapshot=digest(files)
+  const reconstructedDigest=sha(manifestBytes(2,first.digest,first.pin,snapshot,changed))
+  if(head)assert.equal(head.digest,reconstructedDigest,'G2 checkpoint mismatch: reconciliation required')
   const {state,history}=inspect(files,first.pin)
   assert.equal(json(state.receipts[0]),delta.body)
-  return {generation:2,decision:sha(read(witness,'decision')),state,history}
+  return {generation:2,decision:sha(read(witness,'decision')),state,history,snapshot,
+    reconstructedDigest,checkpoint:head?'MatchedReconstruction':'Absent',
+    archiveVerified:false,reconciliationRequired:true,dispatchAllowed:false}
 }
 // Only this wrapper can return an acceptance to the fixture caller.
 async function relay(local,store,witness,attempt,interrupt=()=>{}){

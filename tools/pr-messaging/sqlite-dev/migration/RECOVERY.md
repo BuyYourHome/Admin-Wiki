@@ -62,6 +62,15 @@ matching acceptance event may change. This proof covers one transition only.
    No clock, recipient, acceptance relay, grant or adapter is needed to recreate
    the saved state. Repeated recovery starts from G1 again. It never merges
    into an existing store, advances the witness or enables dispatch.
+   When a G2 checkpoint exists, the reconstructed files must reproduce
+   its exact manifest digest. A conflict or missing digest stops recovery
+   for reconciliation, including when only the G1 vault survives. Changes
+   to SQLite byte layout across runtime versions can also cause a safe stop.
+   A match verifies the reconstruction against the checkpoint. It does
+   not establish that the original G2 archive is intact. Without a G2
+   checkpoint, the result explicitly reports Absent. Both outcomes require
+   reconciliation and prohibit dispatch. Use ordinary restore to verify
+   an available G2 archive separately.
 6. Preserve incomplete, inconsistent or damaged evidence for reconciliation.
    A pending intent or prepared change without a valid decision does not
    authorize recovery. A partial checkpoint may require investigation even

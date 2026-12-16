@@ -92,6 +92,10 @@ for(const point of ['pending','prepared','decided','commit','database','publicat
     }else if(['decided','commit'].includes(point)){
       // The child receives only a clean G1 vault and the independent evidence.
       const a=restart(proof,store,true)
+      assert.equal(a.checkpoint,'Absent')
+      assert.equal(a.archiveVerified,false)
+      assert.equal(a.reconciliationRequired,true)
+      assert.equal(a.dispatchAllowed,false)
       assert.equal(a.history.find(x=>x.disposition==='HELD').n,2)
       assert.equal(a.state.receipts.length,1)
       assert.equal(a.state.receipts[0].attempt_id,original.id)
@@ -145,12 +149,18 @@ test('restore G1 plus independently checkpointed G2 twice after host loss withou
   }
   const recovered=restart(checkpoint,older,true)
   assert.deepEqual(recovered.state,final)
+  assert.equal(recovered.checkpoint,'MatchedReconstruction')
+  assert.equal(recovered.reconstructedDigest,JSON.parse(fs.readFileSync(path.join(checkpoint,'G2'))).head.digest)
+  assert.equal(recovered.archiveVerified,false)
+  assert.equal(recovered.reconciliationRequired,true)
+  assert.equal(recovered.dispatchAllowed,false)
   verifyLocal(stale,older,oldProof)
   assert.throws(()=>verifyLocal(stale,store,checkpoint),/rollback/)
   local=null
   original=null
   const a=restart(checkpoint),b=restart(checkpoint)
   assert.equal(a.generation,2)
+  assert.equal(a.snapshot,recovered.snapshot)
   assert.deepEqual(a,b)
   assert.deepEqual(a.state,final)
   assert.equal(a.state.attempts.length,2)
@@ -158,6 +168,19 @@ test('restore G1 plus independently checkpointed G2 twice after host loss withou
   assert.equal(a.state.events.filter(x=>x.op==='ReportSubmission').length,1)
   assert.equal(a.state.events.filter(x=>x.op==='RelayAcceptance').length,1)
   assert.equal(a.state.attempts[0].status,'Uncertain')
+})
+test('decision-only reconstruction rejects conflicting or malformed G2 digests with only G1 available',()=>{
+  const base=vault(),wrong=witness()
+  fs.cpSync(path.join(store,'G1'),path.join(base,'G1'),{recursive:true})
+  fs.cpSync(checkpoint,wrong,{recursive:true})
+  const p=path.join(wrong,'G2'),entry=JSON.parse(fs.readFileSync(p))
+  for(const bad of [entry.parent,'0'.repeat(64),undefined]){
+    entry.head.digest=bad
+    fs.writeFileSync(p,JSON.stringify(entry))
+    assert.throws(()=>recoverDecision(base,wrong),/G2 checkpoint mismatch: reconciliation required/)
+    assert.equal(fs.readFileSync(p,'utf8'),JSON.stringify(entry))
+    assert.deepEqual(fs.readdirSync(base),['G1'])
+  }
 })
 test('missing witness, broken chain, damaged archive, missing acknowledgment or altered DB block recovery',()=>{
   assert.throws(()=>restore(store,witness()),/Pending or incomplete/)
