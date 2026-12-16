@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0-dev.1",
+  "revision": 1,
+  "mode": "FAKE_ONLY",
+  "machine": "TEST-CLIENT",
+  "owner": "sim-OA",
+  "generation": "fixture-1",
+  "worker": "dev-worker",
+  "principal": "SIMULATED",
+  "routes": {"dev-sender": ["dev-a", "dev-b", "dev-held-0", "dev-held-1"]},
+  "holds": [
+    {"task_id":"dev-held-0","message_id":"dev-protected-0","attempt_id":"dev-attempt-0","disposition":"unknown"},
+    {"task_id":"dev-held-1","message_id":"dev-protected-1","attempt_id":"dev-attempt-1","disposition":"submitted"}
+  ]
+}
