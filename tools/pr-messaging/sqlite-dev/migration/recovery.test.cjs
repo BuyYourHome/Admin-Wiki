@@ -4,24 +4,25 @@ const fs=require('node:fs'),path=require('node:path')
 const {spawnSync}=require('node:child_process')
 const {create,reopen}=require('../authority.cjs')
 const {peer}=require('../demo.cjs')
-const {dispatch,collect,recipient,binding}=require('../worker.cjs')
+const {dispatch,recipient,binding}=require('../worker.cjs')
 const {importSnapshot}=require('./legacy.cjs')
 const {build}=require('./legacy-fixture.cjs')
-const {vault,save,restore,verifyLocal}=require('./recovery.cjs')
+const {vault,witness,baseline,relay,restore,verifyLocal}=require('./recovery.cjs')
 const pin='bbc3c017b8aa629f4e602154341e32893edb61c9e833d51baf567d66d1260b30'
-const store=vault()
-let g1,g2,local,original,final
-function crash(target,prior,point){
+const store=vault(),checkpoint=witness()
+let local,original,final
+function crash(target,proof,source,point){
   const child=spawnSync(process.execPath,['-e',
-    "const [local,store,pin,head,point]=process.argv.slice(1);require('./recovery.cjs').save(JSON.parse(local),store,pin,JSON.parse(head),phase=>{if(phase===point)process.exit(43)})",
-    JSON.stringify(local),target,pin,JSON.stringify(prior),point],{cwd:__dirname,encoding:'utf8',timeout:180000})
+    "const [local,store,pin,proof,id,point]=process.argv.slice(1),r=require('./recovery.cjs'),hit=phase=>{if(phase===point)process.exit(43)};if(id)r.relay(JSON.parse(local),store,proof,id,hit).then(()=>console.log('Accepted'));else r.baseline(JSON.parse(local),store,pin,proof,hit)",
+    JSON.stringify(source),target,pin,proof,original?.id&&point!=='baseline'?original.id:'',point==='baseline'?'database':point],{cwd:__dirname,encoding:'utf8',timeout:180000})
   assert.equal(child.status,43,child.stderr)
+  assert.equal(child.stdout,'')
 }
-function restart(head){
+function restart(head,target=store){
   // No host path, fixture generator, submission call or receipt helper in this child.
   const child=spawnSync(process.execPath,['-e',
     "const {restore}=require('./recovery.cjs');process.stdout.write(JSON.stringify(restore(process.argv[1],JSON.parse(process.argv[2]))))",
-    store,JSON.stringify(head)],{cwd:__dirname,encoding:'utf8',timeout:180000})
+    target,JSON.stringify(head)],{cwd:__dirname,encoding:'utf8',timeout:180000})
   assert.equal(child.status,0,child.stderr)
   return JSON.parse(child.stdout)
 }
@@ -43,50 +44,74 @@ test('G1 freezes full Phase 1 history, both holds, pending, uncertain and submit
     original.state=JSON.parse(JSON.stringify(db.audit()))
     assert.deepEqual(original.state.attempts.map(a=>a.status),['Uncertain','Submitted'])
   }finally{db.close()}
-  crash(store,null,'database')
+  crash(store,checkpoint,local,'baseline')
   const [partial]=fs.readdirSync(store)
   assert.match(partial,/^partial-/)
   assert(fs.existsSync(path.join(store,partial,'synthetic.db')))
   assert(!fs.existsSync(path.join(store,partial,'legacy.db')))
   assert(!fs.existsSync(path.join(store,'G1')))
-  g1=save(local,store,pin)
+  const g1=baseline(local,store,pin,checkpoint)
   assert.equal(g1.generation,1)
-  verifyLocal(local,store,g1)
-  const clean=restart(g1)
+  verifyLocal(local,store,checkpoint)
+  const clean=restart(checkpoint)
   assert.equal(clean.generation,1)
   assert.deepEqual(clean.state,original.state)
   assert.equal(clean.history.find(x=>x.disposition==='HELD').n,2)
 })
-test('interrupt after DB capture and before publication leaves G1 independently restorable',async()=>{
-  const db=reopen(local.authority),collector=peer()
-  try{
-    recipient(db.dir,original.id,original.challenge)
-    const result=await collect(db.dir,original.id,q=>db.request(collector,q))
-    assert.equal(result.code,'Accepted')
-    final=JSON.parse(JSON.stringify(db.audit()))
-  }finally{db.close()}
-  for(const point of ['database','publication']){
-    crash(store,g1,point)
-    assert.equal(fs.existsSync(path.join(store,'G2')),false)
-    assert.throws(()=>restore(store,{...g1,generation:2}),/ENOENT/)
+function fork(){
+  const target=vault(),proof=witness(),db=create(),authority=db.dir
+  db.close()
+  fs.cpSync(path.join(store,'G1'),path.join(target,'G1'),{recursive:true})
+  fs.copyFileSync(path.join(checkpoint,'G1'),path.join(proof,'G1'))
+  for(const name of fs.readdirSync(local.authority))fs.copyFileSync(path.join(local.authority,name),path.join(authority,name))
+  return {target,proof,source:{...local,authority}}
+}
+test('G1 rejects altered request body or nonce before sealing',()=>{
+  for(const field of ['body','nonce']){
+    const {source}=fork(),file=path.join(source.authority,original.id+'.req')
+    const request=JSON.parse(fs.readFileSync(file))
+    request[field]='changed'
+    fs.writeFileSync(file,JSON.stringify(request))
+    const target=vault(),proof=witness()
+    assert.throws(()=>baseline(source,target,pin,proof),/Request bytes/)
+    assert.deepEqual(fs.readdirSync(proof),[])
+    assert(!fs.existsSync(path.join(target,'G1')))
   }
-  assert.deepEqual(restart(g1).state,original.state)
 })
-test('published G2 without checkpoint confirmation cannot silently fall back to G1',()=>{
-  const orphan=vault()
-  fs.cpSync(path.join(store,'G1'),path.join(orphan,'G1'),{recursive:true})
-  crash(orphan,g1,'published')
-  assert(fs.existsSync(path.join(orphan,'G2','complete.json')))
-  assert.throws(()=>restore(orphan,g1),/Uncheckpointed generation/)
-})
-test('restore G1 plus independently checkpointed G2 twice after host loss without replay',()=>{
-  g2=save(local,store,pin,g1)
-  assert.equal(g2.generation,2)
-  verifyLocal(local,store,g2)
+for(const point of ['pending','commit','database','publication','published','checkpoint']){
+  test('interruption at '+point+' never returns a premature acceptance',()=>{
+    const {target,proof,source}=fork()
+    recipient(source.authority,original.id,original.challenge)
+    crash(target,proof,source,point)
+    const db=reopen(source.authority)
+    try{assert.equal(db.audit().receipts.length,point==='pending'?0:1)}finally{db.close()}
+    assert.equal(fs.existsSync(path.join(target,'G2')),['published','checkpoint'].includes(point))
+    if(point==='checkpoint'){
+      const restored=restart(proof,target)
+      assert.equal(restored.generation,2)
+      assert.equal(restored.state.receipts.length,1)
+      assert.equal(restored.state.receipts[0].attempt_id,original.id)
+    }else{
+      assert.throws(()=>restore(target,proof),/Pending or incomplete/)
+      assert.throws(()=>verifyLocal(source,target,proof),/Pending or incomplete/)
+      assert.throws(()=>restore(store,proof),/Pending or incomplete/)
+      if(point==='published')assert.throws(()=>restore(target,checkpoint),/Uncheckpointed/)
+    }
+  })
+}
+test('restore G1 plus independently checkpointed G2 twice after host loss without replay',async()=>{
+  const oldProof=fork().proof
+  recipient(local.authority,original.id,original.challenge)
+  const result=await relay(local,store,checkpoint,original.id)
+  assert.equal(result.code,'Accepted')
+  await assert.rejects(relay(local,store,checkpoint,original.id),/Already checkpointed/)
+  const db=reopen(local.authority)
+  try{final=JSON.parse(JSON.stringify(db.audit()))}finally{db.close()}
+  verifyLocal(local,store,checkpoint)
   const older=vault()
   fs.cpSync(path.join(store,'G1'),path.join(older,'G1'),{recursive:true})
   // Substitute the complete old backup, including its matching local seal.
-  assert.throws(()=>restore(older,g2),/ENOENT/)
+  assert.throws(()=>restore(older,checkpoint),/ENOENT/)
   const stale={legacy:local.legacy,authority:createOldCopy()}
   function createOldCopy(){
     const db=create(),dir=db.dir
@@ -97,11 +122,11 @@ test('restore G1 plus independently checkpointed G2 twice after host loss withou
     }
     return dir
   }
-  verifyLocal(stale,older,g1)
-  assert.throws(()=>verifyLocal(stale,store,g2),/rollback/)
+  verifyLocal(stale,older,oldProof)
+  assert.throws(()=>verifyLocal(stale,store,checkpoint),/rollback/)
   local=null
   original=null
-  const a=restart(g2),b=restart(g2)
+  const a=restart(checkpoint),b=restart(checkpoint)
   assert.equal(a.generation,2)
   assert.deepEqual(a,b)
   assert.deepEqual(a.state,final)
@@ -112,19 +137,43 @@ test('restore G1 plus independently checkpointed G2 twice after host loss withou
   assert.equal(a.state.attempts[0].status,'Uncertain')
 })
 test('missing witness, broken chain, damaged archive, missing acknowledgment or altered DB block recovery',()=>{
-  assert.throws(()=>restore(store,null),/Missing independent checkpoint/)
-  assert.throws(()=>restore(store,g1),/Uncheckpointed generation/)
+  assert.throws(()=>restore(store,witness()),/Pending or incomplete/)
   const broken=vault()
   for(const g of ['G1','G2'])fs.cpSync(path.join(store,g),path.join(broken,g),{recursive:true})
   fs.appendFileSync(path.join(broken,'G1','complete.json'),' ')
-  assert.throws(()=>restore(broken,g2),/Broken chain/)
-  assert.throws(()=>restore(store,{...g2,digest:g1.digest}),/Checkpoint mismatch/)
+  assert.throws(()=>restore(broken,checkpoint),/Broken chain/)
+  const wrong=witness()
+  fs.cpSync(checkpoint,wrong,{recursive:true})
+  const p=path.join(wrong,'G2'),entry=JSON.parse(fs.readFileSync(p))
+  entry.head.digest=entry.parent
+  fs.writeFileSync(p,JSON.stringify(entry))
+  assert.throws(()=>restore(store,wrong),/Checkpoint mismatch/)
   for(const [generation,name] of [['G1','legacy.db'],['G2','synthetic.db'],['G2',final.receipts[0].attempt_id+'.ack']]){
     const copy=vault()
     for(const g of ['G1','G2'])fs.cpSync(path.join(store,g),path.join(copy,g),{recursive:true})
     const target=path.join(copy,generation,name)
     if(name.endsWith('.ack'))fs.renameSync(target,target+'.lost')
     else fs.appendFileSync(target,'damage')
-    assert.throws(()=>restore(copy,g2),/Damaged backup data|ENOENT/)
+    assert.throws(()=>restore(copy,checkpoint),/Damaged backup data|ENOENT/)
   }
+})
+test('complete G2 comparison rejects unrelated row changes and invalid delivery proof',()=>{
+  const {rows,acceptanceOnly,checkAck}=require('./recovery-checks.cjs')
+  const before=()=>rows(path.join(store,'G1','synthetic.db'))
+  const after=()=>rows(path.join(store,'G2','synthetic.db'))
+  acceptanceOnly(before(),after())
+  for(const field of ['delivery_digest','request_nonce','proof','verification']){
+    const g=after()
+    g.attempts.find(a=>a.status==='Uncertain')[field]='f'.repeat(64)
+    assert.throws(()=>acceptanceOnly(before(),g),/Unexpected persisted change/)
+  }
+  const g=after()
+  g.reservations[0].expires++
+  assert.throws(()=>acceptanceOnly(before(),g),/Unexpected persisted change/)
+  const a=g.attempts.find(a=>a.status==='Delivered')
+  const req=fs.readFileSync(path.join(store,'G1',a.id+'.req'))
+  const ack=fs.readFileSync(path.join(store,'G2',a.id+'.ack'))
+  checkAck(ack,req,a)
+  ack[9]=ack[9]===97?98:97
+  assert.throws(()=>checkAck(ack,req,a),/Invalid delivery proof/)
 })

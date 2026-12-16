@@ -22,28 +22,36 @@ separate synthetic authority includes its own two fixture holds, messages,
 attempts, events, policy binding and request/submission evidence. The archive
 is never activated. Restoration reconstructs the legacy input from archived
 blobs and repeats the Phase 1 audit against the independently pinned digest.
-The synthetic authority must pass its own audit and file checks.
+The synthetic authority must pass its own audit and file checks. Each saved
+request must equal the canonical bytes reconstructed from the message body,
+identity and attempt nonce. Each acknowledgment must contain the exact request
+and the proof matching the committed delivery digest.
 
 G2 is deliberately limited to a single recipient acceptance of the submitted
 G1 attempt. It stores the exact changed authority database and acknowledgment
 bytes, chained to G1. This coarse file delta costs a database copy per change.
-It is a recovery proof for this transition only. No generic incremental log,
-live acknowledgment barrier or business-completion protocol is implemented.
+The verifier compares the schema and all eight authority tables. Only the
+target message and attempt states, one exact receipt, its digest and the
+matching acceptance event may change. This proof covers one transition only.
 
 ## Commit and recovery contract
 
 1. Keep the previous verified backup. Flush new data into a fresh partial
    directory. Reconstruct it from saved bytes and verify inventory, integrity
    and logical state before writing the manifest and renaming the directory.
-2. Maintain a separately protected, monotonic checkpoint containing generation,
-   manifest SHA-256 and archive inventory pin. Only acknowledge recoverability
-   after the data and checkpoint are durably stored and verified independently.
-   The test simulates this checkpoint with a trusted driver value passed into
-   each fresh restore process. A local generation alone cannot establish freshness.
+2. The driver supplies a separate trusted witness directory to every reader.
+   The offline relay exclusively creates, flushes and reads back a pending
+   entry binding G1, the attempt and the acknowledgment digest before invoking
+   SQLite. The internal commit stays private until the G2 data and witness
+   entry are written and verified. Only then can the relay return Accepted.
+   A missing or incomplete witness blocks restore. Never remove a pending
+   entry to force recovery. Preserve the files for reconciliation.
 3. Reject missing, damaged, stale or uncheckpointed generations. Ignore incomplete
    staging directories. Preserve uncertain publication for reconciliation.
-   A prior valid backup may be inspected but cannot establish that later
-   uncheckpointed application work is safe to replay.
+   A crash before G2 confirmation leaves recovery blocked even if the G1
+   backup still verifies. After confirmation, recover by reading the original
+   receipt without repeating the relay. The witness records a digest, so a
+   pending entry alone cannot reconstruct a lost uncheckpointed receipt.
 4. Restore the chain into fresh temporary directories. Compare the recovered
    receipt, attempts and events with the pre-loss state. Never invoke the adapter,
    regenerate the acknowledgment or issue a grant during recovery. Repeating the
@@ -51,6 +59,9 @@ live acknowledgment barrier or business-completion protocol is implemented.
 
 ## Remaining gates
 
+Only the offline wrapper enforces this barrier. Other authority callers have
+no such protection. The witness is simulated on the same host with create-new
+files under a trusted single writer. Its path and non-rollback are assumptions.
 The driver withholds the source paths from recovery children. Original synthetic
 files stay in temporary storage. Process exit tests do not simulate power loss,
 media failure, Windows file permissions or an actual off-host restore. Rolling

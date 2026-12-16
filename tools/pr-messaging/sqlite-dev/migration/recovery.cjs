@@ -6,6 +6,7 @@ const {DatabaseSync}=require('node:sqlite')
 const {execFileSync}=require('node:child_process')
 const {sha,reopen}=require('../authority.cjs')
 const {reconcile}=require('./legacy.cjs')
+const {rows,checkRequest,checkAck,acceptanceOnly}=require('./recovery-checks.cjs')
 const json=JSON.stringify
 const bytes=v=>Buffer.from(json(v))
 const root=()=>fs.realpathSync(os.tmpdir())
@@ -53,6 +54,7 @@ function inspect(files,pin){
     assert(allowed(name))
     write(name==='legacy.db'?legacy:authority,name,data)
   }
+  const persisted=rows(path.join(authority,'synthetic.db'))
   // Regenerate the audit input solely from the preserved archive blobs.
   const old=new DatabaseSync(path.join(legacy,'legacy.db'),{readOnly:true})
   let input
@@ -72,14 +74,7 @@ function inspect(files,pin){
       const req=a.id+'.req',fake=a.id+'.fake',ack=a.id+'.ack'
       if(files.has(req)){
         expected.add(req)
-        const request=JSON.parse(files.get(req))
-        assert.equal(request.attempt,a.id)
-        assert.equal(request.id,a.msg)
-        const view=db.request(require('../demo.cjs').peer(),{op:'GetAttempt',attempt:a.id})
-        assert.equal(request.hash,view.hash)
-        assert.equal(request.dest,view.dest)
-        assert.equal(request.dispatch,view.dispatch)
-        assert.equal(request.machine,view.machine)
+        checkRequest(files.get(req),persisted.attempts.find(x=>x.id===a.id),persisted.messages.find(x=>x.id===a.msg))
       }
       if(a.report!==null){
         expected.add(fake)
@@ -88,12 +83,12 @@ function inspect(files,pin){
       if(a.status==='Delivered'){
         expected.add(ack)
         assert.equal(sha(files.get(ack)),state.receipts.find(r=>r.attempt_id===a.id).ack_sha256)
-        assert(files.get(ack).subarray(74).equals(files.get(req)))
+        checkAck(files.get(ack),files.get(req),persisted.attempts.find(x=>x.id===a.id))
       }
     }
     assert.deepEqual(new Set(files.keys()),expected,'Unexpected evidence')
     assert.equal(digest(capture({authority,legacy})),digest(files))
-    return {state,history:history.summary}
+    return {state,history:history.summary,persisted}
   }finally{db.close()}
 }
 // The caller supplies an independent latest head, never a pointer inside the backup.
@@ -128,33 +123,43 @@ function chain(store,head){
   assert.equal(parent,head.digest,'Checkpoint mismatch')
   return files
 }
-function restore(store,head){
-  const files=chain(store,head)
-  return {generation:head.generation,snapshot:digest(files),...inspect(files,head.pin)}
+// Separate append-only fixture directory supplied by the trusted driver.
+function latest(witness){
+  checkDir(witness,'prmsg-witness-')
+  const names=fs.readdirSync(witness).sort()
+  if(names.length===1&&names[0]==='G1'){
+    const head=JSON.parse(read(witness,'G1'))
+    assert.equal(head.generation,1)
+    return head
+  }
+  assert.deepEqual(names,['G1','G2','pending'],'Pending or incomplete checkpoint')
+  const first=JSON.parse(read(witness,'G1')),pending=read(witness,'pending')
+  const {head,parent,intent}=JSON.parse(read(witness,'G2'))
+  assert.equal(head.generation,2)
+  assert.equal(first.generation,1)
+  assert.equal(head.pin,first.pin)
+  assert.equal(parent,first.digest)
+  assert.equal(intent,sha(pending))
+  assert.equal(JSON.parse(pending).parent,parent)
+  return head
 }
-function verifyLocal(local,store,head){
-  const files=chain(store,head)
+function current(store,witness){
+  const head=latest(witness),files=chain(store,head)
+  if(head.generation===2){
+    const intent=JSON.parse(read(witness,'pending'))
+    assert.equal(sha(read(path.join(store,'G1'),'complete.json')),intent.parent)
+    assert.equal(sha(files.get(intent.attempt+'.ack')),intent.ack)
+  }
+  return {head,files}
+}
+function restore(store,witness){
+  const {head,files}=current(store,witness)
+  const {state,history}=inspect(files,head.pin)
+  return {generation:head.generation,snapshot:digest(files),state,history}
+}
+function verifyLocal(local,store,witness){
+  const {files}=current(store,witness)
   assert.equal(digest(capture(local)),digest(files),'Local rollback or drift')
-}
-// This proof supports exactly one post-backup change, a Submitted -> Accepted relay.
-function acceptanceOnly(before,after){
-  const a=before.state,b=after.state
-  assert.equal(a.receipts.length,0)
-  assert.equal(b.receipts.length,1)
-  const r=b.receipts[0],event=b.events.at(-1)
-  assert.equal(event.op,'RelayAcceptance')
-  assert.equal(event.code,'Accepted')
-  assert.equal(event.attempt,r.attempt_id)
-  assert.equal(r.prior_status,'Submitted')
-  assert.equal(r.recovered_without_report,false)
-  const attempt=a.attempts.find(v=>v.id===r.attempt_id)
-  assert.equal(attempt.status,'Submitted')
-  assert.equal(attempt.report,r.submission_report)
-  attempt.status='Delivered'
-  a.messages.find(v=>v.id===attempt.msg).state='Accepted'
-  a.events.push(event)
-  a.receipts.push(r)
-  assert.deepEqual(a,b,'Unexpected state change')
 }
 function save(local,store,pin,prior=null,interrupt=()=>{}){
   checkDir(store,'prmsg-vault-')
@@ -182,7 +187,7 @@ function save(local,store,pin,prior=null,interrupt=()=>{}){
   if(prior){
     assert.equal(generation,2)
     assert.deepEqual(changed.map(x=>x[0]).sort(),[restored.state.receipts[0].attempt_id+'.ack','synthetic.db'])
-    acceptanceOnly(inspect(before,pin),restored)
+    acceptanceOnly(inspect(before,pin).persisted,restored.persisted)
   }
   assert.equal(digest(capture(local)),snapshot,'Source changed during backup')
   const manifest=bytes({generation,parent:prior?.digest??null,pin,snapshot,changed})
@@ -194,4 +199,38 @@ function save(local,store,pin,prior=null,interrupt=()=>{}){
   chain(store,head)
   return head
 }
-module.exports={vault:()=>fresh('prmsg-vault-'),save,restore,verifyLocal}
+function baseline(local,store,pin,witness,interrupt){
+  checkDir(witness,'prmsg-witness-')
+  assert.deepEqual(fs.readdirSync(witness),[])
+  const head=save(local,store,pin,null,interrupt)
+  write(witness,'G1',bytes(head))
+  current(store,witness)
+  return head
+}
+// Only this wrapper can return an acceptance to the fixture caller.
+async function relay(local,store,witness,attempt,interrupt=()=>{}){
+  const {head,files}=current(store,witness)
+  assert.equal(head.generation,1,'Already checkpointed')
+  const source=capture(local),ack=source.get(attempt+'.ack')
+  assert(ack,'Missing acknowledgment')
+  source.delete(attempt+'.ack')
+  assert.equal(digest(source),digest(files),'Local rollback or drift')
+  const intent=bytes({parent:head.digest,attempt,ack:sha(ack)})
+  write(witness,'pending',intent)
+  assert(read(witness,'pending').equals(intent))
+  interrupt('pending')
+  const db=reopen(local.authority),peer=require('../demo.cjs').peer()
+  let result
+  try{
+    result=await require('../worker.cjs').collect(local.authority,attempt,q=>db.request(peer,q))
+    assert.equal(result.code,'Accepted')
+  }finally{db.close()}
+  interrupt('commit')
+  const next=save(local,store,head.pin,head,interrupt)
+  assert.equal(sha(chain(store,next).get(attempt+'.ack')),sha(ack))
+  write(witness,'G2',bytes({head:next,parent:head.digest,intent:sha(intent)}))
+  current(store,witness)
+  interrupt('checkpoint')
+  return result
+}
+module.exports={vault:()=>fresh('prmsg-vault-'),witness:()=>fresh('prmsg-witness-'),baseline,relay,restore,verifyLocal}
