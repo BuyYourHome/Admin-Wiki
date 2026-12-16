@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("Initialize", "Send", "Get", "List", "StartAttempt", "MarkAttempt", "Accept", "StartProcessing", "Update", "Complete", "Block", "NeedsWes", "Reject", "SyncSpool", "Health", "AdministrativeCloseSuperseded", "AdministrativeCloseExhaustedAmbiguous", "AdministrativeRetireObsoleteRollback", "AdministrativeCancelAuthorizedStatus", "AdministrativeCancelAcknowledgedStatus", "AdministrativeQuarantineIntegrityFailure", "ReconcileProvenPreSubmissionFailure", "ConditionalClaim", "ReconcileAttempt")]
+    [ValidateSet("Initialize", "Send", "Get", "List", "StartAttempt", "MarkAttempt", "Accept", "StartProcessing", "Update", "Complete", "Block", "NeedsWes", "Reject", "SyncSpool", "Health", "AdministrativeRetireSyntheticPair", "AdministrativeCloseSuperseded", "AdministrativeCloseExhaustedAmbiguous", "AdministrativeRetireObsoleteRollback", "AdministrativeCancelAuthorizedStatus", "AdministrativeCancelAcknowledgedStatus", "AdministrativeQuarantineIntegrityFailure", "ReconcileProvenPreSubmissionFailure", "ConditionalClaim", "ReconcileAttempt")]
     [string]$Action,
 
     [string]$QueuePath = "\\WES-VIDEOEDITOR\BYH-PRMessaging$",
@@ -284,6 +284,9 @@ Invoke-WithQueueLock {
     $record = Read-Record -Path $recordPath
     if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }
 
+    if($record.administrative_closure.disposition -ceq 'SupersededSyntheticRetired' -and $Action -ne 'AdministrativeRetireSyntheticPair'){
+        throw 'MessageAdministrativelyRetired'
+    }
     if($record.administrative_closure.disposition -ceq 'ObsoleteRollbackRetired'){
         throw 'MessageAdministrativelyRetired'
     }
@@ -323,7 +326,7 @@ Invoke-WithQueueLock {
         return
     }
 
-    if ($Action -eq 'AdministrativeCloseSuperseded') {
+    if ($Action -in 'AdministrativeCloseSuperseded','AdministrativeRetireSyntheticPair') {
         . "$PSScriptRoot\Message-Integrity.ps1"
         if($QueuePath -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){
             $full=[IO.Path]::GetFullPath($QueuePath);$temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'
@@ -331,6 +334,60 @@ Invoke-WithQueueLock {
             $walk=$full;while($walk.Length -ge $temp.TrimEnd('\').Length){if((Get-Item -LiteralPath $walk -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'AdministrativeClosureReparsePointForbidden'};$walk=Split-Path -Parent $walk}
         }
         if($ActorProjectRoom -cne 'PR Messaging Dispatcher' -or $ActorTaskId -cne '01a05d0c-8031-7d92-9474-ab2330008ddb' -or $env:COMPUTERNAME -cne 'WES-VIDEOEDITOR' -or [Security.Principal.WindowsIdentity]::GetCurrent().Name -ine 'WES-VIDEOEDITOR\IRAMa'){throw 'AdministrativeClosureActorMismatch'}
+        if($Action -eq 'AdministrativeRetireSyntheticPair'){
+            # One exact pair per invocation, inside the existing exclusive lock.
+            # Preserve timestamp strings and reject a serialization change before publication.
+            if($PSVersionTable.PSVersion -lt [version]'7.5'){throw 'RetirementRequiresDateKindString'}
+            $pair=Get-PrRetirementPair $MessageId
+            if(!$pair -or $ExpectedHash -cne $pair.hash -or $ExpectedRecordVersion -cne $pair.before -or
+                $AuthorizationReference -cne 'Wes 2026-12-16 A1 and A2 only'){throw 'SyntheticRetirementNotAuthorized'}
+            $nextPath=Get-RecordPath $QueuePath $pair.successor
+            foreach($file in @((Split-Path $recordPath -Parent),$recordPath,$nextPath)){
+                if([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint){throw 'AdministrativeClosureReparsePointForbidden'}
+            }
+            $record=Get-Content -LiteralPath $recordPath -Raw -Encoding utf8 | ConvertFrom-Json -DateKind String
+            if($record.message_id -cne $MessageId -or !(Test-PrRetirementOriginal $record $pair)){throw 'SyntheticOriginalMismatch'}
+            if($record.administrative_closure){
+                if($record.administrative_closure.disposition -cne 'SupersededSyntheticRetired' -or !(Test-PrAdministrativeClosure $record)){throw 'AdministrativeClosureConflict'}
+                $record|ConvertTo-Json -Depth 30
+                return
+            }
+            if((Get-FileHash -LiteralPath $recordPath).Hash -cne $pair.before){throw 'AdministrativeClosureVersionConflict'}
+            $next=Get-Content -LiteralPath $nextPath -Raw -Encoding utf8 | ConvertFrom-Json -DateKind String
+            if((Get-FileHash -LiteralPath $nextPath).Hash -cne $pair.successor_file -or
+                $next.message_id -cne $pair.successor -or $next.dispatch_id -cne $pair.successor -or
+                $next.payload_hash -cne $pair.successor_hash -or !$next.authoritative -or !$next.payload.synthetic_test -or
+                $next.destination.task_id -cne $record.destination.task_id -or $next.destination.machine -cne $record.destination.machine -or
+                $next.source.task_id -cne $record.source.task_id -or $next.state -cne 'Completed' -or
+                $next.administrative_closure -or !(Test-PrMessageTerminal $next)){throw 'AdministrativeClosureSuccessorNotVerified'}
+            $closure=[pscustomobject][ordered]@{
+                schema_version=1;disposition='SupersededSyntheticRetired';message_id=$MessageId;payload_hash=$pair.hash
+                original_state=$record.state;before_sha256=$pair.before;superseded_by=$pair.successor
+                successor_payload_hash=$pair.successor_hash;successor_sha256=$pair.successor_file
+                authorized_by='Wes';authorization_reference=$AuthorizationReference;actor_project_room=$ActorProjectRoom
+                actor_task_id=$ActorTaskId;actor_machine=$env:COMPUTERNAME;closed_at_utc=Get-UtcTimestamp
+                delivery_claimed=$false;business_completion_claimed=$false
+                detail='Superseded synthetic request retired by Wes. No delivery or business completion claimed.'
+            }
+            $record|Add-Member administrative_closure $closure
+            Add-Event $record 'AdministrativelyRetired' $closure.detail $ActorProjectRoom $ActorTaskId
+            $json=$record|ConvertTo-Json -Depth 30
+            if(!(Test-PrAdministrativeClosure ($json|ConvertFrom-Json -DateKind String))){throw 'SyntheticClosureInvalid'}
+            $tmp=$recordPath+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+            [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
+            $section=[Security.AccessControl.AccessControlSections]::Access
+            if((Get-Acl -LiteralPath $tmp).GetSecurityDescriptorSddlForm($section) -cne
+               (Get-Acl -LiteralPath $recordPath).GetSecurityDescriptorSddlForm($section)){throw 'RetirementAccessRulesMismatch'}
+            if((Get-FileHash -LiteralPath $recordPath).Hash -cne $pair.before -or
+                (Get-FileHash -LiteralPath $nextPath).Hash -cne $pair.successor_file -or
+                [IO.File]::ReadAllText($tmp) -cne $json){throw 'RetirementPublicationConflict'}
+            # Same-directory overwrite rename. ReplaceFile requires extra ACL
+            # access on SMB. Never delete the original or fall back to a copy.
+            [IO.File]::Move($tmp,$recordPath,$true)
+            if([IO.File]::ReadAllText($recordPath) -cne $json){throw 'RetirementReadbackMismatch'}
+            $json
+            return
+        }
         if(!(Test-PrSupersededRecord $record)){throw 'AdministrativeClosureExactRecordRequired'}
         if(Test-PrAdministrativeClosure $record){$record|ConvertTo-Json -Depth 30;return}
         if($record.administrative_closure){throw 'AdministrativeClosureConflict'}
