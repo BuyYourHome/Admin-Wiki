@@ -8,7 +8,7 @@ test transport to a fixed, one-delivery rehearsal. The core still reports dev.1.
 ## Inventory and verification
 
 Use SHA256SUMS relative to the parent sqlite-dev folder. Inventory includes the
-four required base files and the cross-machine scripts, tests and this guide.
+six base files required for operation and tests and the cross-machine scripts, tests and this guide.
 Require an independently obtained manifest hash and compare all named files
 before running the wrapper. Its internal check does not authenticate itself.
 Use a private, trusted checkout. Reject unexpected code, missing files, reparse
@@ -18,10 +18,14 @@ For local testing only, use PowerShell 7 and Node 24.24.0 on Windows. From
 sqlite-dev with the independently verified digest in $trustedManifestHash:
 
 ~~~powershell
+.\cross-machine\Test-PipeFrame.ps1
 node --test regression.test.cjs cross-machine/protocol.test.cjs
 .\cross-machine\Invoke-Development.ps1 -Mode Offline -ManifestSha256 $trustedManifestHash
 ~~~
 
+The frame tests use memory streams. The wire format permits one outstanding
+UTF-8 JSON frame, at most 16,384 bytes followed by LF. The receiver uses a
+16,385-byte buffer and rejects overflow, premature EOF and malformed UTF-8.
 Offline connects child processes by standard streams only. It uses local Node
 and a simulated transport identity. The local test does not authenticate Windows
 peers, validate a remote executable or exercise named-pipe access.

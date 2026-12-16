@@ -18,6 +18,7 @@ foreach($entry in Get-Content -LiteralPath $manifest){
  $target=Join-Path $root $Matches[2]
  if((Get-FileHash -LiteralPath $target).Hash -cne $Matches[1]){throw "Package drift $target"}
 }
+. (Join-Path $PSScriptRoot 'Read-PipeFrame.ps1')
 $remote=$Mode -ne 'Offline'
 if($remote){
  if(!$ApprovedTest -or !$IsWindows){throw 'Separate Windows development test approval required'}
@@ -57,7 +58,7 @@ function Start-FixtureRole([string]$Role){
  $children.Add($p)
  return $p
 }
-function Read-Frame($Reader){
+function Read-ChildFrame($Reader){
  $line=$Reader.ReadLineAsync($token).AsTask().GetAwaiter().GetResult()
  if(!$line -or $line.Length -gt 16384){throw 'Unexpected end or oversized frame'}
  return $line
@@ -67,7 +68,7 @@ function Send-Frame($Writer,[string]$Frame){
  if(!$Writer.WriteLineAsync($Frame).Wait(5000)){throw 'Write timeout'}
 }
 function Finish-Role($Process){
- $summary=(Read-Frame $Process.StandardOutput|ConvertFrom-Json -AsHashtable).summary
+ $summary=(Read-ChildFrame $Process.StandardOutput|ConvertFrom-Json -AsHashtable).summary
  if(!$summary -or !$Process.WaitForExit(5000) -or $Process.ExitCode){throw 'Child did not finish cleanly'}
  return $summary
 }
@@ -79,7 +80,7 @@ try{
  if($Mode -ne 'ClientOA'){
   $hostRole=if($remote){"host"}else{"offline"}
   $authority=Start-FixtureRole $hostRole
-  $ready=Read-Frame $authority.StandardOutput|ConvertFrom-Json -AsHashtable
+  $ready=Read-ChildFrame $authority.StandardOutput|ConvertFrom-Json -AsHashtable
   if(!$ready.ready){throw 'No authority'}
   Write-Host "Disposable fixture $($ready.dir)"
  }
@@ -100,8 +101,9 @@ try{
   $pipe.Connect(7000)
  }
  if($pipe){
-  $reader=[IO.StreamReader]::new($pipe,[Text.UTF8Encoding]::new($false,$true))
+  # Network reads use bounded bytes and an explicit LF delimiter.
   $writer=[IO.StreamWriter]::new($pipe,[Text.UTF8Encoding]::new($false))
+  $writer.NewLine=[string][char]10
   $writer.AutoFlush=$true
  }
  foreach($role in 'sender','collector'){
@@ -109,7 +111,7 @@ try{
   $count=if($role -eq 'sender'){3}else{4}
   for($i=0;$i -lt $count;$i++){
    if($Mode -eq 'HostWVE'){
-    $line=Read-Frame $reader
+    $line=Read-PipeFrame $pipe $token
     $peer=@{}
     $pipe.RunAsClient([IO.Pipes.PipeStreamImpersonationWorker]{
      $identity=[Security.Principal.WindowsIdentity]::GetCurrent($true)
@@ -117,13 +119,13 @@ try{
     })
     if($peer.sid -cne $oaSid){throw 'Unauthorized transport'}
     $observed=$peer.sid
-   }else{$line=Read-Frame $client.StandardOutput}
+   }else{$line=Read-ChildFrame $client.StandardOutput}
    if($Mode -eq 'ClientOA'){
     Send-Frame $writer $line
-    $reply=Read-Frame $reader
+    $reply=Read-PipeFrame $pipe $token
    }else{
     Send-Frame $authority.StandardInput (@{observed=$observed;wire=$line}|ConvertTo-Json -Compress)
-    $reply=Read-Frame $authority.StandardOutput
+    $reply=Read-ChildFrame $authority.StandardOutput
    }
    if($Mode -eq 'HostWVE'){Send-Frame $writer $reply}else{Send-Frame $client.StandardInput $reply}
   }
