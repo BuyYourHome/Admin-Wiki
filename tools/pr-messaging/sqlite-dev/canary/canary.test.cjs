@@ -12,7 +12,8 @@ function setup(t){
   const h=require(path.join(f.dir,'cross-machine/protocol.cjs')).authority(run,sid)
   t.after(()=>h.close())
   let seq=0
-  const rpc=q=>h.handle(seq<3?'sender':'collector',sid,{run,seq:seq++,q}).reply
+  const frames=[]
+  const rpc=q=>{const reply=h.handle(seq<3?'sender':'collector',sid,{run,seq:seq++,q}).reply;frames.push({op:q.op,reply});return reply}
   const r=rpc({op:'ReserveNext'})
   assert.equal(r.dest,f.thread)
   assert.equal(r.hash,f.hash)
@@ -22,7 +23,7 @@ function setup(t){
   assert.equal(a[0].id,g.attempt)
   assert.equal(a[0].status,'Uncertain')
   const report={op:'ReportSubmission',...binding(r),attempt:g.attempt,token:g.token,reference:crypto.randomUUID()}
-  return {f,h,rpc,g,report}
+  return {f,h,rpc,g,report,frames}
 }
 test('reject path injection and untrusted inventory before binding',()=>{
   assert.throws(()=>prepare('bad',random(8),pin))
@@ -56,7 +57,7 @@ for(const kind of ['missing','wrong']) test(kind+' grant token leaves attempt un
   assert.throws(()=>rpc({op:'ReserveNext'}))
 })
 for(const ok of [true,false]) test(ok?'verified workspace acknowledgment':'wrong acknowledgment holds submission',async t=>{
-  const {rpc,report,h,g,f}=setup(t)
+  const {rpc,report,h,g,f,frames}=setup(t)
   const file=ext=>path.join(f.dir,g.attempt+'.'+ext)
   fs.writeFileSync(file('req'),Buffer.from(g.request,'base64'),{flag:'wx'})
   fs.writeFileSync(file('fake'),report.reference,{flag:'wx'})
@@ -73,6 +74,14 @@ for(const ok of [true,false]) test(ok?'verified workspace acknowledgment':'wrong
   assert.deepEqual(rpc({op:'OpenAttempts'}).ids,[])
   assert.equal(h.finish().held,2)
   assert.equal(h.audit().receipts.length,1)
+  const cmd=[
+    "$ErrorActionPreference='Stop';. ./guards.ps1",
+    "$frames=[Console]::In.ReadToEnd()|ConvertFrom-Json -AsHashtable -NoEnumerate",
+    "foreach($f in $frames){Assert-CanaryReply $f.reply $f.reply.code $f.op}",
+    "function Reject($r,$op){try{Assert-CanaryReply $r Submitted $op}catch{return};throw 'Wrong shape allowed'}",
+    "Reject $frames[2].reply GetAttempt;Reject $frames[3].reply ReportSubmission"
+  ].join('\n')
+  require('node:child_process').execFileSync('pwsh',['-NoProfile','-Command',cmd],{cwd:__dirname,input:JSON.stringify(frames)})
   assert.equal(h.audit().receipts[0].authenticated_principal,'SIMULATED')
 })
 test('PowerShell parser accepts one parameter block and a guarded host',()=>{
@@ -91,7 +100,7 @@ test('strict PowerShell grant and request types before notification',()=>{
     "$ErrorActionPreference='Stop';. ./guards.ps1",
     "$g=@{code='Granted';token='t';attempt='a';challenge='c';request='r'}",
     "Assert-CanaryReply $g Granted",
-    "Assert-CanaryReply @{code='Submitted'} Submitted",
+    "Assert-CanaryReply @{code='Submitted'} Submitted ReportSubmission",
     "Assert-CanaryReply @{code='Open';ids=@()} Open",
     "function Reject($action){try{& $action}catch{return};throw 'Unexpected allow'}",
     "Reject {Assert-CanaryFields @{id=$true} id}",

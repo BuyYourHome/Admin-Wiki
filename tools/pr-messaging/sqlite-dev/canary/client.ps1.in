@@ -106,7 +106,7 @@ function Invoke-CanaryRpc($q,$expected){
  if(!$writer.WriteLineAsync($wire).Wait(5000)){throw 'Write timeout'}
  $frame=Read-PipeFrame $pipe $cts.Token|ConvertFrom-Json -AsHashtable -NoEnumerate
  Assert-CanaryFields $frame "seq run reply"
- Assert-CanaryReply $frame.reply $expected
+ Assert-CanaryReply $frame.reply $expected $q.op
  if(!$frame.ContainsKey("seq") -or $frame.seq -ne $chan.seq -or $frame.run -cne $run -or $frame.reply.code -cne $expected){throw "Unexpected response for $($q.op). Stop."}
  $chan.seq++
  Write-Host "$($q.op) $expected ms=$($timer.ElapsedMilliseconds)"

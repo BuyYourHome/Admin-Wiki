@@ -16,7 +16,7 @@ function Assert-CanaryFields($Value,[string]$Fields){
   }
  }
 }
-function Assert-CanaryReply($Reply,[string]$Expected){
+function Assert-CanaryReply($Reply,[string]$Expected,[string]$Operation){
  $shape=@{
   Reserved='res msg dispatch hash dest machine expires'
   Granted='attempt token challenge request'
@@ -24,6 +24,10 @@ function Assert-CanaryReply($Reply,[string]$Expected){
   Delivered='attempt msg reference hash dispatch dest machine receipt digest'
   Accepted='receipt'
   Open='ids'
+ }
+ if($Expected -ceq 'Submitted'){
+  if($Operation -ceq 'GetAttempt'){$shape.Submitted='attempt msg reference hash dispatch dest machine'}
+  elseif($Operation -cne 'ReportSubmission'){throw 'Unexpected submission operation'}
  }
  Assert-CanaryFields $Reply ("code "+$shape[$Expected]).Trim()
  if($Reply.code -cne $Expected){throw 'Unexpected status'}
