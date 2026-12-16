@@ -117,8 +117,10 @@ function recover(remote){
   return recoverDecision(store,proof)
 }
 function mirror(plan,local,fault){
-  const cloud=channel(plan.cloud,fault)
   verifyLocal(local,plan.store,plan.proof)
+  assert.deepEqual(fs.readdirSync(plan.proof),['G1'],'Bootstrap requires an exact G1 source')
+  const cloud=channel(plan.cloud,fault)
+  assert.equal(cloud.names().length,0,'Already reserved or nonempty destination')
   const data=pack(plan.store,plan.proof,1)
   cloud.publish('G1',data)
   const copy=latest(cloud)
@@ -151,31 +153,41 @@ async function accept(plan,local,attempt,fault){
 function tick(plan,local,ms,attached=false,fault){
   assert(Number.isSafeInteger(ms)&&ms>=0)
   const hour=Math.floor(ms/3600000),day=Math.floor(hour/24)
-  const disk=channel(plan.disk),cloud=channel(plan.cloud,fault)
+  // Source integrity is a global gate. Each destination opens only inside its job.
   verifyLocal(local,plan.store,plan.proof)
-  const g=fs.existsSync(path.join(plan.proof,'G2'))?2:1
-  const jobs=[[disk,'hour-'+hour]]
-  if(hour%24===0)jobs.push([cloud,'night-'+day])
-  if(attached&&hour%168===0)jobs.push([channel(plan.offline),'week-'+Math.floor(day/7)])
-  const done=[]
-  for(const [dest,name] of jobs){
-    if(dest.names().includes(name)){dest.read(name);continue}
-    if(dest!==disk){
-      const copy=latest(cloud)
-      assert.deepEqual(copy.names,namesFor(g),'Unreconciled remote state')
-      for(const n of copy.names)assert(get(copy.proof,n).equals(get(plan.proof,n)))
+  const g=fs.readdirSync(plan.proof).includes('G2')?2:1
+  const jobs=[['disk','hour-'+hour]]
+  if(hour%24===0)jobs.push(['cloud','night-'+day])
+  if(attached&&hour%168===0)jobs.push(['offline','week-'+Math.floor(day/7)])
+  const done=[],failures=[]
+  for(const [target,name] of jobs){
+    try{
+      const dest=channel(plan[target],target==='cloud'?fault:undefined)
+      if(dest.names().includes(name)){dest.read(name);continue}
+      if(target==='cloud'){
+        const remote=latest(dest)
+        assert.deepEqual(remote.names,namesFor(g),'Unreconciled remote state')
+        for(const n of remote.names)assert(get(remote.proof,n).equals(get(plan.proof,n)))
+      }
+      const data=pack(plan.store,plan.proof,g)
+      dest.publish(name,data)
+      const copy=unpack(dest.read(name))
+      verifyLocal(local,copy.store,copy.proof)
+      done.push(name)
+    }catch(error){
+      failures.push(new Error(name+': '+error.message,{cause:error}))
     }
-    const data=pack(plan.store,plan.proof,g)
-    dest.publish(name,data)
-    const copy=unpack(dest.read(name))
-    verifyLocal(local,copy.store,copy.proof)
-    done.push(name)
+  }
+  if(failures.length){
+    const error=new AggregateError(failures,failures.map(e=>e.message).join(' | '))
+    error.completed=done
+    throw error
   }
   return done
 }
 function auditSnapshot(remote,name){
   assert(/^(hour|night|week)-\d+$/.test(name))
   const {store,proof}=unpack(channel(remote).read(name))
-  return {...restore(store,proof),dispatchAllowed:false,historical:true}
+  return {...restore(store,proof),dispatchAllowed:false,historical:true,reconciliationRequired:true}
 }
 module.exports={setup,mirror,accept,tick,recover,auditSnapshot}

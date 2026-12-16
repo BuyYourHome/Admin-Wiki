@@ -12,6 +12,8 @@ real credentials, D: destination, attached-drive discovery or scheduler.
   two permanent holds, an uncertain attempt and a submitted attempt.
   The first mirror contains the complete G1 archive, database, attempt
   evidence and checkpoint. Verify the uploaded copy independently on readback.
+  Bootstrap requires verified G1-only source evidence and an empty destination.
+  A G2 source stops before creating any destination reservation or object.
 - The trusted simulation keeps an ordered hash chain in a separate directory.
   Reserve each unique object name and digest before transfer. Refuse overwrites.
   An object with missing or inconsistent data cannot satisfy its reservation.
@@ -36,6 +38,13 @@ real credentials, D: destination, attached-drive discovery or scheduler.
   full copy includes G1 plus the entire G2 change and checkpoint. Historical
   copies are for inspection only. A failed new copy cannot replace a prior one.
   No pruning runs, including for unresolved work.
+- Validate the common local source before attempting any destination. Open
+  each due destination separately. A cloud outage cannot cancel the hourly
+  or attached weekly copy. Only the nightly job requires matching remote
+  evidence. Report all failures together after checking the remaining jobs,
+  with completed slot names kept separately. Never retry an ambiguous upload.
+  Historical copies always require reconciliation and cannot enable dispatch,
+  including when the remote decision is unavailable.
 
 ## Limits
 

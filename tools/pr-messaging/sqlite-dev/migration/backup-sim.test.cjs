@@ -74,6 +74,48 @@ test('clock triggers local hourly, nightly full and attached weekly copies only 
   assert.deepEqual(fs.readdirSync(plan.offline.objects),['week-0'])
   assert.deepEqual(fs.readdirSync(plan.disk.objects).sort(),['hour-0','hour-1','hour-168'])
 })
+function blank(){
+  const dir=()=>fs.mkdtempSync(path.join(path.dirname(plan.cloud.objects),'prmsg-sim-'))
+  return {anchor:dir(),objects:dir()}
+}
+function partial(fn,completed,pattern){
+  assert.throws(fn,e=>{
+    assert(e instanceof AggregateError)
+    assert.equal(e.errors.length,1)
+    assert.match(e.message,pattern)
+    assert.deepEqual(e.completed,completed)
+    return true
+  })
+}
+test('unreachable cloud directory cannot suppress hourly or weekly evidence',()=>{
+  const p={...plan,disk:blank(),offline:blank(),cloud:blank()}
+  fs.renameSync(p.cloud.objects,p.cloud.objects+'-unavailable')
+  assert.deepEqual(tick(p,local,H),['hour-1'])
+  partial(()=>tick(p,local,168*H,true),['hour-168','week-1'],/night-7: .*ENOENT/)
+  for(const [dest,name] of [[p.disk,'hour-168'],[p.offline,'week-1']]){
+    const result=auditSnapshot(dest,name)
+    assert.deepEqual(JSON.parse(JSON.stringify(result.state)),audit(local))
+    assert.equal(result.historical,true)
+    assert.equal(result.reconciliationRequired,true)
+    assert.equal(result.dispatchAllowed,false)
+  }
+})
+test('interrupted nightly upload still permits independent weekly copy without replay',()=>{
+  const p={...plan,disk:blank(),offline:blank(),cloud:blank()}
+  mirror(p,local)
+  partial(()=>tick(p,local,0,true,(_,step)=>step==='transfer'?'interrupt':undefined),
+    ['hour-0','week-0'],/night-0: Interrupted upload/)
+  assert.throws(()=>auditSnapshot(p.cloud,'night-0'),/digest mismatch/)
+  const before=fs.readFileSync(path.join(p.offline.objects,'week-0'))
+  partial(()=>tick(p,local,0,true),[],/night-0: Remote digest mismatch/)
+  assert(fs.readFileSync(path.join(p.offline.objects,'week-0')).equals(before))
+  assert.equal(auditSnapshot(p.offline,'week-0').dispatchAllowed,false)
+})
+test('existing nightly slot does not make weekly backup depend on cloud readback',()=>{
+  const p={...plan,offline:blank()}
+  partial(()=>tick(p,local,0,true,()=>{throw Error('Offline')}),['week-0'],/night-0: Offline/)
+  assert.deepEqual(fs.readdirSync(p.offline.objects),['week-0'])
+})
 for(const [label,file,phase,mode,error] of [
   ['storage unavailable','G1','get',null,/Offline/],
   ['interrupted change','change','transfer','interrupt',/Interrupted/],
@@ -109,6 +151,13 @@ test('confirmed remote acceptance, automatic snapshot and restart survive source
   assert.equal(r.code,'Accepted')
   assert.deepEqual(order,[['pending',0],['change',0],['decision',0],['G2',1]])
   const final=audit(source)
+  const fresh=blank()
+  let operations=0
+  assert.throws(()=>mirror({...copy,cloud:fresh},source,()=>{operations++}),/exact G1 source/)
+  assert.equal(operations,0)
+  assert.deepEqual(fs.readdirSync(fresh.anchor),[])
+  assert.deepEqual(fs.readdirSync(fresh.objects),[])
+  assert.throws(()=>recover(fresh),/Missing baseline/)
   const remote=lost(copy.cloud)
   assert.deepEqual(remote.state,final)
   assert.equal(remote.checkpoint,'MatchedReconstruction')
