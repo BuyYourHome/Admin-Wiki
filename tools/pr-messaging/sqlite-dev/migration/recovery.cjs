@@ -7,6 +7,7 @@ const {execFileSync}=require('node:child_process')
 const {sha,reopen}=require('../authority.cjs')
 const {reconcile}=require('./legacy.cjs')
 const {rows,checkRequest,checkAck,acceptanceOnly}=require('./recovery-checks.cjs')
+const {change,apply}=require('./recovery-delta.cjs')
 const json=JSON.stringify
 const bytes=v=>Buffer.from(json(v))
 const root=()=>fs.realpathSync(os.tmpdir())
@@ -132,7 +133,7 @@ function latest(witness){
     assert.equal(head.generation,1)
     return head
   }
-  assert.deepEqual(names,['G1','G2','pending'],'Pending or incomplete checkpoint')
+  assert.deepEqual(names,['G1','G2','change','decision','pending'],'Pending or incomplete checkpoint')
   const first=JSON.parse(read(witness,'G1')),pending=read(witness,'pending')
   const {head,parent,intent}=JSON.parse(read(witness,'G2'))
   assert.equal(head.generation,2)
@@ -141,7 +142,22 @@ function latest(witness){
   assert.equal(parent,first.digest)
   assert.equal(intent,sha(pending))
   assert.equal(JSON.parse(pending).parent,parent)
+  assert.equal(JSON.parse(read(witness,'G2')).decision,sha(read(witness,'decision')))
+  decision(witness,first)
   return head
+}
+function decision(witness,first){
+  const pending=read(witness,'pending'),data=read(witness,'change')
+  const intent=JSON.parse(pending),delta=JSON.parse(data)
+  const seal=read(witness,'decision')
+  assert(seal.equals(bytes({version:1,parent:first.digest,intent:sha(pending),change:sha(data)})),'Invalid decision')
+  assert.equal(intent.parent,first.digest)
+  assert.equal(delta.version,1)
+  assert.equal(delta.parent,first.digest)
+  assert.equal(delta.attempt,intent.attempt)
+  assert.match(delta.attempt,/^lt-[a-f0-9-]{36}$/)
+  assert.equal(sha(Buffer.from(delta.ack,'base64')),intent.ack)
+  return delta
 }
 function current(store,witness){
   const head=latest(witness),files=chain(store,head)
@@ -155,6 +171,12 @@ function current(store,witness){
 function restore(store,witness){
   const {head,files}=current(store,witness)
   const {state,history}=inspect(files,head.pin)
+  if(head.generation===2){
+    const d=decision(witness,JSON.parse(read(witness,'G1')))
+    assert.equal(json(state.receipts[0]),d.body)
+    const event=state.events.at(-1)
+    assert.deepEqual({...event,seq:String(event.seq)},d.event)
+  }
   return {generation:head.generation,snapshot:digest(files),state,history}
 }
 function verifyLocal(local,store,witness){
@@ -207,6 +229,26 @@ function baseline(local,store,pin,witness,interrupt){
   current(store,witness)
   return head
 }
+// Recover into a new isolated directory. Never advance the witness or the
+// original store. Only G1 and the independently retained decision are inputs.
+function recoverDecision(base,witness){
+  checkDir(witness,'prmsg-witness-')
+  const names=fs.readdirSync(witness).sort()
+  if(names.includes('G2'))latest(witness)
+  else assert.deepEqual(names,['G1','change','decision','pending'],'No complete decision')
+  const first=JSON.parse(read(witness,'G1'))
+  assert.equal(first.generation,1)
+  const delta=decision(witness,first),files=chain(base,first)
+  const dir=fresh('prmsg-dev-'),ack=Buffer.from(delta.ack,'base64')
+  const file=path.join(dir,'synthetic.db')
+  write(dir,'synthetic.db',files.get('synthetic.db'))
+  apply(file,delta,files.get(delta.attempt+'.req'),ack)
+  files.set('synthetic.db',read(dir,'synthetic.db'))
+  files.set(delta.attempt+'.ack',ack)
+  const {state,history}=inspect(files,first.pin)
+  assert.equal(json(state.receipts[0]),delta.body)
+  return {generation:2,decision:sha(read(witness,'decision')),state,history}
+}
 // Only this wrapper can return an acceptance to the fixture caller.
 async function relay(local,store,witness,attempt,interrupt=()=>{}){
   const {head,files}=current(store,witness)
@@ -219,18 +261,35 @@ async function relay(local,store,witness,attempt,interrupt=()=>{}){
   write(witness,'pending',intent)
   assert(read(witness,'pending').equals(intent))
   interrupt('pending')
-  const db=reopen(local.authority),peer=require('../demo.cjs').peer()
+  // Prepare on a disposable clone. There is no externally visible acceptance yet.
+  const scratch=fresh('prmsg-dev-')
+  for(const [name,data] of source)if(name!=='legacy.db')write(scratch,name,data)
+  write(scratch,attempt+'.ack',ack)
+  const db=reopen(scratch),peer=require('../demo.cjs').peer()
   let result
   try{
-    result=await require('../worker.cjs').collect(local.authority,attempt,q=>db.request(peer,q))
+    result=await require('../worker.cjs').collect(scratch,attempt,q=>db.request(peer,q))
     assert.equal(result.code,'Accepted')
   }finally{db.close()}
+  const file=path.join(local.authority,'synthetic.db'),prepared=path.join(scratch,'synthetic.db')
+  acceptanceOnly(rows(file),rows(prepared))
+  const data=bytes(change(prepared,attempt,ack,head.digest))
+  write(witness,'change',data)
+  assert(read(witness,'change').equals(data))
+  interrupt('prepared')
+  assert.equal(digest(capture(local)),digest(new Map([...files,[attempt+'.ack',ack]])))
+  const seal=bytes({version:1,parent:head.digest,intent:sha(intent),change:sha(data)})
+  write(witness,'decision',seal)
+  const delta=decision(witness,head)
+  assert.equal(sha(delta.body),result.digest)
+  interrupt('decided')
+  apply(file,delta,files.get(attempt+'.req'),ack)
   interrupt('commit')
   const next=save(local,store,head.pin,head,interrupt)
   assert.equal(sha(chain(store,next).get(attempt+'.ack')),sha(ack))
-  write(witness,'G2',bytes({head:next,parent:head.digest,intent:sha(intent)}))
+  write(witness,'G2',bytes({head:next,parent:head.digest,intent:sha(intent),decision:sha(seal)}))
   current(store,witness)
   interrupt('checkpoint')
   return result
 }
-module.exports={vault:()=>fresh('prmsg-vault-'),witness:()=>fresh('prmsg-witness-'),baseline,relay,restore,verifyLocal}
+module.exports={vault:()=>fresh('prmsg-vault-'),witness:()=>fresh('prmsg-witness-'),baseline,relay,recoverDecision,restore,verifyLocal}

@@ -1,4 +1,4 @@
-# Phase 2 · offline SQLite recovery proof
+# Phase 3 · offline SQLite recovery proof
 
 Run `node --test --test-reporter=spec recovery.test.cjs` here on a trusted
 development host with Node 24, PowerShell 7.5+ and private fixed-drive temp
@@ -39,23 +39,33 @@ matching acceptance event may change. This proof covers one transition only.
 1. Keep the previous verified backup. Flush new data into a fresh partial
    directory. Reconstruct it from saved bytes and verify inventory, integrity
    and logical state before writing the manifest and renaming the directory.
-2. The driver supplies a separate trusted witness directory to every reader.
-   The offline relay exclusively creates, flushes and reads back a pending
-   entry binding G1, the attempt and the acknowledgment digest before invoking
-   SQLite. The internal commit stays private until the G2 data and witness
-   entry are written and verified. Only then can the relay return Accepted.
-   A missing or incomplete witness blocks restore. Never remove a pending
-   entry to force recovery. Preserve the files for reconciliation.
-3. Reject missing, damaged, stale or uncheckpointed generations. Ignore incomplete
-   staging directories. Preserve uncertain publication for reconciliation.
-   A crash before G2 confirmation leaves recovery blocked even if the G1
-   backup still verifies. After confirmation, recover by reading the original
-   receipt without repeating the relay. The witness records a digest, so a
-   pending entry alone cannot reconstruct a lost uncheckpointed receipt.
-4. Restore the chain into fresh temporary directories. Compare the recovered
-   receipt, attempts and events with the pre-loss state. Never invoke the adapter,
-   regenerate the acknowledgment or issue a grant during recovery. Repeating the
-   restore creates a separate identical logical snapshot. It cannot activate it.
+2. The driver simulates independent storage using a separate trusted directory.
+   The wrapper verifies G1 and exclusively writes a pending record binding the
+   parent manifest, attempt and original acknowledgment digest. The authority
+   validates the recipient acknowledgment on a temporary clone. No success
+   or mutation of the primary database occurs during preparation.
+3. Preserve the exact base64 acknowledgment, receipt text including timestamp,
+   event including sequence, attempt ID and parent digest in the change file.
+   Flush it, verify readback and check that the source has stayed unchanged.
+   Flush a create-new decision binding the parent and both evidence hashes.
+   A complete valid decision is the logical commit point. Before that point
+   a pending operation must remain blocked. Afterward the only permitted
+   outcome is the recorded acceptance, even if the primary database is lost.
+4. Apply the sealed change to the primary database in one transaction. Validate
+   the original request, delivery proof, exact receipt and event, and compare all
+   rows before commit. Publish and verify G2 and its linked checkpoint before
+   replying to the caller. An interrupted reply never authorizes resubmission.
+5. Ordinary restore still requires a complete checkpoint. For host loss,
+   recoverDecision takes a clean G1 backup and the independent witness only.
+   It applies the saved decision to a fresh temporary copy of G1 and audits
+   the reconstructed state, including the legacy archive and both holds.
+   No clock, recipient, acceptance relay, grant or adapter is needed to recreate
+   the saved state. Repeated recovery starts from G1 again. It never merges
+   into an existing store, advances the witness or enables dispatch.
+6. Preserve incomplete, inconsistent or damaged evidence for reconciliation.
+   A pending intent or prepared change without a valid decision does not
+   authorize recovery. A partial checkpoint may require investigation even
+   when the underlying change survives. Never delete evidence to force restore.
 
 ## Remaining gates
 

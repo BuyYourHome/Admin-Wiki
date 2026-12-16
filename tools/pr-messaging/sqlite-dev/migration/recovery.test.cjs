@@ -7,7 +7,7 @@ const {peer}=require('../demo.cjs')
 const {dispatch,recipient,binding}=require('../worker.cjs')
 const {importSnapshot}=require('./legacy.cjs')
 const {build}=require('./legacy-fixture.cjs')
-const {vault,witness,baseline,relay,restore,verifyLocal}=require('./recovery.cjs')
+const {vault,witness,baseline,relay,recoverDecision,restore,verifyLocal}=require('./recovery.cjs')
 const pin='bbc3c017b8aa629f4e602154341e32893edb61c9e833d51baf567d66d1260b30'
 const store=vault(),checkpoint=witness()
 let local,original,final
@@ -18,11 +18,11 @@ function crash(target,proof,source,point){
   assert.equal(child.status,43,child.stderr)
   assert.equal(child.stdout,'')
 }
-function restart(head,target=store){
+function restart(head,target=store,recovery=false){
   // No host path, fixture generator, submission call or receipt helper in this child.
   const child=spawnSync(process.execPath,['-e',
-    "const {restore}=require('./recovery.cjs');process.stdout.write(JSON.stringify(restore(process.argv[1],JSON.parse(process.argv[2]))))",
-    target,JSON.stringify(head)],{cwd:__dirname,encoding:'utf8',timeout:180000})
+    "const r=require('./recovery.cjs');process.stdout.write(JSON.stringify(r[process.argv[3]](process.argv[1],JSON.parse(process.argv[2]))))",
+    target,JSON.stringify(head),recovery?'recoverDecision':'restore'],{cwd:__dirname,encoding:'utf8',timeout:180000})
   assert.equal(child.status,0,child.stderr)
   return JSON.parse(child.stdout)
 }
@@ -78,13 +78,34 @@ test('G1 rejects altered request body or nonce before sealing',()=>{
     assert(!fs.existsSync(path.join(target,'G1')))
   }
 })
-for(const point of ['pending','commit','database','publication','published','checkpoint']){
+for(const point of ['pending','prepared','decided','commit','database','publication','published','checkpoint']){
   test('interruption at '+point+' never returns a premature acceptance',()=>{
     const {target,proof,source}=fork()
     recipient(source.authority,original.id,original.challenge)
     crash(target,proof,source,point)
     const db=reopen(source.authority)
-    try{assert.equal(db.audit().receipts.length,point==='pending'?0:1)}finally{db.close()}
+    let observed
+    try{observed=JSON.parse(JSON.stringify(db.audit()))}finally{db.close()}
+    assert.equal(observed.receipts.length,['pending','prepared','decided'].includes(point)?0:1)
+    if(['pending','prepared'].includes(point)){
+      assert.throws(()=>recoverDecision(store,proof),/No complete decision/)
+    }else if(['decided','commit'].includes(point)){
+      // The child receives only a clean G1 vault and the independent evidence.
+      const a=restart(proof,store,true)
+      assert.equal(a.history.find(x=>x.disposition==='HELD').n,2)
+      assert.equal(a.state.receipts.length,1)
+      assert.equal(a.state.receipts[0].attempt_id,original.id)
+      assert.equal(a.state.attempts.length,2)
+      assert.equal(a.state.attempts[0].status,'Uncertain')
+      assert.equal(a.state.events.filter(x=>x.op==='ReportSubmission').length,1)
+      assert.equal(a.state.events.filter(x=>x.op==='RelayAcceptance').length,1)
+      const delta=JSON.parse(fs.readFileSync(path.join(proof,'change')))
+      assert.equal(JSON.stringify(a.state.receipts[0]),delta.body)
+      if(point==='commit'){
+        assert.deepEqual(a.state,observed)
+        assert.deepEqual(restart(proof,store,true),a)
+      }
+    }
     assert.equal(fs.existsSync(path.join(target,'G2')),['published','checkpoint'].includes(point))
     if(point==='checkpoint'){
       const restored=restart(proof,target)
@@ -122,6 +143,8 @@ test('restore G1 plus independently checkpointed G2 twice after host loss withou
     }
     return dir
   }
+  const recovered=restart(checkpoint,older,true)
+  assert.deepEqual(recovered.state,final)
   verifyLocal(stale,older,oldProof)
   assert.throws(()=>verifyLocal(stale,store,checkpoint),/rollback/)
   local=null
@@ -176,4 +199,15 @@ test('complete G2 comparison rejects unrelated row changes and invalid delivery 
   checkAck(ack,req,a)
   ack[9]=ack[9]===97?98:97
   assert.throws(()=>checkAck(ack,req,a),/Invalid delivery proof/)
+})
+test('absent, truncated or substituted decision evidence blocks reconstruction',()=>{
+  for(const name of ['pending','change','decision']){
+    const proof=witness()
+    for(const file of ['G1','pending','change','decision']){
+      if(name!==file)fs.copyFileSync(path.join(checkpoint,file),path.join(proof,file))
+    }
+    assert.throws(()=>recoverDecision(store,proof),/No complete decision/)
+    fs.writeFileSync(path.join(proof,name),'{}')
+    assert.throws(()=>recoverDecision(store,proof),/Invalid decision/)
+  }
 })

@@ -8,16 +8,19 @@ function rows(file){
   const db=new DatabaseSync(file,{readOnly:true})
   try{
     db.exec('PRAGMA trusted_schema=OFF; BEGIN')
-    const schema=db.prepare('SELECT type,name,sql FROM sqlite_schema ORDER BY type,name').all()
-    assert.deepEqual(schema.filter(r=>r.type==='table').map(r=>r.name),[...tables].sort())
-    const result={schema}
-    for(const name of tables){
-      const query=db.prepare('SELECT * FROM '+name+' ORDER BY 1')
-      query.setReadBigInts(true)
-      result[name]=query.all()
-    }
-    return result
+    return readRows(db)
   }finally{db.close()}
+}
+function readRows(db){
+  const schema=db.prepare('SELECT type,name,sql FROM sqlite_schema ORDER BY type,name').all()
+  assert.deepEqual(schema.filter(r=>r.type==='table').map(r=>r.name),[...tables].sort())
+  const result={schema}
+  for(const name of tables){
+    const query=db.prepare('SELECT * FROM '+name+' ORDER BY 1')
+    query.setReadBigInts(true)
+    result[name]=query.all()
+  }
+  return result
 }
 function checkRequest(data,a,m){
   const canonical=Buffer.from(JSON.stringify({id:m.id,dispatch:m.dispatch,dest:m.dest,machine:m.machine,
@@ -54,4 +57,4 @@ function acceptanceOnly(before,after){
     principal:policy.principal,attempt:a.id,report:a.report,code:'Accepted'}))
   assert.deepEqual(after,before,'Unexpected persisted change')
 }
-module.exports={rows,checkRequest,checkAck,acceptanceOnly}
+module.exports={readRows,rows,checkRequest,checkAck,acceptanceOnly}
