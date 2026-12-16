@@ -112,15 +112,52 @@ test('alternate inventory and interrupted publication fail closed, then clean re
   try{assert.equal(db.prepare('SELECT count(*) n FROM sqlite_schema').get().n,0)}finally{db.close()}
   const f=small()
   assert.throws(()=>reconcile(p.stdout,f,digest(f)),/Schema mismatch|interrupted/)
-  const fresh=importSnapshot(f,digest(f))
+  const fresh=importSnapshot(full,expected)
+  assert.notEqual(fresh.dir,p.stdout)
   assert.equal(fresh.readbackWrites,0)
+  assert.equal(reconcile(fresh.dir,full,expected).readbackWrites,0)
+  assert.equal(sha(fs.readFileSync(file(fresh.dir))),sha(fs.readFileSync(file(dir))))
 })
+for(const id of ['journal-only','JOURNAL-ONLY']){
+  test('held journal collision with central attempt '+id,()=>{
+    const f=small(),r=JSON.parse(find(build(),'example-plain').bytes)
+    r.attempts=[{attempt_id:id,outcome:'NotDelivered'}]
+    r.attempt_count=1
+    add(f,'another','record','h3',r)
+    assert.throws(()=>project(f,digest(f)),/Held identity conflict/)
+  })
+}
+for(const field of ['submission_started_at_utc','submission_completed_at_utc']){
+  test('closed nonclaim preserves and quarantines '+field,()=>{
+    checkNonclaim(field)
+  })
+}
+function checkNonclaim(field){
+  const f=small(),r=JSON.parse(find(build(),'example-plain').bytes)
+  add(f,'ordinary','record','h3',r)
+  const slot='journal-'+r.destination.machine
+  edit(f,slot,j=>j.entries.push({message_id:r.message_id,dispatch_id:r.dispatch_id,payload_hash:r.payload_hash,
+    destination_task_id:r.destination.task_id,attempt_id:'closed-'+field,phase:'closed',outcome:'NotClaimed',
+    submission_started_at_utc:null,submission_completed_at_utc:null,submission_evidence:null,
+    [field]:'2001-01-01T00:10:00.000Z'}))
+  const {artifacts,evidence,veto}=project(f,digest(f))
+  for(const name of [slot,'ordinary']){
+    const row=artifacts.find(a=>a[0]===name)
+    assert.equal(row[5],'QUARANTINE')
+    assert.deepEqual(JSON.parse(row[6]),['contradicted-nonclaim'])
+    assert.deepEqual(row[3],find(f,name).bytes)
+  }
+  assert.equal(evidence.filter(x=>x[2]===r.message_id).length,1)
+  assert(veto.some(x=>x[2]===r.message_id&&x[4]==='quarantine'))
+}
 for(const [name,change,reason] of [
   ['missing register',f=>f.files=f.files.filter(x=>x.kind!=='holds'),/register/],
   ['changed binding',f=>edit(f,'register',v=>v.holds[0].task_id='other'),/drift/],
   ['wrong generation',f=>edit(f,'journal-h1',v=>v.generation='stale'),/journal/],
   ['missing marker',f=>f.files=f.files.filter(x=>x.kind!=='marker'),/identity conflict/],
   ['marker target',f=>edit(f,'marker',v=>v.arguments[2]='different'),/identity conflict/],
+  ['second marker binding',f=>edit(f,'marker',v=>v.arguments[4]+=' MessageId other; payload_hash '+'a'.repeat(64)+'.'),/identity conflict/],
+  ['marker prefix',f=>edit(f,'marker',v=>v.arguments[4]='conflicting notice '+v.arguments[4]),/identity conflict/],
   ['missing journal field',f=>edit(f,'journal-h1',v=>delete v.entries[1].submission_evidence),/identity conflict/],
   ['contradictory result',f=>edit(f,'last',v=>v.submitted=false),/identity conflict/],
   ['planned submission conflict',f=>edit(f,'journal-h1',v=>v.entries[1].submission_started_at_utc='unexpected'),/identity conflict/]

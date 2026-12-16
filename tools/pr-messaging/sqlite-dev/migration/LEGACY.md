@@ -28,8 +28,12 @@ It audits every row in a read-only transaction. Never merge two databases.
 - Source bytes, hashes, attempts in ordinal order, receipt and result fields,
   references, authorization, events, status history and disposition evidence
   remain recoverable from the source blobs. The history projection uses physical
-  slot and ordinal. Never join on attempt ID alone. Marker evidence is compared
-  with task and message bindings. No executable or argument is run.
+  slot and ordinal. Central and journal attempt IDs share a case-insensitive
+  collision check. Their message and attempt IDs must match exactly to join.
+  A closed NotClaimed row requires explicitly null submission timestamps and
+  evidence, no matching central attempt and no attached signal. Only the exact
+  synthetic marker notice, task and argument sequence qualify in this fixture.
+  No executable or argument is run.
 - The canonical PowerShell integrity library supplies four legacy hash methods,
   bound and legacy receipt checks, terminal outcome and closure checks. The
   verifier receives base64 synthetic bytes on stdin. Unparseable artifacts,
@@ -48,7 +52,9 @@ It audits every row in a read-only transaction. Never merge two databases.
   matching reverse route and terminal parent. No business status is inferred.
 - DDL, blobs, projections, holds, vetoes and inventory are committed together.
   After interruption, preserve partial files and rebuild a fresh directory from
-  the same verified source. Do not repair, resume or activate a partial file.
+  the same verified source. The interruption test reopens the full rebuild
+  read-only and compares its database digest with an uninterrupted import.
+  Do not repair, resume or activate a partial file.
 
 ## Limits
 

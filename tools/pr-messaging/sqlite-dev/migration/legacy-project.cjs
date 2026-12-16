@@ -134,6 +134,15 @@ function project(input,expected){
   const exact=o=>pair(o.e.message_id,o.e.attempt_id)
   const logs=index(journals,exact),proof=index(signals,exact)
   const history=index(attempts,x=>pair(x.mid,x.id))
+  // Fold for collision detection only. A journal can join central history
+  // only on the exact original pair, including case.
+  const centralIds=index(attempts,x=>fold(x.id))
+  for(const {f,e} of journals){
+    const owners=centralIds.get(fold(e.attempt_id))
+    if(owners&&owners.some(x=>x.mid!==e.message_id||x.id!==e.attempt_id)){
+      issue([f,...matches(e.message_id),...owners.map(x=>x.f)],'attempt-id-collision')
+    }
+  }
   for(const list of index(journals,x=>fold(x.e.attempt_id)).values()){
     if(list.length>1)for(const {f,e} of list)issue([f,...matches(e.message_id)],'journal-id-collision')
   }
@@ -156,17 +165,19 @@ function project(input,expected){
     const early=['planned','claimed'].includes(e.phase)
     if(!['planned','claimed','submission_started','submitted','awaiting_completion','closed','unresolved'].includes(e.phase))bad('journal-phase')
     if(e.phase!=='planned'&&!(e.phase==='closed'&&e.outcome==='NotClaimed')&&history.get(k)?.length!==1)bad('central-attempt')
-    if(e.phase==='closed'&&e.outcome==='NotClaimed'&&(history.has(k)||attached.length||e.submission_evidence!=null))bad('contradicted-nonclaim')
+    const submissionTrace=attached.length>0||e.submission_evidence!==null||
+      e.submission_started_at_utc!==null||e.submission_completed_at_utc!==null
+    if(e.phase==='closed'&&e.outcome==='NotClaimed'&&(history.has(k)||submissionTrace))bad('contradicted-nonclaim')
     if(e.phase==='submitted'&&(e.submission_evidence?.queue_acknowledged!==true||!key(e.submission_evidence.queue_message_id)||
         e.submission_evidence.submission_marker_present!==true||e.submission_evidence.timed_out!==false||
         e.submission_evidence.exit_code!==0||!e.submission_started_at_utc||!e.submission_completed_at_utc))bad('submitted-evidence')
-    if(early&&(attached.length||e.submission_evidence!=null||e.submission_started_at_utc!=null||e.submission_completed_at_utc!=null))bad('early-submission-evidence')
+    if(early&&submissionTrace)bad('early-submission-evidence')
     if(!early&&e.phase!=='closed'&&!attached.some(x=>x.f.kind==='marker'))bad('missing-marker')
     for(const a of attached){
       if(a.f.kind==='marker'){
         const args=a.e.arguments
         if(!Array.isArray(args)||args.length!==5||args[0]!=='queue'||args[1]!=='--thread'||args[2]!==e.destination_task_id||
-           args[3]!=='--message'||typeof args[4]!=='string'||!args[4].includes('MessageId '+e.message_id+'; payload_hash '+e.payload_hash+'.'))bad('marker-binding')
+           args[3]!=='--message'||args[4]!=='Synthetic only. MessageId '+e.message_id+'; payload_hash '+e.payload_hash+'.')bad('marker-binding')
       }else if(a.e.thread_id!==e.destination_task_id||a.e.submitted!==true||a.e.timed_out!==false||a.e.exit_code!==0||a.e.accepted!==false||
         a.e.queue_message_id!==e.submission_evidence?.queue_message_id||!key(a.e.queue_message_id))bad('cli-conflict')
     }
