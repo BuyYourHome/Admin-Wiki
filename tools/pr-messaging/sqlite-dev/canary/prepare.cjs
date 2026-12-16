@@ -41,7 +41,8 @@ function prepare(thread,slot,pin,simulation=false){
   const payload=JSON.stringify({synthetic_test:true,business_action_authorized:false,body:p.body})
   const hash=sha(JSON.stringify([p.message,p.message,'dev-sender',thread,p.machine,payload]))
   const policy=JSON.stringify(p)
-  const core=patch(src.get('authority.cjs'),sha(JSON.stringify(JSON.parse(src.get('policy.json')))),sha(policy))
+  let core=patch(src.get('authority.cjs'),sha(JSON.stringify(JSON.parse(src.get('policy.json')))),sha(policy))
+  core=patch(core,'/^[0-9a-f-]{36}$/','/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/')
   const sid=simulation?'SIMULATED':'S-1-5-21-1521029673-3171984744-1536701252-1011'
   let protocol=src.get('cross-machine/protocol.cjs')
   for(const [a,b] of [
@@ -69,7 +70,7 @@ function prepare(thread,slot,pin,simulation=false){
     return sha(value).toUpperCase()+'  '+name+'\n'
   }).join('')
   save('cross-machine/SHA256SUMS',manifest)
-  const template=files.get('client.ps1.in').replace('@THREAD@',thread).replace('@SLOT@',slot)
+  const template=files.get('client.ps1.in').replace('@GUARDS@',()=>files.get('guards.ps1')).replace('@THREAD@',thread).replace('@SLOT@',slot)
     .replace('@MESSAGE@',p.message).replace('@HASH@',hash)
   if(!simulation) save('client.bound.in',template)
   return {version,dir,thread,slot,message:p.message,hash,manifest:sha(manifest),client:simulation?null:sha(template)}

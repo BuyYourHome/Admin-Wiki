@@ -91,6 +91,7 @@ function Confirm-CanaryWorkspace {
 Confirm-CanaryWorkspace
 
 . .\cross-machine\Read-PipeFrame.ps1
+@GUARDS@
 $run='@RUN@'
 $messageId='@MESSAGE@'
 $recipient='@THREAD@'
@@ -103,7 +104,9 @@ function Invoke-CanaryRpc($q,$expected){
  $cts.Token.ThrowIfCancellationRequested()
  $wire=@{q=$q;seq=$chan.seq;run=$run}|ConvertTo-Json -Depth 6 -Compress
  if(!$writer.WriteLineAsync($wire).Wait(5000)){throw 'Write timeout'}
- $frame=Read-PipeFrame $pipe $cts.Token|ConvertFrom-Json -AsHashtable
+ $frame=Read-PipeFrame $pipe $cts.Token|ConvertFrom-Json -AsHashtable -NoEnumerate
+ Assert-CanaryFields $frame "seq run reply"
+ Assert-CanaryReply $frame.reply $expected
  if(!$frame.ContainsKey("seq") -or $frame.seq -ne $chan.seq -or $frame.run -cne $run -or $frame.reply.code -cne $expected){throw "Unexpected response for $($q.op). Stop."}
  $chan.seq++
  Write-Host "$($q.op) $expected ms=$($timer.ElapsedMilliseconds)"
@@ -128,15 +131,16 @@ try {
  $writer.AutoFlush=$true
  $res=Invoke-CanaryRpc @{op='ReserveNext'} Reserved
  Confirm-CanaryBinding $res
- if($res.res -cnotmatch '^[a-f0-9-]{36}$'){throw 'Reservation'}
+ if($res.res -cnotmatch ("\A"+$uuid+"\z")){throw 'Reservation'}
  Assert-LtCurrentCli (Check-Pin) $proof
  $grant=Invoke-CanaryRpc ($binding+@{op='AuthorizeAttempt';res=$res.res;verification='OA_STATIC_VERIFIED'}) Granted
  $key='lt-'+$res.res
  $challenge=$grant.challenge
- if($grant.attempt -cne $key -or $grant.token -cnotmatch '^[a-f0-9]{64}$' -or $challenge -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid grant'}
+ if($grant.attempt -cne $key -or $grant.token -cnotmatch '\A[a-f0-9]{64}\z' -or $challenge -cnotmatch '\A[a-f0-9]{64}\z'){throw 'Invalid grant'}
  $raw=[Convert]::FromBase64String($grant.request)
- $m=[Text.Encoding]::UTF8.GetString($raw)|ConvertFrom-Json
- if($m.id -cne $messageId -or $m.dispatch -cne $messageId -or $m.dest -cne $recipient -or $m.machine -cne 'OFFICEASSIST' -or $m.hash -cne $payloadHash -or $m.attempt -cne $key -or $m.nonce -cnotmatch '^[a-f0-9]{64}$' -or $m.body -cne 'Synthetic workspace test only. Acknowledge once. No business action.'){throw 'Request mismatch'}
+ $m=[Text.Encoding]::UTF8.GetString($raw)|ConvertFrom-Json -AsHashtable -NoEnumerate
+ Assert-CanaryFields $m "id dispatch dest machine hash attempt body nonce"
+ if($m.id -cne $messageId -or $m.dispatch -cne $messageId -or $m.dest -cne $recipient -or $m.machine -cne 'OFFICEASSIST' -or $m.hash -cne $payloadHash -or $m.attempt -cne $key -or $m.nonce -cnotmatch '\A[a-f0-9]{64}\z' -or $m.body -cne 'Synthetic workspace test only. Acknowledge once. No business action.'){throw 'Request mismatch'}
  $original=(Digest $raw).ToLowerInvariant()
  "Attempt=$key request=$original"
  $file=[IO.File]::Open($req,'CreateNew','Write','None')
@@ -148,11 +152,9 @@ try {
  if(($stop-[datetimeoffset]::UtcNow).TotalSeconds -lt 100 -or (Test-Path -LiteralPath $ack)){throw 'Stop before CLI'}
  if((Digest ([IO.File]::ReadAllBytes($req))) -ine $original){throw "Request drift"}
  $cli=[Diagnostics.Stopwatch]::StartNew()
- $out=& $cfg.cli_path queue --thread $recipient --message $notice
+ $ref=Invoke-CanaryQueue $cfg.cli_path $recipient $notice $stop
  $cli.Stop()
- "CLI ms=$($cli.ElapsedMilliseconds) exit=$LASTEXITCODE $out"
- if($LASTEXITCODE -ne 0 -or ($out|Out-String).Trim() -cnotmatch "^Queued message ([a-f0-9-]{36}) for thread $recipient\.$"){throw 'Uncertain. No retry.'}
- $ref=$Matches[1]
+ "CLI ms=$($cli.ElapsedMilliseconds) exit=0 reference=$ref"
  $null=Invoke-CanaryRpc ($binding+@{op='ReportSubmission';attempt=$key;token=$grant.token;reference=$ref}) Submitted
  $grant=$null
  $proof.file.Dispose()

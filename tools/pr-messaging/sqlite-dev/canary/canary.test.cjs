@@ -40,7 +40,7 @@ test('render one bounded client with one pinned destination',()=>{
   const client=fs.readFileSync(path.join(f.dir,'Client.ps1'),'utf8')
   assert.equal(sha(client),digest)
   for(const s of [f.message,f.thread,f.hash,f.slot,run]) assert(client.includes(s))
-  assert.equal(client.match(/ queue --thread /g).length,1)
+  assert.equal(client.match(/'queue','--thread'/g).length,1)
   assert(!client.split('$notice="')[1].split('\n')[0].includes('$grant'))
   assert.throws(()=>render(f.dir,f.client,run,now),/EEXIST/)
   fs.appendFileSync(path.join(f.dir,'policy.json'),' ')
@@ -85,4 +85,25 @@ test('PowerShell parser accepts one parameter block and a guarded host',()=>{
   const host=fs.readFileSync(path.join(f.dir,'cross-machine/Invoke-Development.ps1'),'utf8')
   assert(host.includes("'started.once'),'CreateNew'"))
   assert(host.indexOf('started.once')<host.indexOf('$authority=Start-FixtureRole'))
+})
+test('strict PowerShell grant and request types before notification',()=>{
+  const cmd=[
+    "$ErrorActionPreference='Stop';. ./guards.ps1",
+    "$g=@{code='Granted';token='t';attempt='a';challenge='c';request='r'}",
+    "Assert-CanaryReply $g Granted",
+    "Assert-CanaryReply @{code='Submitted'} Submitted",
+    "Assert-CanaryReply @{code='Open';ids=@()} Open",
+    "function Reject($action){try{& $action}catch{return};throw 'Unexpected allow'}",
+    "Reject {Assert-CanaryFields @{id=$true} id}",
+    "$g.token=@();Reject {Assert-CanaryReply $g Granted}",
+    "$g.token='t';$g.extra='x';Reject {Assert-CanaryReply $g Granted}",
+    "Reject {Assert-CanaryReply @{code='Open';ids=$null} Open}",
+    "if(('-'*36) -match $uuid){throw 'bad UUID'}"
+  ].join('\n')
+  require('node:child_process').execFileSync('pwsh',['-NoProfile','-Command',cmd],{cwd:__dirname})
+})
+test('invalid queue reference cannot become a submission',t=>{
+  const {h,report,rpc}=setup(t)
+  assert.throws(()=>rpc({...report,reference:'-'.repeat(36)}))
+  assert.equal(h.audit().attempts[0].status,'Uncertain')
 })

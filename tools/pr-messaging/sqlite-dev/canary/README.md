@@ -75,3 +75,9 @@ start marker or infer non-delivery from silence. The start guard is per director
 not a machine-wide registry. Loss of local temporary storage, independent backup,
 remote attestation, repeated production use and cross-run deduplication are outside
 this development package.
+
+The generated client checks exact response fields and scalar types. The CLI gets
+a ten-second wait with at least 100 seconds left at launch. On timeout only the
+launched CLI process is targeted for termination. That does not cancel a queued
+message. Any unrecognized output, timeout or missing report leaves the attempt
+for reconciliation. No raw CLI output is relayed.
