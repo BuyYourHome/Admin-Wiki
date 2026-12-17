@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "resultRecipients": ["dev-sender"],
+  "additionalRoutes": {"dev-send-only":["dev-a"]}
+}
