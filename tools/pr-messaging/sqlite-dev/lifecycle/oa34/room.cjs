@@ -7,8 +7,10 @@ const file=n=>path.join(root,n)
 function put(n,b){
   const pending=file(n+'.pending')
   fs.writeFileSync(pending,b,{flag:'wx',flush:true})
-  fs.linkSync(pending,file(n))
-  fs.unlinkSync(pending)
+  const moved=require('node:child_process').spawnSync('pwsh.exe',
+    ['-NoProfile','-NonInteractive','-Command',"[IO.File]::Move($env:STAGED,$env:FINAL,$false)"],
+    {env:{...process.env,STAGED:pending,FINAL:file(n)},encoding:'utf8'})
+  assert.equal(moved.status,0,moved.stderr)
 }
 function wait(n){
   const end=Date.now()+8000
@@ -35,12 +37,13 @@ if(thread==='init'){
   }else{
     const link=wait('accepted')
     assert(link.startsWith(m.attempt+'|'))
-    put('processing',link)
     const fault=process.env.BAD_ROOM
     if(fault==='early'){
       put('completed',link+'|'+sha('OA34'))
+      put('processing',link)
       process.exit(0)
     }
+    put('processing',link)
     const started=wait('started')
     assert(started.startsWith(link+'|'))
     assert.match(started.slice(link.length+1),/^[a-f0-9]{64}$/)
