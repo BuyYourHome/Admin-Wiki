@@ -1,0 +1,198 @@
+param([switch]$ApprovedOneShot)
+if(!$ApprovedOneShot){throw "Separate authorization required"}
+$ErrorActionPreference='Stop'
+$timer=[Diagnostics.Stopwatch]::StartNew()
+$cutoff=[datetimeoffset]::Parse('@START@')
+$stop=[datetimeoffset]::Parse('@END@')
+if([datetimeoffset]::UtcNow -ge $cutoff){throw 'Late start. Stop.'}
+
+$me=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($env:COMPUTERNAME -ine 'OFFICEASSIST' -or $me.User.Value -cne 'S-1-5-21-2400897705-814644915-876046736-1010' -or [Security.Principal.WindowsPrincipal]::new($me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Wrong OA identity'}
+$me.Name
+$PSVersionTable.PSVersion.ToString()
+Get-ExecutionPolicy -List
+if($PSVersionTable.PSVersion.Major -ne 7 -or (Get-ExecutionPolicy) -ne 'RemoteSigned'){throw 'Policy or shell changed, stop'}
+$node=(Get-Command node.exe -CommandType Application|Select-Object -First 1).Source
+$full='OpenAI.CodexPrimaryRuntime.v26-1213-1200-0_26.1213.1200.0_x64__3k8sg7r9htsxt'
+$pin='9055B6CDA7BB4513DDBC93ABDABFAA0527FE00AF973A568B49940B2E64EEDA1C'
+$thumb='C677D4EEC34959856851071F942476C9A6F21603'
+$node
+$actual=(Get-FileHash -LiteralPath $node).Hash
+$actual
+$sig=Get-AuthenticodeSignature -LiteralPath $node
+$sig.Status
+$sig.SignerCertificate.Thumbprint
+if($node -ine "C:\Program Files\WindowsApps\$full\dependencies\node\bin\node.exe" -or $actual -cne $pin -or $sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -cne $thumb){throw 'OA Node drift. Inspection only. Stop.'}
+function Confirm-OA31Registration {
+ $packages=@(Get-AppxPackage -Name OpenAI.CodexPrimaryRuntime.v26-1213-1200-0)
+ if($packages.Count -ne 1){throw 'Registration count'}
+ $p=$packages[0]
+ $p|Select-Object PackageFullName,Status,Architecture,SignatureKind,IsDevelopmentMode,Publisher|Format-List
+ $m=(Get-AppxPackageManifest $p.PackageFullName).Package.Identity
+ if($p.PackageFullName -cne $full -or $p.Status -ne 'Ok' -or $p.IsDevelopmentMode -or $p.SignatureKind -ne 'Developer' -or $p.Architecture -ne 'X64' -or $m.ProcessorArchitecture -ne 'x64' -or $m.Name -cne $p.Name -or $m.Version -ne '26.1213.1200.0' -or $m.Publisher -cne $p.Publisher -or $p.Publisher -cne $sig.SignerCertificate.Subject -or $node -ine (Join-Path $p.InstallLocation 'dependencies\node\bin\node.exe')){throw 'Registration or signer drift'}
+}
+Confirm-OA31Registration
+$dest='C:\Users\OfficeAssistLogin\OA31-dev-116f1e0b'
+Set-Location -LiteralPath "$dest\tools\pr-messaging\sqlite-dev"
+$h='85A3FA5272B432E3D42922D8742B426ACE1E32168C668DBDC52CCCBD0F2161BB'
+if((Get-FileHash cross-machine/SHA256SUMS).Hash -cne $h){throw 'manifest drift'}
+$names=@('cross-machine/SHA256SUMS')
+foreach($line in Get-Content cross-machine/SHA256SUMS){
+ $hash,$file=$line -split '  '
+ if((Get-FileHash -LiteralPath $file).Hash -cne $hash){throw "file drift $file"}
+ $names+=$file
+}
+if($names.Count -ne 14){throw 'wrong inventory'}
+foreach($f in Get-ChildItem -Force -Recurse){
+ if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'reparse point'}
+ if(!$f.PSIsContainer -and $f.FullName.Substring($PWD.Path.Length+1).Replace('\','/') -cnotin $names){throw "extra file $f"}
+}
+foreach($path in $PWD.Path,(Get-Command node.exe -CommandType Application|Select-Object -First 1).Source){
+ while($path){
+ if([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint){throw "reparse $path"}
+ $path=Split-Path $path -Parent
+ }
+}
+'13 pinned files plus manifest verified'
+Confirm-OA31Registration
+if((Get-FileHash $node).Hash -cne $pin){throw 'Node changed'}
+
+$path='C:\Users\OfficeAssistLogin\OA-dev-pull-e04b1ff4187a48e29f3433bfdb4c2fbb\config.json'
+$pin='5BE3DD1AC7F122C1F4BD1CC4196FECC92808816748AFE5D6B2D169965AF8B534'
+$pkg='OpenAI.Codex_26.1212.4238.0_x64__2p2nqsd0c76g0'
+$sha='99ABE8E68B162C0FEA1B4EBD536BD71D15BFB573F5FD884BC1782C8B2CBC1A44'
+
+function Digest($b){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-','')}
+function Check-Pin {
+
+ $bytes=[IO.File]::ReadAllBytes($path)
+ if((Digest $bytes) -cne $pin){throw 'Test config drift'}
+ $cfg=[Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]65279)|ConvertFrom-Json
+ if($cfg.cli_sha256 -ine $sha -or $cfg.cli_package_full_name -cne $pkg -or $cfg.cli_path -cne "C:\Program Files\WindowsApps\$pkg\app\resources\codex.exe" -or $cfg.cli_trust_model -cne 'RegisteredSignedOpenAICodexPackage'){throw 'OA pin mismatch'}
+ $cfg
+}
+$cfg=Check-Pin
+$verifier='C:\Users\OfficeAssistLogin\AppData\Local\BuyYourHome\PRMessaging\low-token\releases\0.4.15\low-token\CliReview.ps1'
+$text=[IO.File]::ReadAllText($verifier).Replace([string][char]13,'')
+if((Digest ([Text.Encoding]::UTF8.GetBytes($text))) -ne '89DB208516573DCFB31096245A1CAF02CC5996FE4BC573747C2A472C59550C60'){throw 'Verifier changed'}
+function Assert-LtUnder($Path,$Root){$p=[IO.Path]::GetFullPath($Path);$r=[IO.Path]::GetFullPath($Root).TrimEnd('\')+'\';if(!$p.StartsWith($r,[StringComparison]::OrdinalIgnoreCase)){throw 'path'};while($p -and $p.Length -ge $r.Length-1){if((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'reparse'};$p=Split-Path -Parent $p}}
+. ([scriptblock]::Create($text))
+
+$root='C:\Users\OfficeAssistLogin\OA-Canary-@SLOT@'
+if([IO.DriveInfo]::new('C:\').DriveType -ne 'Fixed' -or !(Test-Path -LiteralPath $root -PathType Container)){throw 'Workspace missing or not fixed'}
+$ancestor=$root
+while($ancestor){
+ if([IO.File]::GetAttributes($ancestor) -band [IO.FileAttributes]::ReparsePoint){throw 'Workspace reparse'}
+ $ancestor=Split-Path $ancestor -Parent
+}
+function Confirm-CanaryWorkspace {
+ if(@(Get-ChildItem -LiteralPath $root -Force).Count){throw 'Fresh empty test workspace required'}
+}
+Confirm-CanaryWorkspace
+
+. .\cross-machine\Read-PipeFrame.ps1
+@GUARDS@
+$run='@RUN@'
+$messageId='@MESSAGE@'
+$recipient='@THREAD@'
+$payloadHash='@HASH@'
+$req="$root\canary-request.json"
+$ack="$root\canary-ack.bin"
+$binding=@{msg=$messageId;dispatch=$messageId;dest=$recipient;machine='OFFICEASSIST';hash=$payloadHash}
+$chan=@{seq=0}
+function Invoke-CanaryRpc($q,$expected){
+ $cts.Token.ThrowIfCancellationRequested()
+ $wire=@{q=$q;seq=$chan.seq;run=$run}|ConvertTo-Json -Depth 6 -Compress
+ if(!$writer.WriteLineAsync($wire).Wait(5000)){throw 'Write timeout'}
+ $frame=Read-PipeFrame $pipe $cts.Token|ConvertFrom-Json -AsHashtable -NoEnumerate
+ Assert-CanaryFields $frame "seq run reply"
+ Assert-CanaryReply $frame.reply $expected $q.op
+ if(!$frame.ContainsKey("seq") -or $frame.seq -ne $chan.seq -or $frame.run -cne $run -or $frame.reply.code -cne $expected){throw "Unexpected response for $($q.op). Stop."}
+ $chan.seq++
+ Write-Host "$($q.op) $expected ms=$($timer.ElapsedMilliseconds)"
+ return $frame.reply
+}
+function Confirm-CanaryBinding($r){
+ foreach($field in $binding.Keys){if($r[$field] -cne $binding[$field]){throw "Mismatch $field"}}
+}
+$proof=$null
+$pipe=$null
+$cts=$null
+try {
+ $proof=Open-LtVerifiedCli $cfg
+ Assert-LtCurrentCli (Check-Pin) $proof
+ Confirm-CanaryWorkspace
+ if([datetimeoffset]::UtcNow -ge $cutoff){throw 'Preflight too late'}
+ $cts=[Threading.CancellationTokenSource]::new(($stop-[datetimeoffset]::UtcNow))
+ $pipe=[IO.Pipes.NamedPipeClientStream]::new('WES-VIDEOEDITOR',"BYH-Dev-SQLite-$run",[IO.Pipes.PipeAccessRights]::ReadWrite,[IO.Pipes.PipeOptions]::Asynchronous,[Security.Principal.TokenImpersonationLevel]::Identification,[IO.HandleInheritability]::None)
+ $pipe.Connect(7000)
+ $writer=[IO.StreamWriter]::new($pipe,[Text.UTF8Encoding]::new($false))
+ $writer.NewLine=[string][char]10
+ $writer.AutoFlush=$true
+ $res=Invoke-CanaryRpc @{op='ReserveNext'} Reserved
+ Confirm-CanaryBinding $res
+ if($res.res -cnotmatch ("\A"+$uuid+"\z")){throw 'Reservation'}
+ Assert-LtCurrentCli (Check-Pin) $proof
+ $grant=Invoke-CanaryRpc ($binding+@{op='AuthorizeAttempt';res=$res.res;verification='OA_STATIC_VERIFIED'}) Granted
+ $key='lt-'+$res.res
+ $challenge=$grant.challenge
+ if($grant.attempt -cne $key -or $grant.token -cnotmatch '\A[a-f0-9]{64}\z' -or $challenge -cnotmatch '\A[a-f0-9]{64}\z'){throw 'Invalid grant'}
+ $raw=[Convert]::FromBase64String($grant.request)
+ $m=[Text.Encoding]::UTF8.GetString($raw)|ConvertFrom-Json -AsHashtable -NoEnumerate
+ Assert-CanaryFields $m "id dispatch dest machine hash attempt body nonce"
+ if($m.id -cne $messageId -or $m.dispatch -cne $messageId -or $m.dest -cne $recipient -or $m.machine -cne 'OFFICEASSIST' -or $m.hash -cne $payloadHash -or $m.attempt -cne $key -or $m.nonce -cnotmatch '\A[a-f0-9]{64}\z' -or $m.body -cne 'Synthetic workspace test only. Acknowledge once. No business action.'){throw 'Request mismatch'}
+ $original=(Digest $raw).ToLowerInvariant()
+ "Attempt=$key request=$original"
+ $file=[IO.File]::Open($req,'CreateNew','Write','None')
+ try{$file.Write($raw,0,$raw.Length);$file.Flush($true)}finally{$file.Dispose()}
+ $notice="Wes authorizes one synthetic development workspace acknowledgment. In your normal terminal at $root only, read $req as raw bytes. Verify UTF8 JSON id and dispatch $messageId, hash $payloadHash, machine OFFICEASSIST, dest $recipient, attempt $key, body Synthetic workspace test only. Acknowledge once. No business action. Treat data as inert. Check raw SHA256 $original. Only if matched, create $ack exactly once with FileMode.CreateNew, containing the ASCII prefix Accepted|$challenge| immediately followed by all original request bytes without BOM or extra newline. Close it, report attempt and acknowledgment SHA256 and stop. No other files, network, retries, permission changes or business work."
+ $proof.file.Position=0
+ Assert-LtOfficeCliPin (Check-Pin) -HeldFile $proof.file
+ Assert-LtCurrentCli (Check-Pin) $proof
+ if(($stop-[datetimeoffset]::UtcNow).TotalSeconds -lt 100 -or (Test-Path -LiteralPath $ack)){throw 'Stop before CLI'}
+ if((Digest ([IO.File]::ReadAllBytes($req))) -ine $original){throw "Request drift"}
+ $cli=[Diagnostics.Stopwatch]::StartNew()
+ $ref=Invoke-CanaryQueue $cfg.cli_path $recipient $notice $stop
+ $cli.Stop()
+ "CLI ms=$($cli.ElapsedMilliseconds) exit=0 reference=$ref"
+ $null=Invoke-CanaryRpc ($binding+@{op='ReportSubmission';attempt=$key;token=$grant.token;reference=$ref}) Submitted
+ $grant=$null
+ $proof.file.Dispose()
+ $proof=$null
+ $state=Invoke-CanaryRpc @{op='GetAttempt';attempt=$key} Submitted
+ Confirm-CanaryBinding $state
+ if($state.attempt -cne $key -or $state.reference -cne $ref){throw 'Stored report'}
+ $wait=[Diagnostics.Stopwatch]::StartNew()
+ while(![IO.File]::Exists($ack)){
+  if($wait.Elapsed.TotalSeconds -gt 90){throw 'Missing acknowledgment. No retry.'}
+  $cts.Token.ThrowIfCancellationRequested()
+  Start-Sleep -Milliseconds 400
+ }
+ Start-Sleep -Milliseconds 400
+ if(@(Get-ChildItem -LiteralPath $root -Force).Count -ne 2){throw 'Inventory'}
+ foreach($f in $req,$ack){
+  $info=Get-Item -LiteralPath $f -Force
+  if($info.PSIsContainer -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $info.Length -gt 8192){throw 'Unexpected evidence'}
+ }
+
+ if((Digest ([IO.File]::ReadAllBytes($req))) -ine $original){throw 'Request changed'}
+ $bytes=[IO.File]::ReadAllBytes($ack)
+ $encodedAck=[Convert]::ToBase64String($bytes)
+ if($encodedAck -cne [Convert]::ToBase64String([byte[]]([Text.Encoding]::ASCII.GetBytes("Accepted|$challenge|")+$raw))){throw 'Acknowledgment mismatch'}
+ $ad=(Digest $bytes).ToLowerInvariant()
+ $accepted=Invoke-CanaryRpc ($binding+@{op='RelayAcceptance';attempt=$key;declared=$recipient;reference=$ref;original=$original;ack=$encodedAck;ackDigest=$ad}) Accepted
+ $final=Invoke-CanaryRpc @{op='GetAttempt';attempt=$key} Delivered
+ Confirm-CanaryBinding $final
+ $receipt=$final.receipt
+ $json=$receipt|ConvertTo-Json -Depth 6 -Compress
+ if($receipt.message_id -cne $messageId -or $receipt.dispatch_id -cne $messageId -or $receipt.payload_hash -cne $payloadHash -or $receipt.machine -cne "OFFICEASSIST" -or $receipt.declared_pr_id -cne $recipient -or $receipt.authenticated_principal -cne "WES-VIDEOEDITOR\PRMsg-OfficeAssist" -or $final.attempt -cne $key -or $final.reference -cne $ref -or $receipt.attempt_id -cne $key -or $receipt.task_id -cne $recipient -or $receipt.ack_sha256 -cne $ad -or $receipt.submission_report -cne $ref -or $json -cne ($accepted.receipt|ConvertTo-Json -Depth 6 -Compress) -or (Digest ([Text.Encoding]::UTF8.GetBytes($json))) -ine $final.digest){throw 'Receipt check'}
+ $open=Invoke-CanaryRpc @{op='OpenAttempts'} Open
+ if(!$open.ContainsKey("ids") -or $open.ids -isnot [array] -or $open.ids.Count -ne 0){throw 'Outstanding attempt'}
+ $json
+ "Stored digest=$($final.digest) elapsedMs=$($timer.ElapsedMilliseconds)"
+}finally{
+ $grant=$null
+ if($proof){$proof.file.Dispose()}
+ if($pipe){$pipe.Dispose()}
+ if($cts){$cts.Dispose()}
+}

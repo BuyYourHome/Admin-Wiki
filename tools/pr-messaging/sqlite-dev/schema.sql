@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,dispatch TEXT UNIQUE,src,dest,machine,payload,hash,created INTEGER,state,result);
+ CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY,msg REFERENCES messages(id),dest,dispatch,hash,machine,session,owner,generation,rev,expires INTEGER,status);
+ CREATE UNIQUE INDEX IF NOT EXISTS only_active ON reservations(dest) WHERE status='Reserved';
+ CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,res TEXT UNIQUE REFERENCES reservations(id),msg UNIQUE REFERENCES messages(id),dispatch UNIQUE,dest,hash,machine,owner,generation,session,proof,verification,status,report,delivery_digest TEXT NOT NULL,request_nonce TEXT UNIQUE NOT NULL);
+ CREATE UNIQUE INDEX IF NOT EXISTS veto ON attempts(dest) WHERE status!='Delivered';
+ CREATE TABLE IF NOT EXISTS receipts(msg PRIMARY KEY REFERENCES messages(id),attempt UNIQUE,body);
+ CREATE TABLE IF NOT EXISTS permanent(id PRIMARY KEY,body);
+ CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,hash);
+CREATE UNIQUE INDEX unique_report ON attempts(report) WHERE report IS NOT NULL;
+CREATE INDEX newest ON messages(created DESC,id DESC) WHERE state='Queued';
+CREATE TABLE events(seq INTEGER PRIMARY KEY,op TEXT,actor TEXT,principal TEXT,attempt TEXT,report TEXT,code TEXT);
+CREATE TABLE accepted(attempt PRIMARY KEY REFERENCES attempts(id),digest TEXT NOT NULL);
+CREATE INDEX by_destination ON attempts(dest);
