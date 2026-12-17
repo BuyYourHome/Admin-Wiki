@@ -1,5 +1,39 @@
 # Dispatcher development backup and recovery
 
+## Acceptance protected before the primary commit
+
+Run `node sharepoint-change.cjs synthetic-test` under the same development
+prerequisites below. This mode generates a new fixture. It processes one
+Submitted → Accepted transition after sealing the baseline. It does not accept
+external data or run a scheduled job. Run the offline failure checks with
+`node --test sharepoint-change.test.cjs`.
+
+1. Capture the emitted run, stage and digest before each transfer outside
+   the backup library. The console is diagnostic output and provides no
+   independent durable record of the latest generation.
+2. Read back the sealed G1 baseline. Prepare the receipt on an isolated copy.
+   Upload the exact intent, change and decision in one create-only object
+   linked to G1. A valid remote decision commits the logical change for
+   recovery even if its response is lost. Never resubmit the attempt.
+3. Reconstruct from the two downloaded objects before applying the change
+   to primary SQLite. Recheck local integrity, write the linked checkpoint,
+   download all three objects and compare the complete audit state and
+   snapshot before returning Accepted.
+4. On interruption, retain all evidence and inspect only. With the original
+   recorded values, use `node sharepoint-change.cjs inspect $run $stage $digest`.
+   Use the latest reserved stage. A missing object or a hash conflict blocks
+   recovery. A decision inspection intentionally reconstructs without using
+   a checkpoint. It cannot establish that no later checkpoint exists.
+   Never substitute a baseline or earlier pin to override a failed check.
+   Inspection creates disposable local copies and cannot activate dispatch.
+
+This development run assumes one writer and a trusted host. It does not cover
+the earlier sends, grants or submission reports individually, simultaneous
+writers, power loss, deletion of SharePoint data or independent rollback
+protection. No background backup or live acceptance handler is installed.
+
+## Earlier export after local acceptance
+
 This separate WVE development adapter transfers only a freshly generated synthetic
 fixture. The local simulator remains offline. Run from this directory in a trusted
 non-elevated WVE IRAMa session with private local temporary storage, Node 24,

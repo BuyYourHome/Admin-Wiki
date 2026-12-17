@@ -17,7 +17,7 @@ const keys=['G1','pending','change','decision','G2']
 const parts=['baseline','delta']
 const encode=v=>Buffer.from(JSON.stringify(v))
 
-async function buildRun(){
+async function prepare(){
   let attempt,challenge
   const input=build(true)
   const pin=digest(input)
@@ -38,6 +38,10 @@ async function buildRun(){
   const plan=setup(local,pin)
   mirror(plan,local)
   recipient(local.authority,attempt,challenge)
+  return {plan,local,attempt}
+}
+async function buildRun(){
+  const {plan,local,attempt}=await prepare()
   assert.equal((await accept(plan,local,attempt)).code,'Accepted')
   const db2=reopen(local.authority)
   let state
@@ -103,4 +107,4 @@ async function main([mode,dir,run,pin]){
   return verify({manifest:read('manifest'),run,pin,blobs:{baseline:read('baseline'),delta:read('delta')}})
 }
 if(require.main===module)main(process.argv.slice(2)).then(r=>console.log(JSON.stringify(r)))
-module.exports={buildRun,verify}
+module.exports={buildRun,verify,prepare}
