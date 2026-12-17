@@ -31,7 +31,15 @@ if(thread==='init'){
     const link=wait('accepted')
     assert(link.startsWith(m.attempt+'|'))
     put('processing',link)
-    assert.equal(wait('started'),link)
-    put('completed',link+'|'+sha(process.env.BAD_ROOM?'wrong':'OA34'))
+    const fault=process.env.BAD_ROOM
+    if(fault==='early'){
+      put('completed',link+'|'+sha('OA34'))
+      process.exit(0)
+    }
+    const started=wait('started')
+    assert(started.startsWith(link+'|'))
+    assert.match(started.slice(link.length+1),/^[a-f0-9]{64}$/)
+    if(fault==='drift')fs.appendFileSync(file('canary-request.json'),'drift')
+    put('completed',started+'|'+sha(fault==='wrong'?'wrong':'OA34'))
   }
 }

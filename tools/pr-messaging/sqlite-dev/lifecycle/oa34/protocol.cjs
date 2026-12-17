@@ -1,6 +1,6 @@
 'use strict'
 const assert=require('node:assert/strict')
-const {randomUUID}=require('node:crypto')
+const {randomUUID,randomBytes}=require('node:crypto')
 const {DatabaseSync}=require('node:sqlite')
 const path=require('node:path')
 const {create,reopen,sha}=require('../authority.cjs')
@@ -32,7 +32,7 @@ function authority(run,sid){
   for(const [role,task] of Object.entries({sender:p.worker,collector:p.worker,source:p.source,room:p.target}))
     peers[role]={task,principal:p.principal,owner:p.owner,generation:p.generation,machine:p.machine,session:randomUUID()}
   for(const h of p.holds)assert.equal(db.request(peers.source,{op:'Send',id:h.task_id,dest:h.task_id,body:'Held'}).code,'Queued')
-  let i=0,stopped=false,seen
+  let i=0,stopped=false,seen,nonce
   const legs=[p.first,p.second].map(binding=>({binding}))
   function handle(role,observed,envelope){
     assert(!stopped)
@@ -52,11 +52,17 @@ function authority(run,sid){
       if(op==='ReportSubmission')assert.match(q.reference,/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)
       if(op==='RelayAcceptance')assert.equal(q.reference,l.reference)
       if(role==='room')assert.deepEqual(q,{op,...identity,attempt:l.id,receiptHash:l.digest,
-        ...(op==='Completed'?{summary:p.answer,blocker:'',evidence:'synthetic-utf8-sha256'}:{})})
+        ...(op==='Completed'?{summary:p.answer,blocker:'',evidence:'synthetic-utf8-sha256',nonce}:{})})
       if(op==='GetResult')assert.deepEqual(q,{op,...identity})
       if(op==='OpenAttempts')assert.deepEqual(q,{op,seen})
-      const reply=db.request(peers[role],op==='OpenAttempts'?{op}:q)
+      const request={...q}
+      if(op==='Completed')delete request.nonce
+      const reply=db.request(peers[role],op==='OpenAttempts'?{op}:request)
       assert.equal(reply.code,code)
+      if(code==='Processing'){
+        nonce=randomBytes(32).toString('hex')
+        reply.nonce=nonce
+      }
       if(code==='Queued')assert.equal(reply.hash,b.hash)
       if(code==='Reserved'){
         for(const k of Object.keys(b))assert.equal(reply[k],b[k])

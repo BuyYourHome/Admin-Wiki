@@ -14,10 +14,27 @@ function part(s,a,b){
   assert(i>=0&&j>i,a)
   return s.slice(i,j)
 }
-function prepare(source,target,left,right,pin,offline=false){
+function prepare(source,target,left,right,pin,setupFile,approvedDigest,offline=false){
   for(const id of [source,target])assert.match(id,/^(?!0{8}-0{4}-0{4}-0{4}-0{12}$)[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)
   for(const slot of [left,right])assert.match(slot,/^[a-f0-9]{16}$/)
   assert(source!==target&&left!==right)
+  const bytes=fs.readFileSync(setupFile)
+  assert.equal(sha(bytes),approvedDigest,'Unapproved setup')
+  const setup=JSON.parse(bytes)
+  assert.equal(JSON.stringify(setup),bytes.toString('utf8'),'Require compact unambiguous setup JSON')
+  const workspace=slot=>'C:\\Users\\OfficeAssistLogin\\OA-Canary-'+slot
+  const ids=new Set([source,target])
+  function room(role,thread,slot){
+    const {project,turn}=setup[role]
+    for(const value of [project,turn]){
+      assert.match(value,/^(?!0{8}-0{4}-0{4}-0{4}-0{12}$)[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)
+      assert(!ids.has(value))
+      ids.add(value)
+    }
+    return {project,thread,turn,workspace:workspace(slot)}
+  }
+  assert.deepEqual(setup,{machine:'OFFICEASSIST',test:'OA34',
+    source:room('source',source,left),recipient:room('recipient',target,right)})
   const own=verify(__dirname,'SHA256SUMS',pin)
   const files=verify(path.join(base,'canary'),'SHA256SUMS','1ea63b4ec4f4eb048ce33067b946ca8638d2b2b6b650eb384b6a59967556e04e')
   const src=verify(base,'cross-machine/SHA256SUMS','85a3fa5272b432e3d42922d8742b426ace1e32168c668dbdc52cccbd0f2161bb')
@@ -34,14 +51,16 @@ function prepare(source,target,left,right,pin,offline=false){
   function binding(msg,src,dest,payload){
     return {msg,dispatch:msg,dest,machine:p.machine,hash:sha(JSON.stringify([msg,msg,src,dest,p.machine,JSON.stringify(payload)]))}
   }
-  const id='dev-oa34-'+randomUUID()
+  p.setup=setup
+  p.setupDigest=approvedDigest
+  const id='dev-oa34-'+sha(approvedDigest+randomUUID())
   p.first=binding(id,source,target,{synthetic_test:true,business_action_authorized:false,body:p.task})
   p.result={type:'result',parent_message_id:id,parent_dispatch_id:id,parent_hash:p.first.hash,
     state:'Completed',body:p.answer,evidence:'synthetic-utf8-sha256',blocker:'',
     synthetic_test:true,business_action_authorized:false,business_action_performed:false,external_action_performed:false}
   p.second=binding('result-'+sha(JSON.stringify([id,id,p.first.hash])),target,source,p.result)
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'oa34-'))
-  const root=slot=>offline?path.join(dir,slot):'C:\\Users\\OfficeAssistLogin\\OA-Canary-'+slot
+  const root=slot=>offline?path.join(dir,slot):workspace(slot)
   p.left=root(left)
   p.right=root(right)
   const policy=JSON.stringify(p),registry=JSON.stringify({version:1,resultRecipients:[source],additionalRoutes:{}})
@@ -58,10 +77,19 @@ function prepare(source,target,left,right,pin,offline=false){
     "if($Mode -ne 'HostWVE'){throw 'Host only'}\n  [IO.File]::Open((Join-Path $root 'started.once'),'CreateNew','Write','None').Dispose()\n  $authority=Start-FixtureRole $hostRole")
   host=patch(host,"foreach($role in 'sender','collector'){","foreach($role in 'sender'){")
   host=patch(host,"$count=if($role -eq 'sender'){3}else{4}",'$count=17')
-  host=patch(host,'$summary|ConvertTo-Json -Compress','$summary|ConvertTo-Json -Depth 8 -Compress')
+  host=patch(host,'$summary|ConvertTo-Json -Compress',"if($summary.run -cne $RunId -or $summary.sid -cne $oaSid){throw 'Audit mismatch'}")
+  host=patch(host,'$pipe=$null',own.get('closure.ps1')+'\n$pipe=$null')
+  host=patch(host,"if($null -ne $pipe){$pipe.Dispose();Write-Host 'Test pipe disposed'}",
+    'if($null -ne $pipe){$pipe.Dispose()}')
+  host=patch(host,'$deadline.Dispose()',"$deadline.Dispose()\n Confirm-Closure $name")
+  host+="\n$summary.closureVerified=$true\n$summary|ConvertTo-Json -Depth 8 -Compress\n"
+  let bridge=patch(files.get('host.cjs'),'for(const [role] of plan){','let summary\n    for(const [role] of plan){')
+  bridge=patch(bridge,'emit(host.handle(role,observed,JSON.parse(wire)))',
+    'const frame=host.handle(role,observed,JSON.parse(wire))\n      if(frame.seq===plan.length-1)summary=host.finish()\n      emit(frame)')
+  bridge=patch(bridge,'emit({summary:host.finish()})','emit({summary})')
   const output={'authority.cjs':core,'schema.sql':src.get('schema.sql'),'policy.json':policy,
     'registry.json':registry,'lifecycle.sql':sql,'cross-machine/protocol.cjs':own.get('protocol.cjs'),
-    'cross-machine/bridge.cjs':offline?patch(files.get('host.cjs'),'S-1-5-21-1521029673-3171984744-1536701252-1011','SIMULATED'):files.get('host.cjs')}
+    'cross-machine/bridge.cjs':offline?patch(bridge,'S-1-5-21-1521029673-3171984744-1536701252-1011','SIMULATED'):bridge}
   if(!offline){
     output['cross-machine/Invoke-Development.ps1']=host
     output['cross-machine/Read-PipeFrame.ps1']=src.get('cross-machine/Read-PipeFrame.ps1')
@@ -74,12 +102,18 @@ function prepare(source,target,left,right,pin,offline=false){
   }).join('')
   save('cross-machine/SHA256SUMS',manifest)
   const t=files.get('client.ps1.in')
-  const pre=part(t,'param(', "$root='C:")
+  const pre=patch(part(t,'param(', "$root='C:"),'param([switch]$ApprovedOneShot)',
+    'param([switch]$ApprovedOneShot,[Parameter(Mandatory)][string]$ObservedSetup)\n'+
+    "if(![IO.Path]::IsPathFullyQualified($ObservedSetup) -or $ObservedSetup -cnotmatch '^C:\\\\'){throw 'Absolute local observation required'}")
   const connect=part(t,' $pipe=[IO.Pipes.NamedPipeClientStream]'," $res=Invoke-CanaryRpc")
   const rpc=part(t,'$chan=@','$proof=$null')
   let guards=patch(files.get('guards.ps1'),"'receipt','reply'","'receipt','reply','payload'")
   guards=patch(guards,"  Open='ids'","  Open='ids'\n  Queued='msg hash'\n  Processing=''\n  Completed='id'\n  Result='id dispatch hash source destination machine payload receiptHash'")
   let leg=part(t,' $res=Invoke-CanaryRpc',' $open=Invoke-CanaryRpc')
+  guards=patch(guards,"Processing=''","Processing='nonce'")
+  for(const marker of [' $grant=Invoke-CanaryRpc',' $cli=[Diagnostics.Stopwatch]']){
+    leg=patch(leg,marker,' Confirm-Evidence\n'+marker)
+  }
   leg=patch(leg,"'Synthetic workspace test only. Acknowledge once. No business action.'",'$body')
   leg=patch(leg,part(leg,' $notice=', ' $proof.file.Position'),' $notice=New-Notice\n')
   leg=patch(leg,'Count -ne 2','Count -ne $inventory')
@@ -108,7 +142,7 @@ function render(dir,pin,run,start){
 }
 if(require.main===module){
   const [mode,...args]=process.argv.slice(2)
-  assert(mode==='prepare'&&args.length===5||mode==='render'&&args.length===4)
+  assert(mode==='prepare'&&args.length===7||mode==='render'&&args.length===4)
   console.log(JSON.stringify(mode==='prepare'?prepare(...args):render(...args)))
 }
 module.exports={prepare,render}

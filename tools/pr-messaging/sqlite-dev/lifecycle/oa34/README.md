@@ -19,15 +19,30 @@ relays it. No standalone chat authentication is claimed. The earlier
 
 Verify the checkout including the builder before executing it. Independently
 approve the SHA256SUMS digest and generated artifacts. The inventory covers
-the builder, client template and protocol. The builder checks the two
+the builder, client template, closure check and protocol. The builder checks the two
 parent inventories and the lifecycle authority and schema separately.
 The other scripts here are test-only. Never copy a simulation to OA.
 
 The prepare command takes source and recipient thread UUIDs, then their
 distinct 16-character lowercase hex workspace suffixes, then the approved
-lowercase inventory digest. Validate Desktop membership, local unsynced
-roots, and READY-only turns separately. The program cannot verify Desktop
-membership. Use only the exact two fresh projects specified by Wes.
+lowercase inventory digest, setup JSON file path and its independently
+approved lowercase SHA-256. Require an OA Desktop observation of both
+project memberships, local unsynced roots and READY-only setup turns.
+Use only two fresh test projects. Record compact UTF-8 JSON without BOM
+or trailing newline. Use keys machine (OFFICEASSIST), test (OA34), source
+and recipient in that order. Each room contains project, thread and turn
+(distinct lowercase UUIDs, turn is the setup turn) and workspace (full
+assigned path). Keep these private files outside both workspaces and Git.
+The approval must come from WVE review of that exact setup, never from
+hashing the client-supplied mapping at launch.
+
+Immediately before execution, independently read the mapping again from
+Desktop on OA and supply this fresh observation in the same format through
+`-ObservedSetup` using an absolute local C drive path. Never copy the
+expected mapping as an observation. Stop if that readback is unavailable.
+The client checks the observation against the pinned digest before Send
+and before each grant and queue invocation. It cannot query Desktop or
+independently authenticate the room. Desktop verification remains external.
 The returned private temporary directory contains a one-use HostWVE package
 and bound client template. Preserve the metadata and verify both inventories.
 The client expects the exact isolated OA 31 dependencies at the original
@@ -44,10 +59,17 @@ seconds. Require independent review of the rendered client before use.
 If time is insufficient, stop. Never retry a partial exchange.
 
 The host checks the transport SID on each frame. Role assignment follows
-the fixed sequence over one trusted connection. The final OpenAttempts
+the fixed sequence over one trusted connection. Processing commits before
+WVE issues the random challenge required in started and completed. The
+client locks first-leg evidence against writes before committing completion
+and rechecks it before reverse authorization and submission. The final OpenAttempts
 frame additionally carries the source confirmation digest. The host
 records it in source_seen and verifies from another SQLite connection.
 An ordinary status read cannot substitute for that final frame.
-Compare both summaries and the two Desktop turns before declaring success.
+The bridge withholds the last response until the database audit succeeds.
+AwaitingWveClosure is provisional. Require a matching WVE summary with
+closureVerified true after exact-name absence readback. The offline suite
+simulates enumeration outcomes only. Compare both summaries and the two
+Desktop delivery turns before declaring success.
 Preserve evidence on any failure. No backup, automatic recovery, live
 routing, credentials, service, scheduler or release changes are included.

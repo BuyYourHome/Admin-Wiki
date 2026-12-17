@@ -6,11 +6,35 @@ const {prepare,render}=require('./prepare.cjs')
 const {sha}=require('../../canary/prepare.cjs')
 const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8')
 const pin=sha(read('SHA256SUMS'))
-const inputs=()=>[randomUUID(),randomUUID(),randomBytes(8).toString('hex'),randomBytes(8).toString('hex'),pin]
+function inputs(){
+  const slot=()=>randomBytes(8).toString('hex')
+  const room=s=>({project:randomUUID(),thread:randomUUID(),turn:randomUUID(),workspace:'C:\\Users\\OfficeAssistLogin\\OA-Canary-'+s})
+  const left=slot(),right=slot(),source=room(left),recipient=room(right)
+  const bytes=JSON.stringify({machine:'OFFICEASSIST',test:'OA34',source,recipient})
+  const file=path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mapping-')),'setup.json')
+  fs.writeFileSync(file,bytes,{flag:'wx'})
+  return [source.thread,recipient.thread,left,right,pin,file,sha(bytes)]
+}
 const run=randomBytes(16).toString('hex')
 test('refuse alias, same workspace, same room or inventory drift',()=>{
-  const [a,b,c,d]=inputs()
-  for(const args of [[a,a,c,d,pin],[a,b,c,c,pin],['live',b,c,d,pin],[a,b,c,d,'bad']])assert.throws(()=>prepare(...args,true))
+  const [a,b,c,d,,file,digest]=inputs()
+  for(const args of [[a,a,c,d,pin],[a,b,c,c,pin],['live',b,c,d,pin],[a,b,c,d,'bad'],
+    [a,randomUUID(),c,d,pin],[a,b,d,c,pin],[b,a,c,d,pin]])assert.throws(()=>prepare(...args,file,digest,true))
+  const setup=JSON.parse(fs.readFileSync(file))
+  setup.source.project=randomUUID()
+  fs.writeFileSync(file,JSON.stringify(setup))
+  assert.throws(()=>prepare(a,b,c,d,pin,file,digest,true),/Unapproved setup/)
+})
+test('closure gate requires successful exact-name absence readback',()=>{
+  const x=spawnSync('pwsh.exe',['-NoProfile','-Command',[
+    "$ErrorActionPreference='Stop';. ./closure.ps1",
+    "$name='BYH-Dev-SQLite-"+run+"'",
+    "function Get-RemainingInstances($n){if($n -cne $name){throw 'Name'};if($mode -eq 1){return $n};if($mode -eq 2){throw 'Denied'}}",
+    "foreach($mode in 0,1,2){$ok=$false;try{Confirm-Closure $name;$ok=$true}catch{if($_.Exception.Message -cne @('','Endpoint still published','Denied')[$mode]){throw}};if($ok -ne ($mode -eq 0)){throw 'Closure gate'}}",
+    "Write-Output 'All three closure checks passed'"
+  ].join('\n')],{cwd:__dirname,encoding:'utf8'})
+  assert.equal(x.status,0,x.stderr)
+  assert.match(x.stdout,/All three closure checks passed/)
 })
 test('render once and parse Windows launchers without running either',()=>{
   const f=prepare(...inputs())
@@ -19,6 +43,8 @@ test('render once and parse Windows launchers without running either',()=>{
   render(f.dir,f.client,run,start)
   assert.throws(()=>render(f.dir,f.client,run,start))
   const client=fs.readFileSync(path.join(f.dir,'Client.ps1'),'utf8')
+  const host=fs.readFileSync(path.join(f.dir,'cross-machine/Invoke-Development.ps1'),'utf8')
+  assert(host.indexOf('$pipe.Dispose()')<host.indexOf('Confirm-Closure $name')&&host.indexOf('Confirm-Closure $name')<host.indexOf('$summary.closureVerified'))
   assert(!client.includes('Start-Simulation'))
   assert(client.includes('token=$grant.token')&&client.includes('Assert-LtOfficeCliPin'))
   const x=spawnSync('pwsh.exe',['-NoProfile','-Command',
@@ -50,8 +76,14 @@ test('wrong transport, sequence, extra field or wrong token stops the run',()=>{
     }finally{h.close()}
   }
 })
-for(const bad of [false,true])test(bad?'incorrect room result blocks return':'two local workspaces, two fake notifications, source confirms result',()=>{
-  const {dir,p,template}=prepare(...inputs(),true)
+for(const bad of ['','wrong','early','drift','mapping','audit','beforeGrant','beforeQueue'])test(bad||'two local workspaces, two fake notifications, source confirms result',()=>{
+  const args=inputs()
+  const {dir,p,template}=prepare(...args,true)
+  if(bad==='mapping')fs.appendFileSync(args[5],' ')
+  if(bad==='audit'){
+    const file=path.join(dir,'cross-machine/protocol.cjs')
+    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('assert.equal(a.messages.length,4)','assert.fail("audit fault")'))
+  }
   for(const folder of [p.left,p.right])fs.mkdirSync(folder)
   fs.writeFileSync(path.join(dir,'room.cjs'),read('room.cjs'))
   assert.equal(spawnSync(process.execPath,['room.cjs',p.left,'init'],{cwd:dir}).status,0)
@@ -60,13 +92,20 @@ for(const bad of [false,true])test(bad?'incorrect room result blocks return':'tw
   assert(!script.includes('codex.exe')&&!script.includes('NamedPipe'))
   fs.writeFileSync(path.join(dir,'trial.ps1'),script)
   const x=spawnSync('pwsh.exe',['-NoProfile','-File','trial.ps1'],{cwd:dir,timeout:25000,
-    env:{...process.env,TEST_NODE:process.execPath,BAD_ROOM:bad?'1':''},encoding:'utf8'})
-  console.log(x.stdout)
+    env:{...process.env,TEST_NODE:process.execPath,TEST_SETUP:args[5],BAD_ROOM:bad},encoding:'utf8'})
   if(bad){
-    assert.equal(x.status,1)
-    assert.match(x.stderr,/Invalid completed/)
-    assert(!x.stdout.includes('Completed Completed'))
-    assert.deepEqual(fs.readdirSync(p.left),['send'])
+    assert.equal(x.status,1,x.stderr)
+    assert.match(x.stderr,({wrong:/Invalid completed/,early:/Premature completion|Invalid completed/,
+      drift:/Evidence drift/,mapping:/Setup drift/,audit:/Preserve evidence/,beforeGrant:/Evidence drift/,beforeQueue:/Evidence drift/})[bad])
+    assert(!x.stdout.includes('AwaitingWveClosure'))
+    assert.equal((x.stdout.match(/AuthorizeAttempt Granted/g)||[]).length,bad==='mapping'?0:['audit','beforeQueue'].includes(bad)?2:1)
+    assert.equal((x.stdout.match(/CLI ms=/g)||[]).length,bad==='mapping'?0:bad==='audit'?2:1)
+    if(bad==='mapping')assert(!x.stdout.includes('Send Queued'))
+    if(bad==='audit')assert(!x.stdout.includes('OpenAttempts Open'))
+    if(!['audit','beforeQueue','beforeGrant'].includes(bad)){
+      assert(!x.stdout.includes('Completed Completed'))
+      assert.deepEqual(fs.readdirSync(p.left),['send'])
+    }
   }else{
     assert.equal(x.status,0,x.stderr)
     assert.match(x.stdout,/PASS two roles/)
