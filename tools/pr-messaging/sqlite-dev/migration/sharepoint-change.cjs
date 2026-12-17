@@ -118,4 +118,4 @@ async function main([action,run,stage,digest]){
     primaryReceipts:audit(input.local).receipts.length})))
 }
 if(require.main===module)main(process.argv.slice(2)).then(x=>console.log(JSON.stringify(x)))
-module.exports={inspect,preserve,audit}
+module.exports={inspect,preserve,audit,transfer}

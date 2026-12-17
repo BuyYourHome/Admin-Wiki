@@ -1,5 +1,51 @@
 # Dispatcher development backup and recovery
 
+## Full synthetic authority drill
+
+Run `node --test state-chain.test.cjs ../regression.test.cjs` offline.
+Under the development prerequisites below, `node state-drill.cjs synthetic-test`
+uses the real restricted library and a fake delivery adapter. Each new run
+creates a separate set of objects. Never start a second run to resolve
+an ambiguous response. Keep the latest intent and verified head outside
+the library. Neither console output nor this test provides a durable
+independent latest-generation service.
+
+Only the driver can call the isolated writer. It starts with a sealed
+legacy fixture, policy, two simulated holds and empty authority. Send,
+ReserveNext (including expiry), ReleaseReservation, AuthorizeAttempt
+(including expiry), ReportSubmission and RelayAcceptance all use the same
+path. Each call uses a private SQLite candidate with no open writer at
+capture. A changed database produces a compressed replacement image linked
+to the preceding generation. The baseline includes legacy evidence once.
+Report and acceptance add the corresponding synthetic workspace evidence.
+An authorization stores an uncertain attempt before handing out a grant.
+No grant token is returned by recovery. Read-only and duplicate calls with
+unchanged bytes do not advance the chain.
+
+The remote object is the recovery decision. No response is returned to
+the client until create-only publication and matching readback succeed
+and the local writer selects that generation. A failed operation blocks
+the writer. A lost reply can leave an authoritative object even if the
+local generation was never selected. An external submission without a
+report remains uncertain. Never infer permission to resend from a timeout.
+
+In a new process use `node state-drill.cjs restore $run $seq $digest`
+with the last independently retained intent. Read all objects by exact
+name back to sequence zero. Verify all parent hashes, snapshots, fixture
+identity, SQLite integrity, hold records, history, requests, reports and
+receipt evidence. A missing object or mismatch requires reconciliation.
+Compare the recovered snapshot with the last confirmed snapshot when
+available. Recovery creates isolated audit copies and never starts dispatch.
+
+This prototype assumes one trusted writer, a trusted development package
+and an already provisioned certificate. It covers the synthetic authority's
+current operations only. It cannot prove freshness from an older valid
+head, ensure immutable retention, recover a lost private key, or reconstruct
+unreported client-side activity. Full database images per change and
+sequential downloads are for correctness tests, without a production
+latency or capacity guarantee. No scheduler, machine rebuild or production
+migration is included.
+
 ## Acceptance protected before the primary commit
 
 Run `node sharepoint-change.cjs synthetic-test` under the same development

@@ -1,6 +1,6 @@
 #requires -Version 7.5
 param([Parameter(Mandatory)][guid]$RunId,
-      [Parameter(Mandatory)][ValidateSet('baseline','decision','checkpoint')][string]$Stage,
+      [Parameter(Mandatory)][ValidatePattern('^(baseline|decision|checkpoint|state-[0-9]{4})$')][string]$Stage,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$Digest,
       [switch]$Publish)
 . (Join-Path $PSScriptRoot 'Connect-DevLibrary.ps1')

@@ -303,4 +303,4 @@ async function relay(local,store,witness,attempt,interrupt=()=>{}){
   interrupt('checkpoint')
   return result
 }
-module.exports={vault:()=>fresh('prmsg-vault-'),witness:()=>fresh('prmsg-witness-'),baseline,relay,recoverDecision,restore,verifyLocal}
+module.exports={vault:()=>fresh('prmsg-vault-'),witness:()=>fresh('prmsg-witness-'),baseline,relay,recoverDecision,restore,verifyLocal,inspect}
