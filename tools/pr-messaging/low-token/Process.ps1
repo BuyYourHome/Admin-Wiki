@@ -2,8 +2,9 @@ function ConvertTo-LtWindowsArgument([string]$Value) {
     # Windows argv quoting: double runs of slashes before quotes and the closing quote.
     '"' + [regex]::Replace([regex]::Replace($Value, '(\\*)"', '$1$1\"'), '(\\+)$', '$1$1') + '"'
 }
-function Invoke-LtProcess([string]$Executable,[string[]]$Arguments,[int]$TimeoutSeconds=15) {
+function Invoke-LtProcess([string]$Executable,[string[]]$Arguments,[int]$TimeoutSeconds=15,[string]$ClaimNonce='') {
     $psi=[Diagnostics.ProcessStartInfo]::new()
+    if($ClaimNonce){$psi.EnvironmentVariables['BYH_LT_CLAIM_NONCE']=$ClaimNonce}
     $psi.FileName=$Executable; $psi.Arguments=($Arguments | ForEach-Object {ConvertTo-LtWindowsArgument $_}) -join ' '
     $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
     $psi.StandardOutputEncoding=[Text.UTF8Encoding]::new($false)

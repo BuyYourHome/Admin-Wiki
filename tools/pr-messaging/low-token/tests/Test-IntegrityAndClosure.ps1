@@ -395,11 +395,30 @@ foreach($fault in @('actor','version','hash','receipt','timeout','exit','ack','m
         Assert $caught;Assert ((Get-FileHash $path).Hash -ceq $beforeHash)
     }
 }
-# Read canonical snapshots once; all closure mutations below target a fresh temp fixture.
+# Synthetic legacy-closure fixtures; never read the production queue.
 $oldId='prmsg-invoice-entry-poyner-spruill-qb-existence-audit-20260831-001'
 $newId='prmsg-invoice-entry-poyner-spruill-qb-existence-audit-20260831-002'
-$original=(& $canonicalManager -Action Get -MessageId $oldId)|ConvertFrom-Json
-$successor=(& $canonicalManager -Action Get -MessageId $newId)|ConvertFrom-Json
+$seedFixture=Fixture
+$original=Record $seedFixture
+$original.message_id=$oldId;$original.dispatch_id=$oldId
+$original.destination.task_id='01a05967-9a05-7081-a62e-616b2d8e61fd'
+$original.destination.machine='WES-VIDEOEDITOR'
+$original.state='Blocked';$original.max_attempts=1;$original.attempt_count=1
+$original.attempts=@([pscustomobject]@{attempt_id='invalid-control-total-20260831-001';outcome='Failed'})
+$original.payload_hash=Get-LtPayloadHash $original
+$successor=Clone $original;$successor.message_id=$newId;$successor.dispatch_id=$newId
+$successor.state='Completed';$successor.attempt_count=0;$successor.attempts=@()
+$successor.receipt=[pscustomobject]@{project_room=$successor.destination.project_room;task_id=$successor.destination.task_id;machine='WES-VIDEOEDITOR';accepted_at_utc='2026-09-01T00:00:00Z'}
+$successor.result=[pscustomobject]@{state='Completed';machine='WES-VIDEOEDITOR';completed_at_utc='2026-09-01T00:01:00Z'}
+$closureCode=Join-Path $seedFixture.root 'closure-code'
+New-Item -ItemType Directory -Path (Join-Path $closureCode 'low-token') -Force|Out-Null
+(Get-Content -Raw -LiteralPath $canonicalManager).Replace('7b40a78b7e551453e98310a56287550848a3cd3c31ca0767be6acb9e8a56fb57',$successor.payload_hash)|Set-Content -LiteralPath (Join-Path $closureCode 'Manage-ProjectRoomMessage.ps1') -Encoding UTF8
+foreach($file in @('Common.ps1','Manager.Extensions.ps1')){Copy-Item -LiteralPath (Join-Path $release $file) -Destination (Join-Path $closureCode ('low-token\'+$file))}
+$integritySource=Join-Path (Split-Path $release -Parent) 'Message-Integrity.ps1'
+# Parameterize only the hard-coded legacy fixture hash in the disposable verifier.
+(Get-Content -Raw -LiteralPath $integritySource).Replace('c796ce3a15c09244bc8de8af3ea7c893928862e462bb13cc8421012b7c79f91c',$original.payload_hash)|Set-Content -LiteralPath (Join-Path $closureCode 'Message-Integrity.ps1') -Encoding UTF8
+$canonicalManager=Join-Path $closureCode 'Manage-ProjectRoomMessage.ps1'
+. (Join-Path $closureCode 'Message-Integrity.ps1')
 $canonicalClosureValid=Test-PrAdministrativeClosure $original
 # Reconstruct only the isolated fixture's pre-closure snapshot on later test runs.
 # Never remove the real canonical disposition or its audit event.

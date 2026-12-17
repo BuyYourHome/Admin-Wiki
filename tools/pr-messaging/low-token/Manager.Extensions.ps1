@@ -320,17 +320,88 @@ function Invoke-LtReconcileProvenPreSubmissionFailure($Record,[string]$RecordPat
     Write-JsonAtomic $RecordPath $Record
     return $Record
 }
-function Invoke-LtManagerOperation {
+function Get-LtVerifiedWorkerConfig {
+    if($QueuePath.StartsWith('\\')){
+        $package=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\low-token'))
+        if($WorkerConfigPath -cne (Join-Path $package 'config.json')){throw 'WorkerConfigPathMismatch'}
+    }else{Assert-LtFixture $FixtureRoot @($WorkerConfigPath,$QueuePath)}
+    if($ExpectedWorkerConfigHash -notmatch '^[a-f0-9]{64}$'){throw 'WorkerConfigPinMissing'}
+    $bytes=[IO.File]::ReadAllBytes($WorkerConfigPath)
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$digest=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
+    if($digest -ine $ExpectedWorkerConfigHash){throw 'WorkerConfigChanged'}
+    $pin=[Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xfeff)|ConvertFrom-Json
+    if($pin.expected_machine -cne $env:COMPUTERNAME -or $pin.expected_sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
+        $pin.owner -cne $TransportOwner -or $pin.generation -cne $Generation -or $pin.dispatcher_task_id -cne $ActorTaskId -or
+        $pin.queue_path -cne $QueuePath){throw 'WorkerConfigIdentityMismatch'}
+    if(!$QueuePath.StartsWith('\\')){Assert-LtFixture $FixtureRoot @($pin.state_directory)}
+    $pin
+}
+function Assert-LtLockedHolds($Target){
+    if($env:COMPUTERNAME -ine 'OFFICEASSIST'){
+        Assert-LtReservedTransport $Target $AttemptId
+        if($Target.destination.machine -ieq 'OFFICEASSIST'){throw 'HoldOwnerMismatch'}
+        return
+    }
+    $config=Get-LtVerifiedWorkerConfig
+    if($config.expected_machine -cne 'OFFICEASSIST'){throw 'HoldOwnerMismatch'}
+    $rows=@(Read-LtHolds $config (Split-Path -Parent $WorkerConfigPath))
+    if(Test-LtHeld $rows $MessageId $AttemptId $Target.destination.task_id $Target.destination.project_room){throw 'PersistentDestinationHold'}
+    $records=foreach($row in $rows){Read-Record (Get-RecordPath -Root $QueuePath -Id $row.message_id)}
+    $journal=Read-LtJson (Join-Path $config.state_directory 'journal.json')
+    Assert-LtHoldEvidence $config $rows $journal $records
+    if($Action -eq 'ConditionalClaim'){
+        Assert-LtJournalDestination $journal $AttemptId $Target.destination.task_id
+        $same=@($journal.entries|Where-Object attempt_id -IEQ $AttemptId)
+        if($same.Count -and ($same.Count -ne 1 -or $same[0].message_id -cne $Target.message_id -or
+            $same[0].phase -cne 'planned' -or $same[0].payload_hash -cne $Target.payload_hash -or
+            $same[0].destination_task_id -cne $Target.destination.task_id)){throw 'ClaimJournalMismatch'}
+        if($same.Count -and ($env:BYH_LT_CLAIM_NONCE -cnotmatch '^[a-f0-9]{32}$' -or
+            !$env:BYH_LT_CLAIM_NONCE -or $same[0].claim_nonce_sha256 -cne (Get-LtSha256 $env:BYH_LT_CLAIM_NONCE))){
+            throw 'UnprovenCurrentPlan'
+        }
+    }
+}
+function Assert-LtLockedRecovery($Record,$Attempt){
+    if(!$ExpectedVersion -or $Record.authoritative -ne $true -or $Record.state -cne 'Delivery Attempted' -or
+        $Record.message_id -cne $MessageId -or $Record.destination.machine -cne $env:COMPUTERNAME -or
+        $Record.attempt_count -ne @($Record.attempts).Count -or $Record.attempts[-1].attempt_id -cne $AttemptId -or
+        $Attempt.completed_at_utc -or @($Record.attempts|Where-Object {$_.attempt_id -cne $AttemptId -and $_.outcome -ne 'NotDelivered'}).Count){
+        throw 'RecoveryRecordConflict'
+    }
+    $pin=Get-LtVerifiedWorkerConfig
+    $j=Read-LtJson (Join-Path $pin.state_directory 'journal.json')
+    $entries=@($j.entries|Where-Object attempt_id -CEQ $AttemptId)
+    if($j.schema_version -ne 2 -or $j.machine -cne $pin.expected_machine -or $j.sid -cne $pin.expected_sid -or
+        $j.owner -cne $TransportOwner -or $j.generation -cne $Generation -or $entries.Count -ne 1 -or
+        $entries[0].message_id -cne $MessageId -or $entries[0].dispatch_id -cne $Record.dispatch_id -or
+        $entries[0].destination_task_id -cne $Record.destination.task_id -or $entries[0].payload_hash -cne $ExpectedHash){throw 'RecoveryJournalMismatch'}
+    $conflict=Get-LtSubmissionConflict $pin.state_directory $entries[0]
+    if($conflict){throw $conflict}
+}
+function Invoke-LtClaimWithProof {
+    $proof=$null
+    try{
+        if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -and $Mode -in @('Live','Validation')){
+            $pin=Get-LtVerifiedWorkerConfig
+            $proof=& { . "$PSScriptRoot\installer\CliReview.ps1"; Open-LtVerifiedCli $pin }
+        }
+        Invoke-WithQueueLock { Invoke-LtManagerOperation -CliProof $proof | ConvertTo-Json -Depth 30 }
+    }finally{if($proof){$proof.file.Dispose()}}
+}
+function Invoke-LtManagerOperation($CliProof) {
     Assert-LtId $MessageId
     $path = Get-RecordPath -Root $QueuePath -Id $MessageId
     if (!(Test-Path -LiteralPath $path)) { return [pscustomobject]@{claimed=$false;reason='MissingTarget'} }
     $r = Read-Record $path
+    if($Action -eq 'ConditionalClaim' -and $r.administrative_closure.disposition -ceq 'ObsoleteRollbackRetired'){throw 'MessageAdministrativelyRetired'}
     if ($Action -eq 'Inspect') { return [pscustomobject]@{record=$r;version=(Get-LtVersion $r)} }
     Assert-LtOwner
     if($Mode -ceq 'Canary'){Assert-LtCanaryRecord $r -ForSubmission:($Action -eq 'ConditionalClaim')}
     if ($ExpectedHash -cnotmatch '^[0-9a-f]{64}$' -or $r.payload_hash -cne $ExpectedHash -or !(Get-PrMessageHashEvidence $r).valid) { throw 'ImmutableHashMismatch' }
     if ([string]::IsNullOrWhiteSpace($AttemptId)) { throw 'AttemptIdRequired' }
     Assert-LtId $AttemptId
+    Assert-LtLockedHolds $r
     $existing = @($r.attempts | Where-Object attempt_id -CEQ $AttemptId)
     if ($Action -eq 'ConditionalClaim') {
         if($r.destination.task_id -ceq $ActorTaskId){throw 'SelfNotificationForbidden'}
@@ -340,8 +411,21 @@ function Invoke-LtManagerOperation {
         }
         if ($existing.Count -gt 1) { throw 'DuplicateAttemptId' }
         if ([string]::IsNullOrWhiteSpace($ExpectedVersion) -or (Get-LtVersion $r) -cne $ExpectedVersion) { return [pscustomobject]@{claimed=$false;reason='VersionConflict'} }
-        $client=Read-LtJson $ClientConfigPath
+        $bundledClaim=$QueuePath.StartsWith('\\') -or (Split-Path -Leaf (Split-Path -Parent $PSScriptRoot)) -ceq 'manager-bundle'
+        if($bundledClaim -and $Mode -in @('Live','Validation')){
+            $pin=Get-LtVerifiedWorkerConfig
+            $package=Split-Path -Parent $WorkerConfigPath
+            if($pin.release -cne '0.4.15' -or $pin.client_path -cne $ClientConfigPath -or
+                $pin.manifest_directory -cne $ManifestDirectory){throw 'ClaimRoutingIdentityMismatch'}
+            Assert-LtManagerBundle $pin $package
+            if(!(Test-LtPinnedDestination $pin $r.destination)){throw 'DestinationNotPinned'}
+            $manifests=@(Read-LtPinnedManifests $pin $package)
+        }else{
+            if($Mode -ne 'Canary'){Assert-LtFixture $FixtureRoot @($ManifestDirectory)}
         $manifests=@(Get-ChildItem -LiteralPath $ManifestDirectory -Filter '*.json' -File | ForEach-Object { Read-LtJson $_.FullName })
+        }
+        foreach($manifest in $manifests){Assert-LtManifestSchema $manifest}
+        $client=Read-LtJson $ClientConfigPath
         if ((Get-LtConfigHash $client $manifests) -cne $ExpectedConfigHash) { return [pscustomobject]@{claimed=$false;reason='ConfigurationConflict'} }
         $all=@(Get-ChildItem -LiteralPath (Join-Path $QueuePath 'records') -Filter '*.json' -File | ForEach-Object {Read-Record $_.FullName})
         # This inventory was read inside the queue lock. Never inherit worker
@@ -349,7 +433,10 @@ function Invoke-LtManagerOperation {
         Start-PrIntegritySnapshot
         try{
             $freshIntegrity=@{}
-            $destinationHoldIndex=Get-LtDestinationHoldIndex $all $freshIntegrity
+            # Match the case-insensitive task-ID keys of the existing hold index.
+            # The complete inventory was freshly read under this exclusive lock.
+            $destinationRecords=@($all | Where-Object { [string]$_.destination.task_id -ieq [string]$r.destination.task_id })
+            $destinationHoldIndex=Get-LtDestinationHoldIndex $destinationRecords $freshIntegrity
             $reason=Test-LtRecord $r $client $manifests $env:COMPUTERNAME $Mode $MessageId $all $freshIntegrity $destinationHoldIndex
         }
         finally{Stop-PrIntegritySnapshot}
@@ -357,9 +444,22 @@ function Invoke-LtManagerOperation {
         $attempt=[pscustomobject][ordered]@{attempt_id=$AttemptId;started_at_utc=(Get-UtcTimestamp);completed_at_utc=$null;outcome='Pending';detail=$null;transport_owner=$TransportOwner;transport_generation=$Generation}
         $r.attempts=@($r.attempts)+@($attempt); $r.attempt_count=[int]$r.attempt_count+1; $r.state='Delivery Attempted'
         Add-Event $r 'DeliveryAttemptStarted' $AttemptId $ActorProjectRoom $ActorTaskId
+        if($bundledClaim -and $Mode -in @('Live','Validation')){
+            $pin=Get-LtVerifiedWorkerConfig
+            Read-LtPinnedManifests $pin $package|Out-Null
+        }
+        Assert-LtLockedHolds $r
+        $cliMs=0
+        if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -and $Mode -in @('Live','Validation')){
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            $pin=Get-LtVerifiedWorkerConfig
+            & { . "$PSScriptRoot\installer\CliReview.ps1"; Assert-LtCurrentCli $pin $CliProof }
+            $cliMs=$timer.Elapsed.TotalMilliseconds
+        }
         Write-JsonAtomic $path $r
-        return [pscustomobject]@{claimed=$true;idempotent=$false;may_submit=$true;attempt_id=$AttemptId;record=$r}
+        return [pscustomobject]@{claimed=$true;cli_check_ms=$cliMs;idempotent=$false;may_submit=$true;attempt_id=$AttemptId;record=$r}
     }
+    if ($ExpectedVersion -and (Get-LtVersion $r) -cne $ExpectedVersion) { throw 'RecoveryRecordChanged' }
     if ($existing.Count -ne 1) { throw 'AttemptNotUnique' }
     $attempt=$existing[0]
     if ($attempt.transport_owner -cne $TransportOwner -or $attempt.transport_generation -cne $Generation) { throw 'AttemptOwnerMismatch' }
@@ -368,15 +468,18 @@ function Invoke-LtManagerOperation {
         if ($attempt.outcome -eq 'Delivered') { return [pscustomobject]@{outcome='Delivered';record=$r;changed=$false} }
         $attempt.outcome='Delivered'; $attempt.completed_at_utc=Get-UtcTimestamp; $attempt.detail='Exact authoritative recipient receipt reconciled.'
         Add-Event $r 'DeliveryReconciled' $AttemptId $ActorProjectRoom $ActorTaskId
+        Assert-LtLockedHolds $r
         Write-JsonAtomic $path $r
         return [pscustomobject]@{outcome='Delivered';record=$r;changed=$true}
     }
     if ($r.result -or $r.state -in @('Accepted','Processing','Completed','Blocked','Needs Wes','Rejected as Wrong Room')) { return [pscustomobject]@{outcome='RecipientStatePreserved';record=$r;changed=$false} }
     if ($attempt.outcome -ne 'Pending') { return [pscustomobject]@{outcome=$attempt.outcome;record=$r;changed=$false} }
     if ($AttemptOutcome -notin @('NotDelivered','DeliveryAmbiguous')) { throw 'RecoveryOutcomeRequired' }
+    if ($AttemptOutcome -eq 'NotDelivered'){Assert-LtLockedRecovery $r $attempt}
     $attempt.outcome=$AttemptOutcome; $attempt.completed_at_utc=Get-UtcTimestamp; $attempt.detail=$Detail
     $r.state=if($AttemptOutcome -eq 'NotDelivered'){'Queued'}else{'Delivery Ambiguous'}
     Add-Event $r 'DeliveryAttemptCompleted' "$AttemptOutcome`: $Detail" $ActorProjectRoom $ActorTaskId
+    Assert-LtLockedHolds $r
     Write-JsonAtomic $path $r
     [pscustomobject]@{outcome=$AttemptOutcome;record=$r;changed=$true}
 }

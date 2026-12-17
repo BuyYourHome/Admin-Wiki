@@ -2,6 +2,8 @@
 param([string]$EvidenceDirectory,[string]$ChildFixture,[switch]$WaitForStart)
 $ErrorActionPreference='Stop'
 $enrollmentEvidenceDirectory=$EvidenceDirectory
+# Run as a simulated enrollment host, independent of the test computer's Store CLI.
+$env:COMPUTERNAME='WESSTUDIO'
 . "$PSScriptRoot\Test-LowTokenWorker.ps1" -LibraryOnly
 . "$PSScriptRoot\..\installer\Enrollment.ps1"
 
@@ -38,7 +40,7 @@ function EnrollmentFixture([string]$Room='Codex Environment',[string]$Skill='cod
     $sourceMachine=if($env:COMPUTERNAME -ceq 'WES-VIDEOEDITOR'){'OFFICEASSIST'}else{'WES-VIDEOEDITOR'}
     $r=Record $f;$r.source.machine=$sourceMachine;$r.destination.project_room=$Room;$r.payload_hash=Get-LtPayloadHash $r;SaveRecord $f $r
     $manifest=Read-LtJson (Join-Path $f.manifests 'test.json')
-    $manifest|Add-Member schema_version 2
+    Assert ($manifest.schema_version -eq 2)
     $manifest|Add-Member skill $Skill
     $manifest.project_room=$Room
     $manifest.dispatchable=$false;$manifest.messaging_readiness.status='validation_ready'
@@ -47,10 +49,16 @@ function EnrollmentFixture([string]$Room='Codex Environment',[string]$Skill='cod
     $manifest.messaging_readiness|Add-Member dispatcher_automation_id 'pr-messaging-dispatcher'
     $manifest.messaging_readiness|Add-Member manual_intervention $null
     Write-LtJson (Join-Path $f.manifests 'test.json') $manifest
-    $cfg=Read-LtJson $f.config;$cfg.release='0.4.13';$cfg.adapter_kind='CodexQueue'
+    $cfg=Read-LtJson $f.config;$cfg.release='0.4.15';$cfg.adapter_kind='CodexQueue'
     $cfg.adapter_path=Join-Path $pkg 'FakeAdapter.ps1';$cfg.adapter_sha256=(Get-FileHash $cfg.adapter_path).Hash
     $cfg|Add-Member cli_path $cli;$cfg|Add-Member cli_sha256 (Get-FileHash $cli).Hash
     $cfg|Add-Member destinations @(@{project_room='Existing A';task_id='33333333-3333-4333-8333-333333333333';machine=$env:COMPUTERNAME},@{project_room='Existing B';task_id='44444444-4444-4444-8444-444444444444';machine=$env:COMPUTERNAME})
+    $testPin=Get-LtSha256 ('test.json:'+(Get-FileHash (Join-Path $f.manifests 'test.json')).Hash)
+    $pins=$cfg.destinations
+    $cfg.destinations=@()
+    Install-LtManifestSnapshot $cfg $pkg $f.manifests $testPin
+    $cfg.destinations=$pins
+    $f.manifests=$cfg.manifest_directory
     $cfg.package_sha256=Get-LtPackageHash $pkg;$f.config=Join-Path $pkg 'config.json';Write-LtJson $f.config $cfg
     $ownerPath=Join-Path $f.queue '.transport-owner.json';$o=Read-LtJson $ownerPath;$o.mode='Live';Write-LtJson $ownerPath $o
     Write-LtJson (Join-Path $f.state 'journal.json') @{schema_version=2;machine=$env:COMPUTERNAME;sid=$o.sid;owner=$o.owner;generation=$o.generation;entries=@(@{destination_task_id='33333333-3333-4333-8333-333333333333';phase='closed';message_id='old-evidence'})}
@@ -140,7 +148,7 @@ foreach($fault in @('owner','schedule','registration','manifest','cli','record',
             owner {$o=Read-LtJson $a.OwnerPath;$o.mode='Validation';Write-LtJson $a.OwnerPath $o;$expected='EnrollmentLiveOwnerMismatch'}
             schedule {$p=Join-Path $f.root 'schedule.json';$s=Read-LtJson $p;$s.actions[0].arguments='wrong';Write-LtJson $p $s;$expected='EnrollmentScheduledActionMismatch'}
             registration {$c=Read-LtJson $f.client;$c.registrations=@();Write-LtJson $f.client $c;$expected='EnrollmentRegistrationMismatch'}
-            manifest {$m=Read-LtJson $a.ManifestPath;$m.dispatchable=$true;Write-LtJson $a.ManifestPath $m;$expected='EnrollmentValidationManifestMismatch'}
+            manifest {$m=Read-LtJson $a.ManifestPath;$m.dispatchable=$true;Write-LtJson $a.ManifestPath $m;$expected='ManifestSetMismatch'}
             cli {[IO.File]::WriteAllBytes($a.CurrentCliPath,[byte[]](9));$expected='EnrollmentExecutablePinMismatch'}
             record {$r=Record $f;$r.attempt_count=1;$r.attempts=@(@{outcome='Pending'});SaveRecord $f $r;$expected='EnrollmentSyntheticNotPristine'}
             source {$r=Record $f;$r.source.machine=$env:COMPUTERNAME;SaveRecord $f $r;$expected='EnrollmentNotCrossMachineSynthetic'}
