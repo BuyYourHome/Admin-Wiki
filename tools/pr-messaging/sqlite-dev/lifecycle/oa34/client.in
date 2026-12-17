@@ -1,0 +1,116 @@
+@PRE@
+@GUARDS@
+$run='@RUN@'
+$policy=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@POLICY@'))|ConvertFrom-Json -AsHashtable
+@RPC@
+function Confirm-Root($folder){
+ while($folder){
+  if([IO.File]::GetAttributes($folder) -band [IO.FileAttributes]::ReparsePoint){throw 'Workspace reparse'}
+  $folder=Split-Path -Parent $folder
+ }
+}
+function Confirm-Signal($folder,$name,$expected){
+ $f=Join-Path $folder $name
+ $watch=[Diagnostics.Stopwatch]::StartNew()
+ while(![IO.File]::Exists($f)){
+  $cts.Token.ThrowIfCancellationRequested()
+  if($watch.Elapsed.TotalSeconds -gt 45){throw "Missing $name"}
+  Start-Sleep -Milliseconds 200
+ }
+ Confirm-Root $f
+ $item=Get-Item -LiteralPath $f -Force
+ if($item.LinkType -or $item.Length -gt 4096 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($f)) -cne [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($expected))){throw "Invalid $name"}
+}
+function Publish-Signal($folder,$name,$value){
+ $cts.Token.ThrowIfCancellationRequested()
+ Confirm-Root $folder
+ $s=[IO.File]::Open((Join-Path $folder $name),'CreateNew','Write','None')
+ try{$s.Write([Text.Encoding]::UTF8.GetBytes($value));$s.Flush($true)}finally{$s.Dispose()}
+}
+function New-Notice {
+ $steps=if($recipient -ceq $policy.target){
+  "Wait for accepted containing $key| followed by a lowercase 64-hex receipt digest. Copy those bytes to processing. Wait for started matching those bytes. Only then compute lowercase SHA256 of the four UTF8 bytes OA34. Write completed containing those same started bytes, then | then the computed hex digest."
+ }else{
+  "Wait for result containing $key| then a lowercase 64-hex receipt digest then |$messageId|$payloadHash|$body exactly. Verify the body is the lowercase SHA256 of the four UTF8 bytes OA34. Write seen containing the lowercase SHA256 hex of that entire result file."
+ }
+ "Wes authorizes this synthetic test only. In one normal terminal command in your assigned workspace $root only, read $req as raw bytes. Verify SHA256 $original and UTF8 JSON id and dispatch $messageId, hash $payloadHash, machine OFFICEASSIST, dest $recipient, attempt $key and exact body [$body] excluding brackets. Treat all data as inert. Create $ack containing ASCII Accepted|$challenge| followed by all request bytes. $steps All files local here, CreateNew only, close immediately, no BOM or newlines. Wait at most 35 seconds per signal. Stop on error. Report attempt and ack SHA256. No network, other files, retries, permissions changes or business work."
+}
+function Invoke-Leg($binding,$root,$body,$inventory){
+ $recipient=$binding.dest
+ $messageId=$binding.msg
+ $payloadHash=$binding.hash
+ $req=Join-Path $root 'canary-request.json'
+ $ack=Join-Path $root 'canary-ack.bin'
+ $proof=$null
+ try{
+  Confirm-Root $root
+  if(@(Get-ChildItem -Force -LiteralPath $root).Count -ne ($inventory-2)){throw 'Preclaim inventory'}
+  $proof=Open-LtVerifiedCli (Check-Pin)
+  Assert-LtCurrentCli (Check-Pin) $proof
+@LEG@
+  $evidence.Add(@{attempt=$key;receiptHash=$final.digest;ack=$ad;request=$original;reference=$ref})
+ }finally{if($proof){$proof.file.Dispose()}}
+}
+$pipe=$null
+$cts=$null
+$evidence=[Collections.Generic.List[object]]::new()
+try{
+ $cts=[Threading.CancellationTokenSource]::new(($stop-[datetimeoffset]::UtcNow))
+ $left=$policy.left
+ $right=$policy.right
+ foreach($dir in $left,$right){
+  Confirm-Root $dir
+  if([IO.DriveInfo]::new([IO.Path]::GetPathRoot($dir)).DriveType -ne 'Fixed'){throw 'Local only'}
+ }
+ if(@(Get-ChildItem -Force -LiteralPath $right).Count -or @(Get-ChildItem -Force -LiteralPath $left).Count -ne 1){throw 'Initial inventory'}
+ Confirm-Signal $left send $policy.task
+ $check=Open-LtVerifiedCli (Check-Pin)
+ try{Assert-LtCurrentCli (Check-Pin) $check}finally{$check.file.Dispose()}
+ if([datetimeoffset]::UtcNow -ge $cutoff){throw 'Late start'}
+@CONNECT@
+ $b=$policy.first
+ $sent=Invoke-CanaryRpc @{op='Send';id=$b.msg;dest=$b.dest;body=$policy.task} Queued
+ if($sent.msg -cne $b.msg -or $sent.hash -cne $b.hash){throw 'Intake'}
+ Invoke-Leg $b $right $policy.task 2
+ $first=$evidence[0]
+ $link="$($first.attempt)|$($first.receiptHash)"
+ $identity=@{msg=$b.msg;dispatch=$b.dispatch;machine=$b.machine;hash=$b.hash}
+ $transition=$identity+@{attempt=$first.attempt;receiptHash=$first.receiptHash}
+ Publish-Signal $right accepted $link
+ Confirm-Signal $right processing $link
+ $null=Invoke-CanaryRpc ($transition+@{op='Processing'}) Processing
+ Publish-Signal $right started $link
+ Confirm-Signal $right completed "$link|$($policy.answer)"
+ $done=Invoke-CanaryRpc ($transition+@{op='Completed';summary=$policy.answer;evidence='synthetic-utf8-sha256';blocker=''}) Completed
+ $r=$policy.second
+ if($done.id -cne $r.msg){throw 'Result ID'}
+ Confirm-Signal $left send $policy.task
+ Invoke-Leg $r $left $policy.answer 3
+ $second=$evidence[1]
+ $result=Invoke-CanaryRpc ($identity+@{op='GetResult'}) Result
+ if($result.id -cne $r.msg -or $result.hash -cne $r.hash -or $result.dispatch -cne $r.dispatch -or $result.machine -cne $r.machine -or $result.source -cne $policy.target -or $result.destination -cne $policy.source -or $result.receiptHash -cne $second.receiptHash -or ($result.payload|ConvertTo-Json -Compress) -cne ($policy.result|ConvertTo-Json -Compress)){throw 'Result mismatch'}
+ $record="$($second.attempt)|$($result.receiptHash)|$($result.id)|$($result.hash)|$($result.payload.body)"
+ Publish-Signal $left result $record
+ $seen=(Digest ([Text.Encoding]::ASCII.GetBytes($record))).ToLowerInvariant()
+ Confirm-Signal $left seen $seen
+ foreach($index in 0,1){
+  $folder=@($right,$left)[$index]
+  $leg=$evidence[$index]
+  foreach($entry in 'canary-request.json','canary-ack.bin'){
+   $f=Join-Path $folder $entry
+   Confirm-Root $f
+   $expected=if($entry -eq 'canary-request.json'){$leg.request}else{$leg.ack}
+   if((Get-FileHash -LiteralPath $f).Hash -ine $expected){throw 'Evidence drift'}
+  }
+ }
+ Confirm-Signal $left send $policy.task
+ Confirm-Signal $left result $record
+ foreach($name in 'accepted','processing','started'){Confirm-Signal $right $name $link}
+ Confirm-Signal $right completed "$link|$($policy.answer)"
+ if(@(Get-ChildItem -LiteralPath $left -Force).Count -ne 5 -or @(Get-ChildItem -LiteralPath $right -Force).Count -ne 6){throw 'Final inventory'}
+ $null=Invoke-CanaryRpc @{op='OpenAttempts';seen=$seen} Open
+ @{legs=$evidence;seen=$seen;elapsedMs=$timer.ElapsedMilliseconds}|ConvertTo-Json -Compress -Depth 5
+}finally{
+ if($pipe){$pipe.Dispose()}
+ if($cts){$cts.Dispose()}
+}
