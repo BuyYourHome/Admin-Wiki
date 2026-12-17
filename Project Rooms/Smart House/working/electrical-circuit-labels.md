@@ -1,6 +1,6 @@
 # Pond Street electrical circuit labels
 
-Internal working record. Source: Wes's circuit-label dictation and subsequent field-identification updates in this Smart House conversation, through 2026-12-10. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
+Internal working record from Wes's circuit-label dictation, field identifications and breaker ratings in this Smart House conversation through 2026-12-16. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
 
 Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the updated breaker-chart email he explicitly requested after adding the backyard lights. Further circuit summaries remain by request.
 
@@ -69,13 +69,27 @@ For the revised printout, show Wes's specified planned circuit uses, wiring chan
 | 10 | Refrigerator receptacle has not been found; still looking. | Wes's November 23 instruction; unresolved location, not a confirmed load identification. |
 | 14 | This circuit has not been found coming out anywhere. | Wes's November 23 instruction; unresolved circuit/location. |
 
+## Reported breaker ratings — 2026-12-16
+
+Wes dictated ratings for the label sheet. Each grouped rating applies to the reported breaker across the listed positions. He described positions 5 and 7 as probably sharing one 40 A breaker. The exact arrangement still needs confirmation.
+
+| Positions | Reported rating | Notes |
+| --- | --- | --- |
+| 1, 3, 4, 16, 17, 19, 22 | 15 A each | |
+| 2, 6, 8, 9, 10, 11, 12, 14, 18, 20, 21, 24, 26, 30 | 20 A each | Wes confirmed the 20 A readback for position 21. |
+| 5 and 7 | 40 A | Storage shed panel. One breaker across both positions is tentative. |
+| 13 and 15 | 50 A | Stove. Reported as one combined breaker. |
+| 23 and 25 | 30 A | AC compressor. Reported as one combined breaker. |
+| 27 and 29 | 30 A | Clothes dryer. Reported as one combined breaker. |
+| 28 | No breaker | Empty position. |
+
 ### Current printable labels
 
-[December 15 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261215/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-15.pdf>) is the current printable chart, incorporating field notes through December 10. Wes requested printing the latest breaker diagram on December 15. This replaces the November 23 sheet for current use; earlier PDFs remain unchanged.
+[December 17 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261217/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-17.pdf>) includes the December 16 ratings beside the existing circuit labels. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. It retains the three label asterisks and the red notes for planned work and unresolved loads. Each grouped label shows the matching position. The tentative 5/7 pairing carries a question mark. Extracted text and the rendered sheet were checked before printing.
 
-Verified one US Letter page, 15 paired rows, odd numbers left/even numbers right, and all 30 positions. Only 3, 10 and 14 retain initial-label asterisks. Red notes cover unresolved/planned items on 3, 10 and 14, plus the December 10 plans for 16 and 24. Circuit 16 retains its recorded loads and adds the planned Master Bedroom Water Closet two-gang fan/light arrangement in red. Circuit 24 retains the middle vanity switch and former third-switch fan use; its reserved first-switch LED lights and planned third-switch two tub can lights plus one water-closet light appear in red. No physical left/right switch orientation is inferred. Each cut box remains 3.69 by 0.58 inches at 100% size. Both longer labels fit four lines and were visually checked in the rendered page.
+One actual-size color copy was submitted to the configured default printer, Xante EnVite (Copy 1), on December 17 at 2:04 PM Eastern. Windows accepted the job and the subsequent queue was empty with normal printer status. Physical paper output remains unverified. The receipt is in `circuit-labels-20261217/tmp/pdfs/print-receipt.json` under the visualization output root. The PDF SHA-256 is `0860cc570aa8632eda7939bb3d05fd7b10e646bfe18a9fcd5ec20dfd02ac0f93`.
 
-The authorized one-copy color print was submitted at actual size to the configured default printer, Xante EnVite (Copy 1), on December 15 at 12:53 PM Eastern. Windows returned successfully; the subsequent queue check was empty with normal printer status and no reported error. Physical paper output was not independently observed. External print evidence is in `circuit-labels-20261215/tmp/pdfs/print-receipt.json` under the same visualization output root. PDF SHA-256: `71eae8d175807c7c2ffd8cff25180cfddeb4c7a568686d186075d2e67109c93c`. No email, public website change or device operation is part of this revision.
+The [December 15 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261215/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-15.pdf>) included the December 10 Hall Bath and Master Bedroom Water Closet switch notes. One actual-size color copy was submitted to the same printer on December 15 at 12:53 PM Eastern. Windows accepted it and the subsequent queue was empty. Physical output remains unverified. Its print receipt is in `circuit-labels-20261215/tmp/pdfs/print-receipt.json`.
 
 Historical print: the November 23 sheet was also submitted once in color at actual size to Xante EnVite (Copy 1), with a successful Windows return and an empty subsequent queue; physical output was not observed. Its external evidence remains in `circuit-labels-20261123/tmp/pdfs/print-receipt.json`.
 
