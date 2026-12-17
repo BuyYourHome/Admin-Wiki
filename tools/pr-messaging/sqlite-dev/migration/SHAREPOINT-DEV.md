@@ -1,5 +1,34 @@
 # Dispatcher development backup and recovery
 
+## Independent local checkpoint drill
+
+Use the WVE development prerequisites below. Run `node --test checkpoint.test.cjs ../regression.test.cjs`
+for offline tests. `node checkpoint.cjs synthetic-test` starts a fresh synthetic
+run in the restricted development library. Preserve its printed ledger slot,
+run UUID and latest verified seal outside the dispatcher and SharePoint.
+Do not replace an unavailable seal with one read from the restored data.
+
+A separate local process commits an intent to a SQLite ledger in a fresh
+WVE temporary directory before each upload. Another process reads the object
+from SharePoint, checks its hash, run, sequence and link to the prior confirmed
+generation, and commits verification before the dispatcher may respond.
+One unresolved intent stops further publication and recovery. Never retry
+delivery because a backup or response is missing.
+
+For read-only recovery use `node checkpoint.cjs restore $slot $run $seal`.
+The sealed ledger chooses the latest required generation. Recovery must
+find the entire matching chain and the ledger must still be current at the
+end. A missing intermediate object, stale backup, older ledger with a
+different seal or unavailable witness blocks recovery. Earlier unguarded
+restore tools are historical inspection only. No restore enables dispatch.
+
+The local ledger survives rollback of SharePoint alone. It uses the same WVE
+account as the writer and is disposable. A separate process does not establish
+administrative isolation. Loss of the ledger blocks this drill. Replacing the
+ledger, backup and trusted seal together cannot be detected. Production
+requires a durable independently controlled latest record outside the shared
+restore boundary. Neither this ledger nor its digest replaces missing data.
+
 ## Full synthetic authority drill
 
 Run `node --test state-chain.test.cjs ../regression.test.cjs` offline.

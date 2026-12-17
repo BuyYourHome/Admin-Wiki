@@ -145,4 +145,4 @@ function restore({run,seq,digest},io=transfer){
     submissions:state.events.filter(x=>x.op==='ReportSubmission').length,
     operations:chain.map(x=>x.op+'/'+x.code)}
 }
-module.exports={baseline,start,restore}
+module.exports={baseline,start,restore,decode}
