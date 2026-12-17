@@ -49,6 +49,11 @@ test('closure gate requires successful exact-name absence readback',()=>{
   assert.equal(x.status,0,x.stderr)
   assert.match(x.stdout,/All three closure checks passed/)
 })
+test('OA34 replacement runtime accepts the exact tuple and rejects 20 changes',()=>{
+  const x=spawnSync('pwsh.exe',['-NoProfile','-NonInteractive','-File','test-runtime.ps1'],{cwd:__dirname,encoding:'utf8'})
+  assert.equal(x.status,0,x.stderr)
+  assert.equal(x.stdout.trim(),'Approved=1 Rejected=20')
+})
 test('render once and parse Windows launchers without running either',()=>{
   const f=prepare(...inputs())
   const start=new Date().toISOString()
@@ -59,6 +64,15 @@ test('render once and parse Windows launchers without running either',()=>{
   const host=fs.readFileSync(path.join(f.dir,'cross-machine/Invoke-Development.ps1'),'utf8')
   assert(host.indexOf('$pipe.Dispose()')<host.indexOf('Confirm-Closure $name')&&host.indexOf('Confirm-Closure $name')<host.indexOf('$summary.closureVerified'))
   assert(!client.includes('Start-Simulation'))
+  assert(client.includes(read('runtime.ps1')))
+  assert(!/26\.1213\.1200\.0|9055B6CDA7BB|C677D4EEC349|Confirm-OA31Registration/.test(client))
+  const checks=[...client.matchAll(/^Confirm-OA34Runtime$/gm)].map(m=>m.index)
+  assert.equal(checks.length,2)
+  const inventory=client.indexOf('13 pinned files plus manifest verified')
+  assert(checks[0]<inventory&&inventory<checks[1]&&checks[1]<client.indexOf('$cfg=Check-Pin'))
+  const original=read('../../canary/client.ps1.in')
+  assert(client.includes(original.slice(original.indexOf("$dest='C:"),original.lastIndexOf('Confirm-OA31Registration'))))
+  assert(client.includes(original.slice(original.indexOf("$path='C:"),original.indexOf("$root='C:"))))
   assert(client.includes('token=$grant.token')&&client.includes('Assert-LtOfficeCliPin'))
   const x=spawnSync('pwsh.exe',['-NoProfile','-Command',
     "foreach($f in 'Client.ps1','cross-machine/Invoke-Development.ps1'){$err=$null;$null=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f),[ref]$null,[ref]$err);if($err){throw $err[0]}}"],{cwd:f.dir,encoding:'utf8'})

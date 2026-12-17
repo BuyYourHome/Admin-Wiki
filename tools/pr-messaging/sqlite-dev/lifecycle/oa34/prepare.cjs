@@ -102,9 +102,14 @@ function prepare(source,target,left,right,pin,setupFile,approvedDigest,offline=f
   }).join('')
   save('cross-machine/SHA256SUMS',manifest)
   const t=files.get('client.ps1.in')
-  const pre=patch(part(t,'param(', "$root='C:"),'param([switch]$ApprovedOneShot)',
+  let pre=patch(part(t,'param(', "$root='C:"),'param([switch]$ApprovedOneShot)',
     'param([switch]$ApprovedOneShot,[Parameter(Mandatory)][string]$ObservedSetup)\n'+
     "if(![IO.Path]::IsPathFullyQualified($ObservedSetup) -or $ObservedSetup -cnotmatch '^C:\\\\'){throw 'Absolute local observation required'}")
+  // Replace only the inherited runtime checks. Preserve both the OA31 dependency
+  // inventory between them and the separate Store CLI verifier after them.
+  pre=patch(pre,part(pre,'$node=(Get-Command node.exe',"$dest='C:"),
+    own.get('runtime.ps1')+'\nConfirm-OA34Runtime\n')
+  pre=patch(pre,part(pre,'Confirm-OA31Registration',"$path='C:"),'Confirm-OA34Runtime\n')
   const connect=part(t,' $pipe=[IO.Pipes.NamedPipeClientStream]'," $res=Invoke-CanaryRpc")
   const rpc=part(t,'$chan=@','$proof=$null')
   let guards=patch(files.get('guards.ps1'),"'receipt','reply'","'receipt','reply','payload'")

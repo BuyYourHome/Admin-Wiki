@@ -19,7 +19,7 @@ relays it. No standalone chat authentication is claimed. The earlier
 
 Verify the checkout including the builder before executing it. Independently
 approve the SHA256SUMS digest and generated artifacts. The inventory covers
-the builder, client template, closure check and protocol. The builder checks the two
+the builder, client template, closure check, runtime verifier and protocol. The builder checks the two
 parent inventories and the lifecycle authority and schema separately.
 The other scripts here are test-only. Never copy a simulation to OA.
 
@@ -47,6 +47,16 @@ The returned private temporary directory contains a one-use HostWVE package
 and bound client template. Preserve the metadata and verify both inventories.
 The client expects the exact isolated OA 31 dependencies at the original
 staging path. Stop on drift.
+
+OA 34 alone pins the x64 Primary Runtime 26.1215.108.0. Before setup,
+verify the OA 34 inventory against the independently reviewed digest.
+From the verified OA 34 directory under normal OfficeAssistLogin,
+dot-source `./runtime.ps1` and call `Confirm-OA34Runtime` before and after
+checking the OA 31 dependencies. Both calls must pass on OFFICEASSIST.
+These checks inspect registration, manifest, signature, path and executable
+bytes without invoking Node. The rendered client repeats them. WVE results
+cannot replace OA verification. Never change the installed CLI configuration
+or accept a different runtime automatically.
 
 After separate approval the source initiation turn alone creates send
 in its empty workspace with exactly the UTF-8 task string from the bound
