@@ -4,7 +4,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex')
 const [root,thread,notice]=process.argv.slice(2)
 const file=n=>path.join(root,n)
-const put=(n,b)=>fs.writeFileSync(file(n),b,{flag:'wx'})
+function put(n,b){
+  const pending=file(n+'.pending')
+  fs.writeFileSync(pending,b,{flag:'wx',flush:true})
+  fs.linkSync(pending,file(n))
+  fs.unlinkSync(pending)
+}
 function wait(n){
   const end=Date.now()+8000
   while(!fs.existsSync(file(n))){

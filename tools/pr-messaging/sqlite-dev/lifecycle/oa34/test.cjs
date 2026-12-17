@@ -25,6 +25,19 @@ test('refuse alias, same workspace, same room or inventory drift',()=>{
   fs.writeFileSync(file,JSON.stringify(setup))
   assert.throws(()=>prepare(a,b,c,d,pin,file,digest,true),/Unapproved setup/)
 })
+test('publish closed signals only and never overwrite an existing signal',()=>{
+  const template=read('client.in')
+  const functions=template.slice(template.indexOf('function Confirm-Root'),template.indexOf('function Confirm-Mapping'))
+  const cmd=[functions,"$ErrorActionPreference='Stop';$cts=[Threading.CancellationTokenSource]::new()",
+    "$dir=[IO.Directory]::CreateTempSubdirectory().FullName",
+    "Publish-Signal $dir accepted first",
+    "try{Publish-Signal $dir accepted second;throw 'Overwrite'}catch [IO.IOException]{}",
+    "Confirm-Signal $dir accepted first;Confirm-Signal $dir accepted.pending second",
+    "Write-Output 'Original preserved'"].join('\n')
+  const x=spawnSync('pwsh.exe',['-NoProfile','-Command',cmd],{encoding:'utf8'})
+  assert.equal(x.status,0,x.stderr)
+  assert.match(x.stdout,/Original preserved/)
+})
 test('closure gate requires successful exact-name absence readback',()=>{
   const x=spawnSync('pwsh.exe',['-NoProfile','-Command',[
     "$ErrorActionPreference='Stop';. ./closure.ps1",

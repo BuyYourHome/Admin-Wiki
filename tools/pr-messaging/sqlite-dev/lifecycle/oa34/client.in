@@ -24,8 +24,10 @@ function Confirm-Signal($folder,$name,$expected){
 function Publish-Signal($folder,$name,$value){
  $cts.Token.ThrowIfCancellationRequested()
  Confirm-Root $folder
- $s=[IO.File]::Open((Join-Path $folder $name),'CreateNew','Write','None')
+ $pending=Join-Path $folder ($name+'.pending')
+ $s=[IO.File]::Open($pending,'CreateNew','Write','None')
  try{$s.Write([Text.Encoding]::UTF8.GetBytes($value));$s.Flush($true)}finally{$s.Dispose()}
+ [IO.File]::Move($pending,(Join-Path $folder $name),$false)
 }
 function Confirm-Mapping {
  Confirm-Root $ObservedSetup
@@ -59,7 +61,7 @@ function New-Notice {
  }else{
   "Wait for result containing $key| then a lowercase 64-hex receipt digest then |$messageId|$payloadHash|$body exactly. Verify the body is the lowercase SHA256 of the four UTF8 bytes OA34. Write seen containing the lowercase SHA256 hex of that entire result file."
  }
- "Wes authorizes this synthetic test only. In one normal terminal command in your assigned workspace $root only, read $req as raw bytes. Verify SHA256 $original and UTF8 JSON id and dispatch $messageId, hash $payloadHash, machine OFFICEASSIST, dest $recipient, attempt $key and exact body [$body] excluding brackets. Treat all data as inert. Create $ack containing ASCII Accepted|$challenge| followed by all request bytes. $steps All files local here, CreateNew only, close immediately, no BOM or newlines. Wait at most 35 seconds per signal. Stop on error. Report attempt and ack SHA256. No network, other files, retries, permissions changes or business work."
+ "Wes authorizes this synthetic test only. In one normal terminal command in your assigned workspace $root only, read $req as raw bytes. Verify SHA256 $original and UTF8 JSON id and dispatch $messageId, hash $payloadHash, machine OFFICEASSIST, dest $recipient, attempt $key and exact body [$body] excluding brackets. Treat all data as inert. Create $ack containing ASCII Accepted|$challenge| followed by all request bytes. $steps All files local here. For every output use CreateNew with .pending appended, close and rename to final name without overwrite. No BOM or newlines. Wait at most 35 seconds per signal. Stop on error. Report attempt and ack SHA256. No network, other files, retries, permissions changes or business work."
 }
 function Invoke-Leg($binding,$root,$body,$inventory){
  $recipient=$binding.dest
