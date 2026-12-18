@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot runtime.ps1)
-$name='OpenAI.CodexPrimaryRuntime.v26-1215-108-0'
-$version='26.1215.108.0'
+$name='OpenAI.CodexPrimaryRuntime.v26-1216-1161-0'
+$version='26.1216.1161.0'
 $full=$name+'_'+$version+'_x64__3k8sg7r9htsxt'
 $root="C:\Program Files\WindowsApps\$full"
 $publisher='CN="OpenAI OpCo, LLC", O="OpenAI OpCo, LLC", L=San Francisco, S=California, C=US'
@@ -10,15 +10,15 @@ $good=@{
    SignatureKind='Developer';IsDevelopmentMode=$false;Publisher=$publisher;InstallLocation=$root}
  Manifest=@{Name=$name;Publisher=$publisher;Version=$version;ProcessorArchitecture='x64'}
  Signature=@{Status='Valid';SignatureType='Authenticode';SignerCertificate=@{
-   Subject=$publisher;Thumbprint='265C908466F408191C8FF8FF2B4AFE88B53428E8'}}
+   Subject=$publisher;Thumbprint='E49E91C012D2EB8F796D1BA92AE23880F2779FFA'}}
  Resolved="$root\dependencies\node\bin\node.exe"
- Hash='E01C0639DBE680A2C730560BA0F07737586359F168ED0E35A4AB82E0AB6A13D6'
+ Hash='10A0D4E3BA81B4B1751383C69F5BB6106B7180BB381257E5DA7E6D551D0BE945'
  Bytes=94278448
 }
 Assert-OA34Runtime @good
 $changes=@{
  'Package.Version'='26.1213.1200.0'
- 'Package.PackageFullName'=$full.Replace('26.1215.108.0','26.1215.109.0')
+ 'Package.PackageFullName'=$full.Replace('26.1216.1161.0','26.1216.1162.0')
  'Package.Name'='other'
  'Package.IsDevelopmentMode'=$true
  'Package.SignatureKind'='None'

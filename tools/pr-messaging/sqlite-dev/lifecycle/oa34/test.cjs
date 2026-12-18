@@ -54,6 +54,11 @@ test('OA34 replacement runtime accepts the exact tuple and rejects 20 changes',(
   assert.equal(x.status,0,x.stderr)
   assert.equal(x.stdout.trim(),'Approved=1 Rejected=20')
 })
+test('CLI static preflight verifies baseline and releases proof on success and drift',()=>{
+  const x=spawnSync('pwsh.exe',['-NoProfile','-NonInteractive','-File','test-cli.ps1'],{cwd:__dirname,encoding:'utf8'})
+  assert.equal(x.status,0,x.stderr)
+  assert.match(x.stdout,/Static checks passed/)
+})
 test('render once and parse Windows launchers without running either',()=>{
   const f=prepare(...inputs())
   const start=new Date().toISOString()
@@ -72,7 +77,16 @@ test('render once and parse Windows launchers without running either',()=>{
   assert(checks[0]<inventory&&inventory<checks[1]&&checks[1]<client.indexOf('$cfg=Check-Pin'))
   const original=read('../../canary/client.ps1.in')
   assert(client.includes(original.slice(original.indexOf("$dest='C:"),original.lastIndexOf('Confirm-OA31Registration'))))
-  assert(client.includes(original.slice(original.indexOf("$path='C:"),original.indexOf("$root='C:"))))
+  assert(client.includes(read('cli.ps1')))
+  assert.equal(client.split('Confirm-OA34Cli $proof').length,4)
+  assert(client.includes('Confirm-OA34Cli $check'))
+  assert(client.includes('Assert-LtCurrentCli (Check-Pin) $Proof'))
+  assert(client.includes('Assert-LtOfficeCliPin (Check-Pin) -HeldFile $proof.file'))
+  assert(client.includes('$ref=Invoke-CanaryQueue $cfg.cli_path'))
+  for(const line of original.slice(original.indexOf("$path='C:"),original.indexOf("$root='C:")).split('\n')){
+    if(/^\$(path|pin|pkg|sha|verifier)=|Test config drift|OA pin mismatch|Verifier changed/.test(line))
+      assert(client.includes(line.trim()))
+  }
   assert(client.includes('token=$grant.token')&&client.includes('Assert-LtOfficeCliPin'))
   const x=spawnSync('pwsh.exe',['-NoProfile','-Command',
     "foreach($f in 'Client.ps1','cross-machine/Invoke-Development.ps1'){$err=$null;$null=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f),[ref]$null,[ref]$err);if($err){throw $err[0]}}"],{cwd:f.dir,encoding:'utf8'})

@@ -48,7 +48,7 @@ and bound client template. Preserve the metadata and verify both inventories.
 The client expects the exact isolated OA 31 dependencies at the original
 staging path. Stop on drift.
 
-OA 34 alone pins the x64 Primary Runtime 26.1215.108.0. Before setup,
+OA 34 alone pins the x64 Primary Runtime 26.1216.1161.0. Before setup,
 verify the OA 34 inventory against the independently reviewed digest.
 From the verified OA 34 directory under normal OfficeAssistLogin,
 dot-source `./runtime.ps1` and call `Confirm-OA34Runtime` before and after
@@ -57,6 +57,16 @@ These checks inspect registration, manifest, signature, path and executable
 bytes without invoking Node. The rendered client repeats them. WVE results
 cannot replace OA verification. Never change the installed CLI configuration
 or accept a different runtime automatically.
+
+After the second runtime check, dot-source `./cli.ps1` from the same
+verified directory and call `Test-OA34Cli` in that PowerShell process.
+It verifies the unchanged original OA test configuration (26.1212.4238.0)
+and 0.4.15 verifier, then uses a separate in-memory development pin for
+Store package 26.1215.2850.0. The installed configuration and original
+test file must remain unchanged. The approved CLI and Node executables
+share signer thumbprint E49E91C012D2EB8F796D1BA92AE23880F2779FFA.
+The static check never invokes the CLI. Stop on any drift. Only a later
+separately authorized run may use the bound client for delivery.
 
 After separate approval the source initiation turn alone creates send
 in its empty workspace with exactly the UTF-8 task string from the bound

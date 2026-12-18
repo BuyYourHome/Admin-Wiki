@@ -105,11 +105,12 @@ function prepare(source,target,left,right,pin,setupFile,approvedDigest,offline=f
   let pre=patch(part(t,'param(', "$root='C:"),'param([switch]$ApprovedOneShot)',
     'param([switch]$ApprovedOneShot,[Parameter(Mandatory)][string]$ObservedSetup)\n'+
     "if(![IO.Path]::IsPathFullyQualified($ObservedSetup) -or $ObservedSetup -cnotmatch '^C:\\\\'){throw 'Absolute local observation required'}")
-  // Replace only the inherited runtime checks. Preserve both the OA31 dependency
-  // inventory between them and the separate Store CLI verifier after them.
+  // Keep the OA31 dependency inventory between both runtime checks.
   pre=patch(pre,part(pre,'$node=(Get-Command node.exe',"$dest='C:"),
     own.get('runtime.ps1')+'\nConfirm-OA34Runtime\n')
   pre=patch(pre,part(pre,'Confirm-OA31Registration',"$path='C:"),'Confirm-OA34Runtime\n')
+  pre=pre.slice(0,pre.indexOf("$path='C:"))+own.get('cli.ps1')+
+    '\n$cfg=Check-Pin\n. (Initialize-OA34Verifier)\n'
   const connect=part(t,' $pipe=[IO.Pipes.NamedPipeClientStream]'," $res=Invoke-CanaryRpc")
   const rpc=part(t,'$chan=@','$proof=$null')
   let guards=patch(files.get('guards.ps1'),"'receipt','reply'","'receipt','reply','payload'")
@@ -129,6 +130,11 @@ function prepare(source,target,left,right,pin,setupFile,approvedDigest,offline=f
     POLICY:Buffer.from(policy).toString('base64'),RPC:rpc,LEG:leg}
   let template=own.get('client.in')
   for(const [k,v] of Object.entries(parts))template=patch(template,'@'+k+'@',v)
+  if(!offline){
+    assert.equal(template.split('Assert-LtCurrentCli (Check-Pin) $proof').length,4)
+    template=template.replaceAll('Assert-LtCurrentCli (Check-Pin) $proof','Confirm-OA34Cli $proof')
+    template=patch(template,'Assert-LtCurrentCli (Check-Pin) $check','Confirm-OA34Cli $check')
+  }
   if(!offline)save('client.bound.in',template)
   return {dir,manifest:sha(manifest),client:sha(template),p,...(offline?{template}:{})}
 }

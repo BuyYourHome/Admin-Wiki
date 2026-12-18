@@ -1,7 +1,7 @@
 # OA 34 development only. Inspect the current user's registration without invoking Node.
 function Assert-OA34Runtime($Package,$Manifest,$Signature,$Resolved,$Hash,$Bytes){
- $name='OpenAI.CodexPrimaryRuntime.v26-1215-108-0'
- $version='26.1215.108.0'
+ $name='OpenAI.CodexPrimaryRuntime.v26-1216-1161-0'
+ $version='26.1216.1161.0'
  $full=$name+'_'+$version+'_x64__3k8sg7r9htsxt'
  $root="C:\Program Files\WindowsApps\$full"
  $publisher='CN="OpenAI OpCo, LLC", O="OpenAI OpCo, LLC", L=San Francisco, S=California, C=US'
@@ -17,19 +17,19 @@ function Assert-OA34Runtime($Package,$Manifest,$Signature,$Resolved,$Hash,$Bytes
   throw 'OA34 manifest drift'
  }
  if($Resolved -ine "$root\dependencies\node\bin\node.exe" -or $Bytes -ne 94278448 -or
-    $Hash -cne 'E01C0639DBE680A2C730560BA0F07737586359F168ED0E35A4AB82E0AB6A13D6'){
+    $Hash -cne '10A0D4E3BA81B4B1751383C69F5BB6106B7180BB381257E5DA7E6D551D0BE945'){
   throw 'OA34 executable drift'
  }
  if($Signature.Status -ne 'Valid' -or $Signature.SignatureType -ne 'Authenticode' -or
     $Signature.SignerCertificate.Subject -cne $publisher -or
-    $Signature.SignerCertificate.Thumbprint -cne '265C908466F408191C8FF8FF2B4AFE88B53428E8'){
+    $Signature.SignerCertificate.Thumbprint -cne 'E49E91C012D2EB8F796D1BA92AE23880F2779FFA'){
   throw 'OA34 signer drift'
  }
 }
 function Confirm-OA34Runtime {
  $ErrorActionPreference='Stop'
  $node=(Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
- $expected='C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1215-108-0_26.1215.108.0_x64__3k8sg7r9htsxt\dependencies\node\bin\node.exe'
+ $expected='C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1216-1161-0_26.1216.1161.0_x64__3k8sg7r9htsxt\dependencies\node\bin\node.exe'
  if($node -ine $expected){throw 'OA34 resolution drift'}
  $ancestor=$node
  while($ancestor){
@@ -38,7 +38,7 @@ function Confirm-OA34Runtime {
  }
  $stream=[IO.File]::Open($node,'Open','Read','Read')
  try{
-  $packages=@(Get-AppxPackage -Name OpenAI.CodexPrimaryRuntime.v26-1215-108-0)
+  $packages=@(Get-AppxPackage -Name OpenAI.CodexPrimaryRuntime.v26-1216-1161-0)
   if($packages.Count -ne 1){throw 'OA34 registration count'}
   $pkg=$packages[0]
   $manifest=(Get-AppxPackageManifest $pkg.PackageFullName).Package.Identity
