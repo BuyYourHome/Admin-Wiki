@@ -112,3 +112,35 @@ any mismatch before proceeding. Inspection neither acquires production locks
 nor proves effective permissions, complete marker contents or pending chat
 state. Stage and Rollback refuse outside the test harness. No production
 configuration, deployment grant or live entry point is included.
+
+## Phase 6G disabled installation
+
+Build on WVE with PowerShell 7 using `Build-Phase6G.ps1 -OutputDirectory`
+and a fresh absolute path outside Git. Run `Test-Phase6G.ps1 -OutputDirectory`
+against that output in Windows PowerShell 5.1. The tests exercise the packaged
+file transaction on disposable directories with simulated host evidence and
+permissions. They do not establish that OA has the required access.
+
+Keep the standalone verifier outside the ZIP. Compare its hash with the
+independently supplied value before use. Run `Verify-Phase6G.ps1` with
+`-Zip`, `-ExpectedZipHash` and `-ExpectedInstallerHash`. Verify again after
+extraction into a fresh local profile folder. Inspect the scripts before use.
+Run only `Install-Phase6G.ps1 -Operation Preflight` for read-only review on
+OFFICEASSIST. Preserve its task XML and marker snapshot digest. Inspect any
+discrepancy without weakening the checks or changing permissions.
+
+Installation requires separate explicit approval in the owning workflow for
+the exact package, operation and preflight digest. The decision parameter is
+an operator acknowledgment, not independent proof of authorization. Check the
+installer digest externally. Keep the source and both locks in place.
+The installer publishes the 17 guarded files and their inventory beside
+0.4.15. It cannot grant a live pilot, change the registered action or enable
+scheduling. A future live build needs separate review and authorization.
+
+If interrupted, preserve the source, pending and published directories.
+Inspect the actual state before any further action. After publication a
+failed check leaves the new tree in place for review. Separately approved
+quarantine requires an exact intact tree, the original snapshot and quiet
+disabled state. It moves only the new directory to a unique sibling. Never
+restore older journal, marker or queue data. If evidence differs, stop for
+reconciliation. The original disabled worker still has a missing CLI pin.
