@@ -217,6 +217,44 @@ function Test-PrAcknowledgedStatusCancellationRecord($Record,[string]$AttemptId,
         return (([DateTimeOffset]::UtcNow-$started).TotalMinutes -ge $MinimumAgeMinutes)
     }catch{return $false}
 }
+# Wes approved only these two synthetic requests on 2026-12-16. The byte
+# digests pin the entire reviewed histories, including both replacements.
+function Get-PrRetirementPair([string]$Id) {
+    switch -CaseSensitive ($Id) {
+        'prmsg-email-monitor-officeassist-validation-20260904-001' {
+            [pscustomobject]@{
+                hash='3284a6510ae6fb814f2327c099a97d895bd617b34ec0e22a5023e2d389f2f550'
+                before='B1E398CC033EEA85D7ABC5CF4674B876D92DD6320E42A6FD1FDC058ACBFF334F'
+                successor='prmsg-email-monitor-officeassist-validation-20260905-002'
+                successor_hash='ea9b581bf4c3eded66164c08aa964d04082a60fcecafac7f38f0d3818e9be171'
+                successor_file='7694919DBB20903922AF204B2D3DBD410C07748B7C7EB0EA4A0A24DFEB8DF06B'
+                attempts=1
+            }
+        }
+        'prmsg-jean-email-monitor-create-wesstudio-worker-validation-20260914-001' {
+            [pscustomobject]@{
+                hash='65af9c441b89970993ced17b4892e389e70c9d70b3bf7d9e3b6a5a9e281564d3'
+                before='ADFAF17B1F4D18593C6FADBD821D5CE0105467ACFCC08EBD0961B629B220598F'
+                successor='prmsg-jean-email-monitor-create-wesstudio-worker-validation-20260914-002'
+                successor_hash='e142ca0be76a4e49ab4569d5ebd5dedbace1bbd8b09c31b02f9b8400d3332b19'
+                successor_file='280198AE29AB880936AFBB48A4E1C9E71D839B3F6346D0CECC5B2259E95DEE46'
+                attempts=0
+            }
+        }
+    }
+}
+function Test-PrRetirementOriginal($Record,$Pair) {
+    if(!$Pair -or $Record.payload_hash -cne $Pair.hash -or $Record.dispatch_id -cne $Record.message_id -or
+        $Record.state -cne 'Queued' -or $Record.message_type -cne 'request' -or !$Record.authoritative -or
+        $Record.destination.task_id -cne '01a03956-fe55-7f62-9c0a-17c18f763320' -or
+        $Record.destination.machine -cne 'OFFICEASSIST' -or $Record.destination.project_room -cne 'Email Monitor' -or
+        $Record.payload.synthetic_test -isnot [bool] -or !$Record.payload.synthetic_test -or
+        $null -ne $Record.receipt -or $null -ne $Record.result -or $Record.max_attempts -ne 1 -or
+        $Record.attempt_count -ne $Pair.attempts -or @($Record.attempts).Count -ne $Pair.attempts){return $false}
+    if($Pair.attempts -and ($Record.attempts[0].attempt_id -cne 'wesstudio-email-monitor-officeassist-validation-20260904-001-attempt-001' -or
+        $Record.attempts[0].outcome -cne 'NotDelivered')){return $false}
+    return (Test-PrMessageHashValid $Record)
+}
 function Test-PrAdministrativeClosure($Record) {
     $c=$Record.administrative_closure
     if(!$c -or $c.schema_version -ne 1 -or
@@ -225,6 +263,15 @@ function Test-PrAdministrativeClosure($Record) {
         $c.delivery_claimed -isnot [bool] -or $c.delivery_claimed -ne $false -or
         $c.business_completion_claimed -isnot [bool] -or $c.business_completion_claimed -ne $false){return $false}
     try{[void][DateTimeOffset]::Parse($c.closed_at_utc)}catch{return $false}
+    if($c.disposition -ceq 'SupersededSyntheticRetired'){
+        $pair=Get-PrRetirementPair $Record.message_id
+        return ((Test-PrRetirementOriginal $Record $pair) -and
+            $c.actor_task_id -ceq '01a05d0c-8031-7d92-9474-ab2330008ddb' -and $c.actor_machine -ceq 'WES-VIDEOEDITOR' -and
+            $c.actor_project_room -ceq 'PR Messaging Dispatcher' -and $c.original_state -ceq 'Queued' -and
+            $c.authorization_reference -ceq 'Wes 2026-12-16 A1 and A2 only' -and
+            $c.before_sha256 -ceq $pair.before -and $c.superseded_by -ceq $pair.successor -and
+            $c.successor_payload_hash -ceq $pair.successor_hash -and $c.successor_sha256 -ceq $pair.successor_file)
+    }
     if($c.disposition -ceq 'ObsoleteRollbackRetired'){
         return ((Test-PrObsoleteRollbackRecord $Record) -and
             $c.actor_project_room -ceq 'PR Messaging Dispatcher' -and
