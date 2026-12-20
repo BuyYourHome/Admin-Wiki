@@ -144,3 +144,35 @@ quarantine requires an exact intact tree, the original snapshot and quiet
 disabled state. It moves only the new directory to a unique sibling. Never
 restore older journal, marker or queue data. If evidence differs, stop for
 reconciliation. The original disabled worker still has a missing CLI pin.
+
+## Phase 6J single synthetic status
+
+The Phase 6I report establishes a guarded side-by-side installation. Leave
+both installed trees, production state, holds and the disabled task intact.
+Build with `node build-phase6j.cjs <fresh-local-output-directory>` on WVE.
+Keep the package and scratch evidence outside tracked files. Compare the
+inventory digest over a separate channel. Run Test-Phase6J.ps1 with Package
+and ExpectedInventory in a fresh Windows PowerShell 5.1 process on WVE.
+It exercises local fixture records and a simulated CLI. It cannot verify
+the OA host, live network share, Desktop activation or recipient behavior.
+
+On OFFICEASSIST review all files before using Invoke-Phase6J.ps1. Verify
+checks package integrity. Preflight additionally checks the installed
+baseline, protected paths, snapshot and absence of the one-use target.
+Check both Desktop identities and idle states separately before any send.
+Neither check grants permission to execute. Keep the recipient unloaded
+if found unloaded and report that condition for a separate decision.
+
+Only after explicit live approval may WVE use New-Phase6JStatus.ps1 once.
+It creates a synthetic record attributed to Email Monitor, independent of
+the heartbeat. Never use an invoice or a backlog record as the test.
+The returned start and decision digest bind the OA execution. Start within
+five minutes. Bound entry points expire after thirty minutes. These checks
+are operational controls, not signatures or proof of human authorization.
+The one-use worker takes both locks and uses private copies of journal,
+markers and previous CLI output. Its central record and notification are
+real. Require one matching accepted receipt and a completed synthetic
+result with no business action. Preserve the private submitted entry for
+WVE reconciliation even on success. On drift, timeout or interruption
+inspect central and local evidence before further decisions. Never rerun,
+clear a hold, switch the task or drain the queue as part of this pilot.

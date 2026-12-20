@@ -1,0 +1,47 @@
+// Build a new review tree. No installed file is an input or an output.
+const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto')
+const {execFileSync}=require('node:child_process')
+const sha=x=>crypto.createHash('sha256').update(x).digest('hex')
+const out=path.resolve(process.argv[2])
+if(fs.existsSync(out)||out.toLowerCase().startsWith(path.resolve(__dirname,'../../..').toLowerCase())) throw Error('Use fresh external output')
+const b=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'build-phase6e.cjs'),out]))
+if(b.inventory!=='714050f9cda51ef1af837a96867701b5add766f83897f523788bcd96681e2dc6')throw Error('Inventory drift')
+const read=n=>fs.readFileSync(path.join(__dirname,n),'utf8').replaceAll('\r\n','\n')
+const write=(n,v)=>fs.writeFileSync(path.join(out,n),v,{flag:'wx'})
+const once=(s,a,b)=>{if(s.split(a).length!==2)throw Error('Unexpected layout '+a);return s.replace(a,()=>b)}
+const installer=read('Install-Phase6G.ps1')
+if(sha(installer)!=='98c0335fd87dbb449a5bdf3ab86e2b4379ac049920554717ba5b8c00cb8a0628')throw Error('Preflight source drift')
+write('BaselineChecks.ps1',installer.slice(installer.indexOf('function Assert-ProfileTrust'),installer.indexOf('function Invoke-ReleaseChange')))
+for(const n of ['Phase6J.ps1','Invoke-Phase6J.ps1','pilot-status.json'])write(n,read(n))
+const exec=path.join(out,'templates')
+fs.cpSync(path.join(out,'media'),exec,{recursive:true,force:false,errorOnExist:true})
+const names=fs.readFileSync(path.join(exec,'SHA256SUMS'),'utf8').trim().split('\n').map(l=>l.split('  ')[1])
+const entry=['low-token/Invoke-LowTokenWorker.ps1','low-token/Invoke-CodexQueueAdapter.ps1','low-token/Invoke-ManagerCommand.ps1','manager-bundle/Manage-ProjectRoomMessage.ps1']
+for(const n of names){
+  const file=path.join(exec,n)
+  let s=fs.readFileSync(file,'utf8')
+  if(entry.includes(n)){
+    s=once(s,"throw 'UnboundReviewMedia'", "throw 'UnboundPhase6J'")
+  }
+  if(n===entry[0]){
+    s=s.replaceAll("'-ExecutionPolicy','Bypass'","'-ExecutionPolicy','RemoteSigned'")
+    s=once(s,"if($Mode -cne 'Live')", "if($ConfigPath -cne (Join-Path $PSScriptRoot 'config.json')){throw 'WrongPilotPath'}\n    if($Mode -cne 'Live')")
+    s=once(s,'$claim=Invoke-Manager', "if($r.attempt_count -ne 0){throw 'PriorAttempt'}\n        $claim=Invoke-Manager")
+    s=once(s,"$diagnosticRoot=Join-Path $env:LOCALAPPDATA 'BuyYourHome\\PRMessaging\\low-token'", "$diagnosticRoot=$PSScriptRoot")
+  }
+  if(n===entry[1]){
+    s=once(s,'low-token\\releases\\0.4.16-rc1\\low-token','low-token\\pilot-5de7a039\\low-token')
+    s=once(s,'low-token\\production','low-token\\pilot-5de7a039\\state')
+    s=once(s,'Synthetic status only. Do not process other records or perform business actions.',
+      'Synthetic status only. Read and verify just this record. As Invoice Entry, record Accept, StartProcessing and Complete with result data pilot_id equal to $MessageId and business_action_performed false. No email, invoice work, backlog, reply notification or other records.')
+  }
+  if(n.endsWith('/Common.ps1'))s=once(s,'UNBOUND_REVIEW_ONLY','UNBOUND_PHASE6J')
+  if(n.endsWith('/Manager.Extensions.ps1'))s=once(s,"if($same.Count -and ($same.Count -ne 1", "if(!$same.Count){throw 'PilotPlanRequired'}\n        if($same.Count -and ($same.Count -ne 1")
+  if(s!==fs.readFileSync(file,'utf8'))fs.writeFileSync(file,s)
+}
+const index=names.map(n=>sha(fs.readFileSync(path.join(exec,n)))+'  '+n+'\n').join('')
+fs.writeFileSync(path.join(exec,'SHA256SUMS'),index)
+const list=fs.readdirSync(out,{recursive:true}).filter(n=>fs.statSync(path.join(out,n)).isFile()).sort()
+const manifest=list.map(n=>sha(fs.readFileSync(path.join(out,n)))+'  '+n.replaceAll('\\','/')+'\n').join('')
+write('PACKAGE.sha256',manifest)
+console.log(JSON.stringify({files:list.length+1,manifest:sha(manifest),templates:sha(index)}))
