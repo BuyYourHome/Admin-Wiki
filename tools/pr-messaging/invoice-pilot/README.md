@@ -92,3 +92,23 @@ disabled. Never restore stale journal, marker or queue bytes over newer evidence
 Reconcile any attempted submission before a further decision. The missing old
 CLI means rollback restores a disabled baseline only. No live rollback, task
 registration, protected installer or real CLI submission was tested.
+
+## Phase 6E installation rehearsal
+
+From this directory run `node build-phase6e.cjs <fresh-absolute-directory>`
+outside Git. The builder reads the protected revision and checks the Phase 6
+inventory. Use Windows PowerShell 5.1 to run
+`.\Test-Phase6E.ps1 -Candidate <directory>` on WVE. It uses temporary locks,
+simulated scheduler and process observations, a reconstructed 0.4.15 tree and
+the complete guarded candidate. Retain interrupted staging for inspection.
+Rollback moves the exact candidate to a fresh quarantine sibling. A changed
+tree or active worker must stop rollback. Preserve new journal evidence.
+
+`Stage-Phase6E.ps1 -Action Verify` checks the media. `-Action Inspect` also
+reads OFFICEASSIST's current evidence, registered CLI, disabled task, running
+processes, lock paths and expected 18 installed files including three manifests.
+The baseline compares raw Git bytes and Phase 6 manifest bytes. Investigate
+any mismatch before proceeding. Inspection neither acquires production locks
+nor proves effective permissions, complete marker contents or pending chat
+state. Stage and Rollback refuse outside the test harness. No production
+configuration, deployment grant or live entry point is included.
