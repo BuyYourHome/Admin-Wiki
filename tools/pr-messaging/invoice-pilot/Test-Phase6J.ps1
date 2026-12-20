@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,
+param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,[string]$Diagnostic,
       [ValidateSet('Original','Profile','Timeout','Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift')][string]$Scenario='Original')
 $phaseO=$Scenario -in 'Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift'
 $ErrorActionPreference='Stop'
@@ -246,6 +246,7 @@ if($Scenario -in 'Timeout','OuterTimeout'){
        $e.submission_evidence.submission_marker_present -or (Test-Path "$root\one.json")){throw 'Timeout reporting failure'}
     'PASS one adapter attempt, zero acknowledged submissions, uncertainty retained'
     if(!$phaseO){& "$PSScriptRoot\Test-Phase6N.ps1" -FixtureRoot $root -Media "$Package\media"}
+    if($phaseO -and $Diagnostic){& "$PSScriptRoot\Test-Phase6N.ps1" -FixtureRoot $root -Media "$Package\media" -Diagnostic $Diagnostic}
     return
 }
 if($first.submissions -ne 1 -or $first.claims -ne 1){throw ($first|ConvertTo-Json -Depth 4)}

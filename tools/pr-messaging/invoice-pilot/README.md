@@ -244,3 +244,27 @@ fixtures and 10,352 closed entries, selecting a single synthetic record.
 It tests isolation and duplicate prevention, not production throughput.
 Host, CLI, scheduler and shared storage behavior still require separate
 validation before deployment.
+
+## Phase 6P read-only comparison
+
+Run `node build-phase6p.cjs <phase-6o-fixture-directory> <fresh-output-directory>`
+on WVE. The builder checks the Phase 6N source and Phase 6O Common
+fingerprints and emits only Measure-Phase6P.ps1. Package that single file.
+Exercise the extracted copy using the Phase 6O OuterTimeout scenario with
+`-Diagnostic` set to its absolute path. Local tests use fake host checks,
+a local queue and a synthetic journal. Never transfer the test worker.
+
+On OFFICEASSIST verify the ZIP and script fingerprints, inspect the source
+and run the diagnostic once under the same account and PowerShell 5.1
+conditions as Phase 6N. It reads the preserved K6 libraries and private
+state, both held records and the pending synthetic record. It checks for
+drift before, between and after samples. Stop on drift without replay.
+
+The original sequence runs first, then the revised sequence. Compare
+verification durations separately from the larger timeout. Each margin
+subtracts the full 10-second CLI allowance and measured duration from its
+outer limit. Process startup, manager overhead, publication and live
+submission remain unmeasured. Warm caches can favor the second sample.
+The five baseline task checks differ from the partial Phase 6N profile.
+Do not infer production readiness or resolve the uncertain attempt from
+these timings.

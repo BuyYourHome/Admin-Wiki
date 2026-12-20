@@ -1,4 +1,4 @@
-param([string]$FixtureRoot,[string]$Media)
+param([string]$FixtureRoot,[string]$Media,[string]$Diagnostic)
 $ErrorActionPreference='Stop'
 if($env:BYH_PHASE6N_FIXTURE -cne 'local-only' -or $FixtureRoot -cne $env:TEMP -or
     $FixtureRoot -notmatch '^[A-Za-z]:\\.+\\phase6j-[a-f0-9]{32}\.tmp$'){throw 'Local timeout fixture required'}
@@ -12,7 +12,7 @@ $journal=Read-LtJson "$state\journal.json"
 $attempt=$journal.entries[-1].attempt_id
 $journal.entries=@(foreach($i in 1..10352){@{phase='closed';attempt_id="closed-$i";destination_task_id=$journal.entries[0].destination_task_id}})+$journal.entries
 Write-LtJson "$state\journal.json" $journal
-$original=[IO.File]::ReadAllText("$PSScriptRoot\Measure-Phase6N.ps1")
+$original=if($Diagnostic){[IO.File]::ReadAllText($Diagnostic)}else{[IO.File]::ReadAllText("$PSScriptRoot\Measure-Phase6N.ps1")}
 $errors=$null
 [void][Management.Automation.Language.Parser]::ParseInput($original,[ref]$null,[ref]$errors)
 if($errors){throw $errors[0]}
@@ -45,9 +45,19 @@ function Get-Snapshot {
 }
 $before=Get-Snapshot
 $report=& $scriptPath @params|ConvertFrom-Json
-if($report.status -cne 'ProfileOnly' -or $report.entries -ne 10355 -or
-   @($report.ms.PSObject.Properties.Name|Where-Object {$_ -match '(^|\.)read\.'}).Count -ne 7 -or
-   (Get-Snapshot) -cne $before){throw 'Profile failed or modified evidence'}
+if($report.status -cne 'ProfileOnly' -or (Get-Snapshot) -cne $before){throw 'Profile failed or modified evidence'}
+if($Diagnostic){
+    foreach($mode in 'baseline','revised'){
+        $sample=$report.$mode
+        $keys=$sample.ms.PSObject.Properties.Name
+        $old=$mode -eq 'baseline'
+        if($sample.entries -ne 10355 -or @($keys|Where-Object {$_ -match '(^|\.)read\.'}).Count -ne 7 -or
+           @($keys|Where-Object {$_ -match '(^|\.)task\.'}).Count -ne (3+2*[int]$old) -or
+           ($keys -contains 'cli.static') -ne $old -or $keys -notcontains 'cli.locked' -or $keys -notcontains 'cli.identity' -or
+           $sample.margin_before_unmeasured_costs_ms -ne (50000-40000*[int]$old-$sample.approximate_ms)){throw 'Incorrect profile'}
+    }
+    if($report.difference_ms -ne ($report.baseline.approximate_ms-$report.revised.approximate_ms)){throw 'Wrong delta'}
+}elseif($report.entries -ne 10355 -or @($report.ms.PSObject.Properties.Name|Where-Object {$_ -match '(^|\.)read\.'}).Count -ne 7){throw 'Profile incomplete'}
 $report|ConvertTo-Json -Depth 4 -Compress
 Write-LtJson "$state\cli-$attempt.json" @{late=$true}
 Refuse {& $scriptPath @params} 'Late evidence'
