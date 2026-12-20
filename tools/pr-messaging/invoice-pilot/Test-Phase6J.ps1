@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,
-      [ValidateSet('Original','Profile','Timeout')][string]$Scenario='Original')
+      [ValidateSet('Original','Profile','Timeout','Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift')][string]$Scenario='Original')
+$phaseO=$Scenario -in 'Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift'
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -or $PSVersionTable.PSVersion.Major -ne 5 -or $MyInvocation.InvocationName -eq '.'){throw 'Development host only'}
 & "$Package\Invoke-Phase6J.ps1" -ExpectedInventory $ExpectedInventory
@@ -65,6 +66,18 @@ foreach($h in Get-LtReservations){
     $entries+=$j
     Write-LtJson "$q\records\$($h.message_id).json" $r
 }
+if($Scenario -eq 'Backlog'){
+    $entries+=@(foreach($i in 1..10352){
+        @{phase='closed';attempt_id="lt-closed-$i";message_id="test-history-$i";dispatch_id="test-history-$i"
+          destination_task_id=$s.destination.task_id;payload_hash=$d.payload;outcome='NotClaimed'}
+    })
+    foreach($i in 1..303){
+        $other=Read-LtJson "$q\records\$id.json"
+        $other.message_id="test-waiting-$i";$other.dispatch_id=$other.message_id
+        $other.payload.pilot_id=$other.message_id;$other.payload_hash=Get-LtPayloadHash $other
+        Write-LtJson "$q\records\$($other.message_id).json" $other
+    }
+}
 1..35|ForEach-Object {Write-LtJson "$prior\submissions\marker-$_.json" @{fixture=$_}}
 Write-LtJson "$prior\journal.json" @{schema_version=2;machine='OFFICEASSIST';owner=$owner.owner;generation='0.4.0';sid=$sid;entries=$entries}
 Write-LtJson "$prior\last-cli-result.json" @{message_id='other';attempt_id='old';thread_id='other'}
@@ -105,17 +118,38 @@ foreach($file in Get-ChildItem -LiteralPath $target -Recurse -File -Filter '*.ps
         'CliReview.ps1' {$text=$fakeCli}
         'Common.ps1' {
             $text=$text.Replace('function Assert-Phase6Disabled {','function Assert-Phase6Disabled { return;')
+            if($phaseO){
+                $text=$text.Replace('function Assert-Phase6Disabled { return;',@'
+function Assert-Phase6Disabled {
+    if($env:OA_TEST_ADAPTER -eq 'yes'){
+        [IO.File]::AppendAllText("$env:TEMP\task-checks.txt",'x')
+        if($env:OA_TEST_DRIFT -eq 'yes' -and [IO.File]::ReadAllText("$env:TEMP\task-checks.txt").Length -eq 3){throw 'PilotSchedulerActive'}
+    }
+    return;
+'@)
+            }
             $text=$text.Replace('C:\Program Files\WindowsApps\$name\app\resources\codex.exe',$d.path).Replace('EEC68E349BE489DAE916A63C8D63DED1E5ED4467D8938672F48FD8FCD3F47E57',$d.cli)
         }
         'Manager.Extensions.ps1' {$text=$text.Replace('$QueuePath.StartsWith(''\\'')','($QueuePath -ceq '''+$q+''')')}
         'Invoke-LowTokenWorker.ps1' {
-            if($Scenario -ceq 'Timeout'){
+            if($Scenario -in 'Timeout','OuterTimeout'){
                 $text=$text -replace '(?m)^ +\$answer=Invoke-LtProcess .+$','        $answer=@{timed_out=$true;exit_code=$null;stdout="";stderr="ChildTimeout; submission may have happened"}'
                 if($text.Contains('$answer=Invoke-LtProcess')){throw 'Missing timeout fixture'}
+            }
+            if($Scenario -in 'LateClaim','Deferred'){
+                $stage=if($Scenario -eq 'LateClaim'){'Adapter'}else{'Claim'}
+                $text=$text.Replace('$tickLeft=[math]::Floor($cfg.max_tick_seconds-$watch.Elapsed.TotalSeconds)',
+                    ('$tickLeft=if($Stage -eq '''+$stage+'''){$required-1}else{[math]::Floor($cfg.max_tick_seconds-$watch.Elapsed.TotalSeconds)}'))
             }
             $text=$text.Replace("throw ('ManagerFailed: '+`$p.stderr)","Write-Warning `$p.stderr;throw ('ManagerFailed: '+`$p.stderr)").Replace('if(!$answer.timed_out -and','if($answer.stderr){Write-Warning $answer.stderr};if(!$answer.timed_out -and')
         }
         'Invoke-CodexQueueAdapter.ps1' {
+            if($phaseO){
+                $prefix='$env:OA_TEST_ADAPTER="yes";'
+                if($Scenario -eq 'TaskDrift'){$prefix+='$env:OA_TEST_DRIFT="yes";'}
+                if($Scenario -eq 'Slow'){$prefix+='Start-Sleep -Seconds 26;'}
+                $text=$text.Replace('Assert-LtId $AttemptId',($prefix+'Assert-LtId $AttemptId'))
+            }
             $text=$text.Replace("[Environment]::GetFolderPath('LocalApplicationData')","'$root'")
             $stub=@'
 if($CliPath -notlike '*\fake.txt' -or $argv.Count -ne 5 -or $argv[2] -cne $ThreadId -or !$argv[4].Contains($PayloadHash)){throw 'Bad test submission'}
@@ -123,12 +157,17 @@ if($CliPath -notlike '*\fake.txt' -or $argv.Count -ne 5 -or $argv[2] -cne $Threa
     $p=@{exit_code=0;timed_out=$false;stdout="Queued message 11111111-1111-4111-8111-111111111111 for thread $ThreadId.";stderr=''}
 '@
             $text=$text.Replace('$p=Invoke-LtProcess $CliPath $argv $TimeoutSeconds',$stub)
+            if($Scenario -eq 'Malformed'){$text=$text.Replace('Queued message 11111111','Unknown reply 11111111')}
             if($text.Contains('Invoke-LtProcess')){throw 'Real CLI reachable'}
         }
     }
     [IO.File]::WriteAllText($file.FullName,$text,[Text.UTF8Encoding]::new($true))
 }
 $cfg=Read-LtJson $config
+if($phaseO){
+    if(![IO.File]::ReadAllText($worker).Contains('Test-PilotBudget')){throw 'Phase 6O package required'}
+    $cfg.max_tick_seconds=300
+}
 $cfg.adapter_sha256=(Get-FileHash $cfg.adapter_path).Hash
 $cfg.manager_sha256=(Get-FileHash $cfg.manager_path).Hash
 $cfg.manager_bundle_sha256=Get-LtManagerBundleHash $bundle
@@ -137,18 +176,76 @@ Write-LtJson $config $cfg
 $env:BYH_PHASE6J=$pin
 function Run-TestWorker {
     $answer=& $worker -Mode Live -MessageId $id -ConfigPath $config | ConvertFrom-Json
-    if($answer.status -cne 'TickComplete'){throw ($answer|ConvertTo-Json -Depth 5)}
+    $expected=switch($Scenario){
+        'Deferred' {'DeferredBeforeClaim'}
+        'LateClaim' {'ReconciliationRequired'}
+        'OuterTimeout' {'ReconciliationRequired'}
+        'Malformed' {'ReconciliationRequired'}
+        'TaskDrift' {'ReconciliationRequired'}
+        default {'TickComplete'}
+    }
+    if($answer.status -cne $expected){throw ($answer|ConvertTo-Json -Depth 5)}
     $answer
 }
+if($Scenario -eq 'Deferred'){
+    $cfg.max_tick_seconds=180
+    Write-LtJson $config $cfg
+    $before=(Get-FileHash "$state\journal.json").Hash
+    $early=& $worker -Mode Live -MessageId $id -ConfigPath $config|ConvertFrom-Json
+    if($early.status -cne 'DeferredBeforePlan' -or $early.claim_attempts -or $early.adapter_attempts -or
+        (Get-FileHash "$state\journal.json").Hash -cne $before){throw 'Early deferral failed'}
+    $cfg.max_tick_seconds=300
+    Write-LtJson $config $cfg
+}
 $first=Run-TestWorker
+if($phaseO){
+    $last=(Read-LtJson "$state\journal.json").entries[-1]
+    $targetRecord=Read-LtJson "$q\records\$id.json"
+    if($first.diagnostics.budget_Claim.required -ne 215){throw 'Missing reservation'}
+    if($Scenario -eq 'Deferred'){
+        if($first.claim_attempts -or $first.claims -or $first.adapter_attempts -or $first.submissions -or
+           $last.phase -cne 'closed' -or $last.outcome -cne 'NotClaimed' -or $targetRecord.attempt_count -or
+           $targetRecord.state -cne 'Queued' -or (Test-Path "$root\one.json")){throw 'Late deferral failed'}
+        'PASS short tick and pre-claim deferral, queued with zero attempts'
+        return
+    }
+    if($first.claim_attempts -ne 1 -or $first.claims -ne 1 -or $targetRecord.attempt_count -ne 1 -or
+       $first.diagnostics.budget_Adapter.required -ne 70){throw 'Claim or adapter reservation drift'}
+    if($Scenario -eq 'LateClaim'){
+        if($first.adapter_attempts -or $first.submissions -or (Test-Path "$root\one.json") -or
+           $last.phase -eq 'closed' -or $targetRecord.attempts[0].outcome -ne 'Pending'){throw 'Post-claim overrun'}
+        'PASS post-claim overrun held for reconciliation without adapter launch'
+        return
+    }
+    if($Scenario -eq 'Backlog'){
+        if($first.diagnostics.inventory_count -ne 306 -or $first.journal_closed_skipped -ne 10352){throw 'Incomplete load'}
+        "PASS 306 records, 10352 closed entries, worker elapsed $($first.elapsed_ms) ms"
+    }
+    if($Scenario -in 'Backlog','Slow','Malformed','TaskDrift'){
+        if([IO.File]::ReadAllText("$root\task-checks.txt") -cne 'xxx'){throw 'Scheduler check count'}
+        if($Scenario -eq 'TaskDrift'){
+            if($first.submissions -or $first.adapter_attempts -ne 1 -or (Test-Path "$root\one.json") -or
+               @(Get-ChildItem "$state\submissions").Count -ne 36){throw 'Scheduler drift allowed submission'}
+            'PASS final scheduler drift prevented marker creation and simulated submission'
+            return
+        }
+        if($Scenario -eq 'Slow' -and $first.elapsed_ms -lt 26000){throw 'Missing delay'}
+    }
+    if($Scenario -eq 'Malformed'){
+        if($first.adapter_attempts -ne 1 -or $first.submissions -or $last.outcome -ne 'SubmissionUncertain' -or
+           !$last.submission_evidence.submission_marker_present -or $last.submission_evidence.queue_acknowledged){throw 'Malformed acknowledgment'}
+        'PASS unrecognized CLI reply, marker retained, no confirmed submission'
+        return
+    }
+}
 if($Scenario -ne 'Original' -and $first.adapter_attempts -ne 1){throw 'Attempt count'}
-if($Scenario -ceq 'Timeout'){
+if($Scenario -in 'Timeout','OuterTimeout'){
     $e=(Read-LtJson "$state\journal.json").entries[-1]
     if($first.claims -ne 1 -or $first.submissions -ne 0 -or $e.outcome -cne 'SubmissionUncertain' -or
        !$e.submission_evidence.timed_out -or $e.submission_evidence.queue_acknowledged -or
        $e.submission_evidence.submission_marker_present -or (Test-Path "$root\one.json")){throw 'Timeout reporting failure'}
     'PASS one adapter attempt, zero acknowledged submissions, uncertainty retained'
-    & "$PSScriptRoot\Test-Phase6N.ps1" -FixtureRoot $root -Media "$Package\media"
+    if(!$phaseO){& "$PSScriptRoot\Test-Phase6N.ps1" -FixtureRoot $root -Media "$Package\media"}
     return
 }
 if($first.submissions -ne 1 -or $first.claims -ne 1){throw ($first|ConvertTo-Json -Depth 4)}

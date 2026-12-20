@@ -3,7 +3,8 @@ const fs=require('node:fs'), path=require('node:path'), crypto=require('node:cry
 const {execFileSync}=require('node:child_process')
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex')
 const out=path.resolve(process.argv[2])
-const profile=process.argv[3]==='--phase6n-fixture'
+const phaseO=process.argv[3]==='--phase6o-fixture'
+const profile=phaseO||process.argv[3]==='--phase6n-fixture'
 if(process.argv[3]&&!profile)throw Error('Unknown build option')
 if(fs.existsSync(out)||out.toLowerCase().startsWith(path.resolve(__dirname,'../../..').toLowerCase())) throw Error('Use fresh external output')
 const b=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'build-phase6e.cjs'),out]))
@@ -59,6 +60,7 @@ for(const n of names){
     }
   }
   if(n.endsWith('/Manager.Extensions.ps1'))s=once(s,"if($same.Count -and ($same.Count -ne 1", "if(!$same.Count){throw 'PilotPlanRequired'}\n        if($same.Count -and ($same.Count -ne 1")
+  if(phaseO)s=require('./phase6o.cjs')(n,s,once,read)
   if(s!==fs.readFileSync(file,'utf8'))fs.writeFileSync(file,s)
 }
 const index=names.map(n=>sha(fs.readFileSync(path.join(exec,n)))+'  '+n+'\n').join('')

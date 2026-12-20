@@ -208,3 +208,39 @@ attempts separately from validated queue acknowledgments. Neither proves
 delivery. Its faster journal scans preserve duplicate detection, and each
 fresh hold snapshot still passes validation. The installed worker and
 default Phase 6J build remain unchanged.
+
+## Phase 6O isolated worker
+
+Use `node build-phase6j.cjs <fresh-external-directory> --phase6o-fixture`
+for local tests only. Use the resulting directory and printed manifest
+as Package and ExpectedInventory for Test-Phase6J.ps1 in separate Windows
+PowerShell 5.1 processes. Do not distribute this fixture as an upgrade.
+It inherits synthetic identifiers from 6J in an isolated local queue.
+The real 6L attempt remains uncertain and must never be replayed.
+
+Phase 6M measured 67.668 seconds before the claim and 58.372 seconds
+inside it. Phase 6N measured about 26 seconds for a partial verification
+path on OA. These are individual observations. The experimental worker
+allows 300 seconds per tick and uses the shorter of the remaining tick
+and authorization window. Reserve 225 seconds before planning and 215
+immediately before the manager claim (120 claim, 25 intervening checks,
+60 adapter including the 10-second CLI limit, 10 finalization). A late
+deferral closes only an unsubmitted local plan before any manager claim.
+After a successful claim, fewer than 70 seconds remaining requires
+reconciliation without adapter launch. These are admission thresholds,
+not guarantees for disk, process termination or network latency.
+
+Each adapter hold pass checks scope on entry and queries the disabled
+task during peer verification. A third task check immediately precedes
+marker creation. Keep the initial executable hash and locked Store,
+signature and identity checks through submission. The unlocked duplicate
+Store check is omitted. Count attempts separately from acknowledged
+submissions. A missing or malformed acknowledgment requires reconciliation.
+
+Run Deferred, LateClaim, OuterTimeout, Malformed, TaskDrift, Slow and
+Backlog scenarios. Slow inserts a 26-second wait in the child process.
+OuterTimeout injects the wrapper response. Backlog uses 306 central
+fixtures and 10,352 closed entries, selecting a single synthetic record.
+It tests isolation and duplicate prevention, not production throughput.
+Host, CLI, scheduler and shared storage behavior still require separate
+validation before deployment.
