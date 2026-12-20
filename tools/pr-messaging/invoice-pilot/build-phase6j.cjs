@@ -3,6 +3,8 @@ const fs=require('node:fs'), path=require('node:path'), crypto=require('node:cry
 const {execFileSync}=require('node:child_process')
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex')
 const out=path.resolve(process.argv[2])
+const profile=process.argv[3]==='--phase6n-fixture'
+if(process.argv[3]&&!profile)throw Error('Unknown build option')
 if(fs.existsSync(out)||out.toLowerCase().startsWith(path.resolve(__dirname,'../../..').toLowerCase())) throw Error('Use fresh external output')
 const b=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'build-phase6e.cjs'),out]))
 if(b.inventory!=='714050f9cda51ef1af837a96867701b5add766f83897f523788bcd96681e2dc6')throw Error('Inventory drift')
@@ -21,9 +23,15 @@ for(const n of names){
   const file=path.join(exec,n)
   let s=fs.readFileSync(file,'utf8')
   if(entry.includes(n)){
+    if(profile)s=once(s,"throw 'UnboundReviewMedia'", "throw 'UnboundReviewMedia'\nif($env:BYH_PHASE6N_FIXTURE -cne 'local-only' -or $env:LOCALAPPDATA -cne $env:TEMP -or $env:TEMP -notmatch 'phase6j-[a-f0-9]{32}\\.tmp$'){throw 'FixtureOnly'}")
     s=once(s,"throw 'UnboundReviewMedia'", "throw 'UnboundPhase6J'")
   }
   if(n===entry[0]){
+    if(profile){
+      s=once(s,'claims=0;submissions=0','claims=0;adapter_attempts=0;submissions=0')
+      s=once(s,'$health.submissions++','$health.adapter_attempts++')
+      s=once(s,"$entry.phase='submitted'; $entry.outcome=if($ack)", "if($ack){$health.submissions++}\n        $entry.phase='submitted'; $entry.outcome=if($ack)")
+    }
     s=s.replaceAll("'-ExecutionPolicy','Bypass'","'-ExecutionPolicy','RemoteSigned'")
     s=once(s,"if($Mode -cne 'Live')", "if($ConfigPath -cne (Join-Path $PSScriptRoot 'config.json')){throw 'WrongPilotPath'}\n    if($Mode -cne 'Live')")
     s=once(s,'$claim=Invoke-Manager', "if($r.attempt_count -ne 0){throw 'PriorAttempt'}\n        $claim=Invoke-Manager")
@@ -36,6 +44,20 @@ for(const n of names){
       'Synthetic status only. Read and verify just this record. As Invoice Entry, record Accept, StartProcessing and Complete with result data pilot_id equal to $MessageId and business_action_performed false. No email, invoice work, backlog, reply notification or other records.')
   }
   if(n.endsWith('/Common.ps1'))s=once(s,'UNBOUND_REVIEW_ONLY','UNBOUND_PHASE6J')
+  if(profile&&(n.endsWith('/Common.ps1')||n===entry[1])){
+    // Keep all matches, including duplicates differing only in case.
+    for(const [from,to] of [
+      ['$Journal.entries|Where-Object attempt_id -IEQ $h.attempt_id','foreach($item in $Journal.entries){if($item.attempt_id -ieq $h.attempt_id){$item}}'],
+      ['$Journal.entries|Where-Object attempt_id -CEQ $h.attempt_id','foreach($item in $Journal.entries){if($item.attempt_id -ceq $h.attempt_id){$item}}'],
+      ['$journal.entries|Where-Object attempt_id -CEQ $AttemptId','foreach($item in $journal.entries){if($item.attempt_id -ceq $AttemptId){$item}}']
+    ])if(s.includes(from))s=once(s,from,to)
+    if(n.endsWith('/Common.ps1')){
+      // Get-PilotExclusion always revalidates both holds against these same
+      // objects. Retain both independent reads across the adapter boundary.
+      s=once(s,'        Assert-LtHoldEvidence $Config $rows $journal $records','        # Evidence verified by Get-PilotExclusion below.')
+      if(!s.includes('    Assert-LtHoldEvidence $Config $Holds $Journal $Records'))throw Error('Missing hold validation')
+    }
+  }
   if(n.endsWith('/Manager.Extensions.ps1'))s=once(s,"if($same.Count -and ($same.Count -ne 1", "if(!$same.Count){throw 'PilotPlanRequired'}\n        if($same.Count -and ($same.Count -ne 1")
   if(s!==fs.readFileSync(file,'utf8'))fs.writeFileSync(file,s)
 }

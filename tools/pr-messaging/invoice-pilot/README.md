@@ -176,3 +176,35 @@ result with no business action. Preserve the private submitted entry for
 WVE reconciliation even on success. On drift, timeout or interruption
 inspect central and local evidence before further decisions. Never rerun,
 clear a hold, switch the task or drain the queue as part of this pilot.
+
+## Phase 6N timeout investigation
+
+Phase 6M reports a timeout of the outer adapter process with a pending
+central attempt, no acknowledgment and no retained marker. The previous
+worker counted a submission before starting the adapter. Preserve that
+uncertainty. Do not replay the attempt or rebind the expired package.
+
+Measure-Phase6N.ps1 is the only file for transfer. Review and verify it
+separately. Run once from a separate local directory under the normal
+OFFICEASSIST account using Windows PowerShell 5.1. Keep K6-d639f51a and
+the private pilot evidence intact. It loads three pinned review libraries,
+uses static CLI inspection, and reads the two held records and the synthetic
+record directly. It checks the disabled task and late evidence at both ends.
+Return timing JSON only. A changed baseline requires reconciliation.
+
+The measured interval approximates verification costs. It excludes process
+startup, manager invocation overhead, live claim checks, marker creation
+and submission. Two extra reads of the synthetic record for drift detection
+are outside the interval. Compare with the 20-second outer limit allowing
+for the full 10-second CLI wait and remaining tick budget. Do not set a
+production timeout from a single sample or from WVE fixture timings.
+
+For development, use build-phase6j.cjs with a fresh external output path
+and --phase6n-fixture. Run Test-Phase6J.ps1 separately with that Package,
+ExpectedInventory and each Scenario (Profile and Timeout). The latter
+injects a wrapper timeout and exercises Test-Phase6N.ps1 against disposable
+records with mocked host checks. The experimental worker counts adapter
+attempts separately from validated queue acknowledgments. Neither proves
+delivery. Its faster journal scans preserve duplicate detection, and each
+fresh hold snapshot still passes validation. The installed worker and
+default Phase 6J build remain unchanged.

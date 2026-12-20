@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory)
+param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,
+      [ValidateSet('Original','Profile','Timeout')][string]$Scenario='Original')
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -or $PSVersionTable.PSVersion.Major -ne 5 -or $MyInvocation.InvocationName -eq '.'){throw 'Development host only'}
 & "$Package\Invoke-Phase6J.ps1" -ExpectedInventory $ExpectedInventory
@@ -22,6 +23,7 @@ New-Item -ItemType Directory -Path $root | Out-Null
 $env:TEMP=$root;$env:TMP=$root
 $env:COMPUTERNAME='OFFICEASSIST'
 $env:LOCALAPPDATA=$root
+if($Scenario -ne 'Original'){$env:BYH_PHASE6N_FIXTURE='local-only'}
 $base="$root\BuyYourHome\PRMessaging"
 $q="$root\queue"
 $prior="$root\prior"
@@ -106,7 +108,13 @@ foreach($file in Get-ChildItem -LiteralPath $target -Recurse -File -Filter '*.ps
             $text=$text.Replace('C:\Program Files\WindowsApps\$name\app\resources\codex.exe',$d.path).Replace('EEC68E349BE489DAE916A63C8D63DED1E5ED4467D8938672F48FD8FCD3F47E57',$d.cli)
         }
         'Manager.Extensions.ps1' {$text=$text.Replace('$QueuePath.StartsWith(''\\'')','($QueuePath -ceq '''+$q+''')')}
-        'Invoke-LowTokenWorker.ps1' {$text=$text.Replace("throw ('ManagerFailed: '+`$p.stderr)","Write-Warning `$p.stderr;throw ('ManagerFailed: '+`$p.stderr)").Replace('if(!$answer.timed_out -and','if($answer.stderr){Write-Warning $answer.stderr};if(!$answer.timed_out -and')}
+        'Invoke-LowTokenWorker.ps1' {
+            if($Scenario -ceq 'Timeout'){
+                $text=$text -replace '(?m)^ +\$answer=Invoke-LtProcess .+$','        $answer=@{timed_out=$true;exit_code=$null;stdout="";stderr="ChildTimeout; submission may have happened"}'
+                if($text.Contains('$answer=Invoke-LtProcess')){throw 'Missing timeout fixture'}
+            }
+            $text=$text.Replace("throw ('ManagerFailed: '+`$p.stderr)","Write-Warning `$p.stderr;throw ('ManagerFailed: '+`$p.stderr)").Replace('if(!$answer.timed_out -and','if($answer.stderr){Write-Warning $answer.stderr};if(!$answer.timed_out -and')
+        }
         'Invoke-CodexQueueAdapter.ps1' {
             $text=$text.Replace("[Environment]::GetFolderPath('LocalApplicationData')","'$root'")
             $stub=@'
@@ -133,6 +141,16 @@ function Run-TestWorker {
     $answer
 }
 $first=Run-TestWorker
+if($Scenario -ne 'Original' -and $first.adapter_attempts -ne 1){throw 'Attempt count'}
+if($Scenario -ceq 'Timeout'){
+    $e=(Read-LtJson "$state\journal.json").entries[-1]
+    if($first.claims -ne 1 -or $first.submissions -ne 0 -or $e.outcome -cne 'SubmissionUncertain' -or
+       !$e.submission_evidence.timed_out -or $e.submission_evidence.queue_acknowledged -or
+       $e.submission_evidence.submission_marker_present -or (Test-Path "$root\one.json")){throw 'Timeout reporting failure'}
+    'PASS one adapter attempt, zero acknowledged submissions, uncertainty retained'
+    & "$PSScriptRoot\Test-Phase6N.ps1" -FixtureRoot $root -Media "$Package\media"
+    return
+}
 if($first.submissions -ne 1 -or $first.claims -ne 1){throw ($first|ConvertTo-Json -Depth 4)}
 $sent=Read-LtJson "$root\one.json"
 if($sent.thread -cne $s.destination.task_id -or !$sent.message.Contains($id)){throw 'Wrong recipient'}
