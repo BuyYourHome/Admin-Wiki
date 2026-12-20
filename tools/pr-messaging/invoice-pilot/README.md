@@ -28,7 +28,8 @@ From the repository root, run `node tools/pr-messaging/invoice-pilot/build.cjs`.
 Each build writes a new ignored directory. Check the 17 file hashes in SHA256SUMS.
 Package its contents outside the repository. ZIP metadata may differ between builds.
 
-Run Test-Candidate.ps1 in a separate Windows PowerShell 5.1 process. It builds
+Run Test-Candidate.ps1 in a separate Windows PowerShell 5.1 process. It now builds
+the Phase 6 review variant. It creates
 fresh media and tests an isolated copy using the original fixture manager,
 fake adapter and simulated CLI check. It substitutes fixture identity, mode and
 pins only in scratch copies. It checks unbound refusal, manifest integrity,
@@ -54,3 +55,40 @@ test the protected manager and actual adapter boundary, verify rollback and rece
 separate approval. Recheck the full package after any change. If the window expires
 or a claim is uncertain, stop and reconcile without replay. Never edit the review
 archive in place or install it as a replacement for 0.4.15.
+
+## Phase 6 preparation
+
+The default build reproduces Phase 5B. Use `node build.cjs --phase6` from
+this directory for a separate guarded rehearsal tree. Its 17-file inventory
+digest is `714050f9cda51ef1af837a96867701b5add766f83897f523788bcd96681e2dc6`.
+The original review verifier intentionally rejects this different revision.
+Neither build has permission to run against production.
+
+`pilot-status.json` is a proposed immutable payload for review. The authorization
+field models a future decision. No authority has been issued and no message
+has been queued. Use the pilot_id as both message and dispatch ID. Its payload
+digest is `e45dc0cad9a0da6f81ebcc569fd7892422f26ca93f9d71003e104e85a4ef420a`.
+Keep the verified historical manager for the locked claim proof and reserved
+transport checks absent from main. Exclude general administrative actions,
+including main's newer synthetic retirement action, from this private manager.
+Recipient operations continue through the canonical manager.
+
+On OA, inspect the complete Inspect-Phase6.ps1 first. Use a normal Windows
+PowerShell 5.1 process. The script checks the disabled task and local metadata,
+including file identity through the Windows file information API. Return the
+compact result only. It never probes CLI behavior. There is no approval implied
+by a matching signature. Separately verify exact CLI version output before any
+installation decision. Compare the OA evidence with the WVE 5.1 record digest,
+the protected source package and current registry before binding.
+
+Test-Phase6Boundary.ps1 exercises the manager allowlist, simulated task states
+and a disposable side-by-side rollback. The proposed installation stages a
+separate fresh directory with no task action switch. Require disabled state,
+no worker or adapter activity, exclusive maintenance and worker locks, trusted
+paths and verified source and candidate inventories. Refuse existing targets.
+Stop disabled on any discrepancy. On rollback retain the failed candidate and
+quarantine it only after confirming no running instances. Keep the old action
+disabled. Never restore stale journal, marker or queue bytes over newer evidence.
+Reconcile any attempted submission before a further decision. The missing old
+CLI means rollback restores a disabled baseline only. No live rollback, task
+registration, protected installer or real CLI submission was tested.

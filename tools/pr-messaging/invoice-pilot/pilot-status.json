@@ -1,0 +1,26 @@
+{
+  "message_type": "status",
+  "parent_message_id": "",
+  "source": {
+    "project_room": "Email Monitor",
+    "task_id": "01a03956-fe55-7f62-9c0a-17c18f763320",
+    "machine": "OFFICEASSIST"
+  },
+  "destination": {
+    "project_room": "Invoice Entry",
+    "task_id": "01a03956-fa4f-77c1-9ab7-f709e5f1174e",
+    "machine": "OFFICEASSIST"
+  },
+  "authorization": {
+    "authorized_by": "Wes",
+    "instruction": "Synthetic status check only. Verify the exact dispatch and immutable hash. Record acceptance, processing and completion for this test only. Do not process invoices, open email, act on the backlog or send a reply notification.",
+    "business_action_authorized": false
+  },
+  "references": [],
+  "payload": {
+    "synthetic_test": true,
+    "business_action_authorized": false,
+    "business_action_performed": false,
+    "pilot_id": "test-em-invoice-5de7a0392ad4439d8b1944d7a061c7bd"
+  }
+}
