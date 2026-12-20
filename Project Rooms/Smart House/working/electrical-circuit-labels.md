@@ -1,6 +1,6 @@
 # Pond Street electrical circuit labels
 
-Internal working record. Source: Wes's circuit-label dictation and subsequent field-identification updates in this Smart House conversation, through 2026-12-10. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
+Internal working record from Wes's circuit-label dictation, field identifications and breaker ratings in this Smart House conversation through 2026-12-18. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
 
 Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the updated breaker-chart email he explicitly requested after adding the backyard lights. Further circuit summaries remain by request.
 
@@ -21,13 +21,13 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 | 9 | Garage door opener | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. |
 | 10 | Refrigerator | Initial label remains unconfirmed. On November 23 Wes said the refrigerator receptacle has not been found and they are still looking; print the unresolved note below in red. |
 | 11 | Basement receptacles | Identified by Wes on 2026-11-18. Supersedes the original living-room power / porch-light label. |
-| 12 | Wiring coming down to the Master Bath; possible future basement use | Wes identified this circuit's wiring as coming down to the Master Bath in later November 16 dictation. No present connected load specified. Basement use is tentative (“probably”), not an existing assignment or authorization to rewire. |
+| 12 | Master Bedroom | Wes permanently assigned circuit 12 to the Master Bedroom in a December 18 change of plans. This supersedes the earlier working plan to feed the Master Bath through the Master Bedroom Water Closet with temporary bedroom use. The exact fixtures and completed wiring are unverified. Reported breaker rating is 20 A. |
 | 13 | Stove | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 15; pole/handle arrangement remains unverified. |
 | 14 | Kitchen counter | Initial label remains unconfirmed. On November 23 Wes said this circuit has not been found coming out anywhere; print the unresolved note below in red. |
 | 15 | Stove | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 13; pole/handle arrangement remains unverified. |
 | 16 | Light in front of the stairs; discussed attic switch; Master Bath fan / Master Bedroom Water Closet fan and planned light with a two-gang switch box; office fan and lights; lights in back bedrooms 2 and 3; backyard outdoor lights; right kitchen light | Confirmed by Wes, replacing the initial kitchen-counter GFI label. November 16 additions: Master Bath fan; office fan and lights (corrected from “foyer”); back-bedroom lights, explicitly numbered bedrooms 2 and 3. On November 18 he added the backyard outdoor lights. On November 23 he retained everything already listed and added the right kitchen light. On December 10 he recorded the Master Water Closet fan switch and loose light wire, then clarified the plan: a two-gang switch box on circuit 16 controlling the fan and light in the Master Bedroom Water Closet. The new box/light connection is planned. GFI protection has not been confirmed. |
 | 17 | Dining room receptacle | Identified by Wes on November 23; he explicitly noted that this replaces the previously unidentified entry. |
-| 18 | Unknown | On November 23 Wes explicitly said this circuit is still unknown, superseding the original tentative dining-room-receptacles guess. Not designated spare or disconnected. |
+| 18 | Previous center wall of kitchen; repurpose to master bedroom | Wes identified the former receptacles along the old kitchen center wall on December 18. Repurposing to the master bedroom is planned. Reported breaker rating is 20 A. |
 | 19 | Furnace | Identified by Wes on November 23, replacing the previously unknown entry. Furnace type/fuel not specified. |
 | 20 | Dishwasher | Identified by Wes on November 23, superseding his earlier right-hand kitchen receptacle label. The garbage disposal is not included in this new identification. |
 | 21 | Laundry room ground-fault receptacle | Identified by Wes in later November 16 dictation. Supersedes the original pantry label. |
@@ -69,13 +69,27 @@ For the revised printout, show Wes's specified planned circuit uses, wiring chan
 | 10 | Refrigerator receptacle has not been found; still looking. | Wes's November 23 instruction; unresolved location, not a confirmed load identification. |
 | 14 | This circuit has not been found coming out anywhere. | Wes's November 23 instruction; unresolved circuit/location. |
 
+## Reported breaker ratings — 2026-12-16
+
+Wes dictated ratings for the label sheet. Each grouped rating applies to the reported breaker across the listed positions. He described positions 5 and 7 as probably sharing one 40 A breaker. The exact arrangement still needs confirmation.
+
+| Positions | Reported rating | Notes |
+| --- | --- | --- |
+| 1, 3, 4, 16, 17, 19, 22 | 15 A each | |
+| 2, 6, 8, 9, 10, 11, 12, 14, 18, 20, 21, 24, 26, 30 | 20 A each | Wes confirmed the 20 A readback for position 21. |
+| 5 and 7 | 40 A | Storage shed panel. One breaker across both positions is tentative. |
+| 13 and 15 | 50 A | Stove. Reported as one combined breaker. |
+| 23 and 25 | 30 A | AC compressor. Reported as one combined breaker. |
+| 27 and 29 | 30 A | Clothes dryer. Reported as one combined breaker. |
+| 28 | No breaker | Empty position. |
+
 ### Current printable labels
 
-[December 15 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261215/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-15.pdf>) is the current printable chart, incorporating field notes through December 10. Wes requested printing the latest breaker diagram on December 15. This replaces the November 23 sheet for current use; earlier PDFs remain unchanged.
+[December 18 label sheet, revision 4](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261218-v4/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-18-v4.pdf>) gives circuit 12 its permanent Master Bedroom label. Circuit 6 is listed as Master Bath. Circuit 18 retains “Previous center wall of kitchen” and “Repurpose to master bedroom” in red for the planned use. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. Ratings and paired positions follow the December 16 dictation.
 
-Verified one US Letter page, 15 paired rows, odd numbers left/even numbers right, and all 30 positions. Only 3, 10 and 14 retain initial-label asterisks. Red notes cover unresolved/planned items on 3, 10 and 14, plus the December 10 plans for 16 and 24. Circuit 16 retains its recorded loads and adds the planned Master Bedroom Water Closet two-gang fan/light arrangement in red. Circuit 24 retains the middle vanity switch and former third-switch fan use; its reserved first-switch LED lights and planned third-switch two tub can lights plus one water-closet light appear in red. No physical left/right switch orientation is inferred. Each cut box remains 3.69 by 0.58 inches at 100% size. Both longer labels fit four lines and were visually checked in the rendered page.
+One actual-size color copy of the [December 17 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261217/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-17.pdf>) was submitted to the configured default printer, Xante EnVite (Copy 1), on December 17 at 2:04 PM Eastern. Windows accepted the job and the subsequent queue was empty with normal printer status. Physical paper output remains unverified. The receipt is in `circuit-labels-20261217/tmp/pdfs/print-receipt.json` under the visualization output root. The PDF SHA-256 is `0860cc570aa8632eda7939bb3d05fd7b10e646bfe18a9fcd5ec20dfd02ac0f93`.
 
-The authorized one-copy color print was submitted at actual size to the configured default printer, Xante EnVite (Copy 1), on December 15 at 12:53 PM Eastern. Windows returned successfully; the subsequent queue check was empty with normal printer status and no reported error. Physical paper output was not independently observed. External print evidence is in `circuit-labels-20261215/tmp/pdfs/print-receipt.json` under the same visualization output root. PDF SHA-256: `71eae8d175807c7c2ffd8cff25180cfddeb4c7a568686d186075d2e67109c93c`. No email, public website change or device operation is part of this revision.
+The [December 15 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261215/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-15.pdf>) included the December 10 Hall Bath and Master Bedroom Water Closet switch notes. One actual-size color copy was submitted to the same printer on December 15 at 12:53 PM Eastern. Windows accepted it and the subsequent queue was empty. Physical output remains unverified. Its print receipt is in `circuit-labels-20261215/tmp/pdfs/print-receipt.json`.
 
 Historical print: the November 23 sheet was also submitted once in color at actual size to Xante EnVite (Copy 1), with a successful Windows return and an empty subsequent queue; physical output was not observed. Its external evidence remains in `circuit-labels-20261123/tmp/pdfs/print-receipt.json`.
 
@@ -88,7 +102,7 @@ Historical print: the November 23 sheet was also submitted once in color at actu
 - Circuit 20's November 23 dishwasher identification supersedes the November 16 right-hand kitchen receptacle identification. Circuit 22 now records the right kitchen outlets. The original combined dishwasher / garbage-disposal label does not establish a present garbage-disposal assignment; only the dishwasher was identified on 20 in this latest update.
 - The reported groups 5/7, 13/15, 23/25 and 27/29 do not establish pole count or a linked handle. No accessible electrical-panel photo was found in this chat's saved attachments during the November 16 check.
 - Retain circuit 14's initial kitchen-counter label as unresolved; Wes explicitly reported on November 23 that its wiring has not been located. Circuit 22's earlier tentative label is superseded by his November 23 right-kitchen-outlets identification.
-- Circuit 17 is now identified as a dining room receptacle. Circuit 18's earlier tentative dining-room-receptacles label is superseded by Wes's explicit November 23 statement that 18 is unknown.
+- Circuit 17 is identified as a dining room receptacle. The December 18 identification of circuit 18 supersedes its November 23 unknown status and the earlier dining room guess.
 
 ## Dictation handling
 
