@@ -385,3 +385,37 @@ and absence of `pilot-867cd6f0`. Return the four private Phase 6V file
 digests for future comparison. They are distinct from the four central
 Phase 6W digests. Report both chats' states passively. Stop for review
 without activation, submission, a new pilot directory or changes to holds.
+
+## Phase 6Z one-use status check
+
+Use the verified Phase 6Y review directory unchanged. Package
+`Invoke-Phase6Z.ps1` separately using UTF-8 without a BOM, LF endings and
+the source's final newline. The only other ZIP entry is `PACKAGE.sha256`,
+one line with the lowercase SHA-256 of the script, two spaces, its filename
+and LF. The WVE publisher pins both inventories. Keep packages outside Git.
+
+On WVE run the eight Phase 6X scenarios with Windows PowerShell 5.1 and
+`Test-Phase6J.ps1 -Phase6Y -Package <verified Y> -ExpectedInventory <Y digest> -Phase6Z <verified Z> -ExpectedLauncherInventory <Z digest> -Scenario <case>`.
+The tests use local copies, a local queue and a simulated CLI. For the
+read-only central check use `New-Phase6ZStatus.ps1 -Operation Inspect`
+with the same packages and digests, using `-LauncherPackage` for Z.
+
+Before publication, OFFICEASSIST must independently verify the new ZIP,
+review the launcher, run its local `Preflight` once and passively confirm
+that the original Email Monitor and Invoice Entry chats are idle. Preserve
+the disabled task, both holds, the prior retirement, completed pilot and
+all local evidence. Stop on drift. Never activate a chat under this grant.
+
+Only the separately authorized single synthetic status is eligible.
+The WVE operator attests to the fresh OA report before publication.
+The WVE start and decision hash bind one OA launch to that queued record.
+Recheck both chats immediately before launch. The five-minute start limit
+also applies immediately before worker entry. The private binding expires
+after 30 minutes. Preserve the private directory even on failure.
+
+After one confirmed submission the reader polls for up to 120 seconds,
+allowing at most three transient read recoveries within that window.
+Verify the exact delivered attempt and completed synthetic result, then
+compare the receipt and result fingerprints with WVE. On uncertainty,
+reconcile the same ID read-only. Never republish, resubmit or process
+business work as part of this test.

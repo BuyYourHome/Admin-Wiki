@@ -1,6 +1,14 @@
 param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,[string]$Diagnostic,
       [ValidateSet('Original','Profile','Timeout','Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline')][string]$Scenario='Original',
-      [switch]$Phase6T,[switch]$Phase6X,[switch]$Phase6Y)
+      [switch]$Phase6T,[switch]$Phase6X,[switch]$Phase6Y,
+      [string]$Phase6Z,[string]$ExpectedLauncherInventory)
+if($Phase6Z -or $ExpectedLauncherInventory){
+    if(!$Phase6Y -or $Phase6Z -notmatch '^[A-Za-z]:\\' -or $Package -notmatch '^[A-Za-z]:\\' -or
+       $ExpectedLauncherInventory -cnotmatch '^[a-f0-9]{64}\z' -or
+       $ExpectedInventory -ine '916bd3ffbe12ae2c6c1f12610d1cc2b63aa09f6a9008e7142907c4b2d959002b'){
+        throw 'Use local Phase 6Z and checked Phase 6Y packages'
+    }
+}
 if($Phase6Y){$Phase6X=$true}
 if($Phase6X){$Phase6T=$true}
 $phaseO=$Scenario -in 'Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline'
@@ -10,15 +18,34 @@ if($Phase6T){
     if(!$phaseO -or $Diagnostic){throw 'Use an isolated 6T scenario'}
     $label=if($Phase6Y){'Phase6Y'}else{'Phase6T'}
     $invoke="$Package\Invoke-$label.ps1"
-    & $invoke -ExpectedInventory $ExpectedInventory
+    if($Phase6Z){
+        $invoke="$Phase6Z\Invoke-Phase6Z.ps1"
+        $zArgs=@{Review=$Package;ExpectedInventory=$ExpectedLauncherInventory}
+        $launcher=[IO.File]::ReadAllText($invoke).Replace([string][char]13+[char]10,[string][char]10)
+        $reviewed=[IO.File]::ReadAllText("$PSScriptRoot\Invoke-Phase6Z.ps1").Replace([string][char]13+[char]10,[string][char]10)
+        if($launcher -cne $reviewed){throw 'Unreviewed launcher'}
+        & $invoke @zArgs -Operation Verify
+    }else{& $invoke -ExpectedInventory $ExpectedInventory}
     . "$Package\$label.ps1"
     . "$Package\$($label)Checks.ps1"
     . "$Package\Stage-Phase6E.ps1" Verify
     Set-StrictMode -Off
     if($Phase6X){
         . "$Package\Phase6X-Readback.ps1"
-        $launcher=[IO.File]::ReadAllText($invoke)
-        if(!$launcher.Contains('Wait-PilotConfirmation $recordPath $decision $attempt')){throw 'Missing confirmation integration'}
+        if($Phase6Z){
+            # Import only four reviewed helpers. Never run the OA launcher's execution body.
+            $tokens=$errors=$null
+            $ast=[Management.Automation.Language.Parser]::ParseInput($launcher,[ref]$tokens,[ref]$errors)
+            if($errors.Count -or !$launcher.Contains('Wait-PilotConfirmation $RecordPath $Decision $attempt')){throw 'Phase 6Z integration drift'}
+            foreach($name in 'New-PilotTree','New-PrivateState','Assert-ZEvidence','Get-ZConfirmation'){
+                $def=@($ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true))
+                if($def.Count -ne 1){throw "Missing or duplicate helper $name"}
+                . ([scriptblock]::Create($def[0].Extent.Text))
+            }
+        }else{
+            $launcher=[IO.File]::ReadAllText($invoke)
+            if(!$launcher.Contains('Wait-PilotConfirmation $recordPath $decision $attempt')){throw 'Missing confirmation integration'}
+        }
     }
 }else{
     if($Scenario -eq 'Deadline'){throw 'Deadline requires 6T'}
@@ -32,15 +59,37 @@ function Refuse([scriptblock]$Run,$Why){
 }
 if($Phase6T){
     # Exercise the publisher's parameter validator without entering its body.
-    $meta=Get-Command "$PSScriptRoot\New-Phase6TStatus.ps1"
+    $publisher=if($Phase6Z){'New-Phase6ZStatus.ps1'}else{'New-Phase6TStatus.ps1'}
+    $meta=Get-Command "$PSScriptRoot\$publisher"
     $sets=@($meta.Parameters['Operation'].Attributes|Where-Object {$_ -is [Management.Automation.ValidateSetAttribute]})
     if($sets.Count -ne 1 -or $sets[0].IgnoreCase -or ($sets[0].ValidValues -join ',') -cne 'Inspect,Publish'){throw 'Publisher gate'}
-    foreach($op in 'verify','preflight','execute','Execute'){
-        Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation $op} 'Cannot validate|Wrong host|ReadbackFixtureOnly'
-    }
-    if($Phase6X){
-        Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation Preflight} 'ReadbackFixtureOnly'
-        Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation Execute} 'ReadbackFixtureOnly'
+    if($Phase6Z){
+        foreach($op in 'verify','preflight','execute'){
+            Refuse {& $invoke @zArgs -Operation $op} 'Cannot validate'
+        }
+        Refuse {& $invoke @zArgs -Operation Preflight} 'Wrong host or nested invocation'
+        Refuse {& $invoke @zArgs -Operation Execute} 'Missing timed approval'
+        $pins=[pscustomobject]@{
+            journal='0A61EE9CD9FEB1BD4B4FD74BFDD740F42ED5099AF92FCBA37A2E6534711ABB64'
+            marker='72697C941F8414294F794B60B92C64FB93DDD514984FE821BD00C020657FAF62'
+            cli='FB9C9D213452E412350E410E11499F430F558E798469D6779095AF16F1EE02AF'
+            health='24DE9561C7F697171D5AB3EBB57BD7CC5DCB13C71F93911AF2CFDFD71EC6851B'
+        }
+        Assert-ZEvidence $pins
+        foreach($key in 'journal','marker','cli','health'){
+            $drift=$pins.PSObject.Copy()
+            $drift.$key='0'*64
+            Refuse {Assert-ZEvidence $drift} 'Phase 6V pin drift'
+        }
+        'PASS Phase 6V evidence and four individual drift refusals'
+    }else{
+        foreach($op in 'verify','preflight','execute','Execute'){
+            Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation $op} 'Cannot validate|Wrong host|ReadbackFixtureOnly'
+        }
+        if($Phase6X){
+            Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation Preflight} 'ReadbackFixtureOnly'
+            Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation Execute} 'ReadbackFixtureOnly'
+        }
     }
     'PASS explicit operation and approval gates'
 }
@@ -160,6 +209,16 @@ New-PrivateState $prior $state
 Refuse {New-PilotTree "$Package\templates" $target $prior $d $pin} 'already exists'
 $worker="$pkg\Invoke-LowTokenWorker.ps1"
 $config="$pkg\config.json"
+if($Phase6Z){
+    # Restore the fixture-only guard on the four bound copies before the first worker test.
+    $gate="throw 'OutsidePilotWindow'}"
+    $guard='if($env:BYH_PHASE6N_FIXTURE -cne ''local-only'' -or $env:LOCALAPPDATA -cne $env:TEMP -or $env:TEMP -notmatch ''phase6j-[a-f0-9]{32}\.tmp$''){throw ''FixtureOnly''}'
+    foreach($path in $worker,"$pkg\Invoke-CodexQueueAdapter.ps1","$pkg\Invoke-ManagerCommand.ps1","$target\manager-bundle\Manage-ProjectRoomMessage.ps1"){
+        $copy=[IO.File]::ReadAllText($path)
+        if(!$copy.Contains($gate)){throw 'Missing private gate'}
+        [IO.File]::WriteAllText($path,$copy.Replace($gate,$gate+[char]10+$guard),[Text.UTF8Encoding]::new($true))
+    }
+}
 Refuse {& $worker -ConfigPath $config -Mode Live -MessageId $id} 'OutsidePilotWindow'
 'PASS canonical synthetic hash, start window, private copy and repeat refusal'
 # Substitute machine bindings only in the newly created local tree. The
@@ -335,6 +394,18 @@ if($Phase6X){$processingJson=[IO.File]::ReadAllText($recordPath)}
 $result=@{pilot_id=$id;business_action_performed=$false}|ConvertTo-Json -Compress
 $final=& $manager -Action Complete @recipient -ResultJson $result | ConvertFrom-Json
 Assert-FinalStatus $final $d $sent.attempt
+if($Phase6Z){
+    $before=(Get-FileHash -LiteralPath "$state\journal.json").Hash
+    $broken=$first.PSObject.Copy()
+    $broken.submissions=0
+    Refuse {Get-ZConfirmation $cfg $broken $d $recordPath} 'Stop and reconcile'
+    $verified=Get-ZConfirmation $cfg $first $d $recordPath
+    if($verified.id -cne $id -or $verified.attempt -cne $sent.attempt -or $verified.state -cne 'Completed' -or
+       $verified.reference -cne '11111111-1111-4111-8111-111111111111' -or $verified.reads -ne 1 -or $verified.read_errors -ne 0 -or
+       $verified.receipt -cne (Get-LtVersion $final.receipt) -or $verified.result -cne (Get-LtVersion $final.result) -or
+       (Get-FileHash -LiteralPath "$state\journal.json").Hash -cne $before){throw 'Phase 6Z readback mismatch'}
+    'PASS Phase 6Z health refusal, confirmation, receipt and result with original submitted journal'
+}
 if($Phase6X){
     & "$PSScriptRoot\Test-Phase6X.ps1" -Path $recordPath -Decision $d -Attempt $sent.attempt -StatePath $state -Scratch $root -Pending $pendingJson -Accepted $acceptedJson -Processing $processingJson
     # Preserve the submitted journal. The legacy fixture below exercises a separate worker restart.
