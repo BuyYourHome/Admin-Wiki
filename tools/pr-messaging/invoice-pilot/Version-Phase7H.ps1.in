@@ -1,0 +1,126 @@
+#requires -Version 5.1
+# Single authorized OFFICEASSIST version observation. No operational modes.
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version 2
+if($MyInvocation.InvocationName -eq '.' -or !$PSCommandPath){throw 'Dedicated Windows PowerShell -File only'}
+
+# BEGIN reviewed 7G-R read-only definitions
+@@READ_ONLY@@
+# END reviewed definitions
+
+function Get-HBinding {
+    $spec=Get-GPolicy '@@REFERENCE@@'
+    $spec.identity='@@IDENTITY@@'
+    $spec.evidence='@@EVIDENCE@@'
+    $spec.folder='C:\Users\OfficeAssistLogin\H7-8310-83239343'
+    $spec.exe="C:\Program Files\WindowsApps\$($spec.package)\app\resources\codex.exe"
+    $spec
+}
+
+function Assert-HFile($Spec,$File){
+    Assert-GPath $Spec.exe
+    Assert-GValue 'Retained path' $File.Name $Spec.exe
+    Assert-GValue 'Retained size' $File.Length $Spec.length
+    Assert-GValue 'Retained identity' (Get-LtFileIdentity $File) $Spec.identity
+    $File.Position=0
+    Assert-GValue 'Retained hash' (Get-FileHash -InputStream $File).Hash $Spec.cli
+    $fresh=[IO.File]::Open($Spec.exe,'Open','Read','Read')
+    try{Assert-GValue 'Current identity' (Get-LtFileIdentity $fresh) $Spec.identity}
+    finally{$fresh.Dispose()}
+}
+
+function Read-HState($Spec,$Folder,$File){
+    Assert-GHost $Spec
+    $base="$env:LOCALAPPDATA\BuyYourHome\PRMessaging\low-token"
+    $state=Read-GBaseline $Folder $base $Spec "$($Spec.folder)\Baseline.sha256"
+    Assert-GValue '7G-R OA identity' $state.identity $Spec.identity
+    Assert-GValue 'Task export' (Get-GTextHash $state.xml) $Spec.original
+    Assert-HFile $Spec $File
+    Assert-GStore $Spec
+    $state
+}
+
+function New-HStartInfo($Spec){
+    $start=[Diagnostics.ProcessStartInfo]::new()
+    $start.FileName=$Spec.exe
+    $start.Arguments='--version'
+    $start.WorkingDirectory=$Spec.folder
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $start.RedirectStandardInput=$true
+    $start.RedirectStandardOutput=$true
+    $start.RedirectStandardError=$true
+    $start
+}
+
+function Read-HProcess($Process){
+    $Process.StandardInput.Close()
+    $outTask=$Process.StandardOutput.ReadToEndAsync()
+    $errTask=$Process.StandardError.ReadToEndAsync()
+    if(!$Process.WaitForExit(15000)){throw 'Version timeout. Child may still be running. Do not repeat.'}
+    if(!$outTask.Wait(3000) -or !$errTask.Wait(3000)){throw 'Version output incomplete. Do not repeat.'}
+    [pscustomobject]@{exit=$Process.ExitCode;stdout=$outTask.Result;stderr=$errTask.Result}
+}
+function Invoke-HProcess($Spec){
+    $info=New-HStartInfo $Spec
+    $process=[Diagnostics.Process]::Start($info)
+    if(!$process){throw 'No process handle. Do not repeat.'}
+    try{Read-HProcess $process}finally{$process.Dispose()}
+}
+
+function Get-HVersion($Response){
+    Assert-GValue 'Version exit' $Response.exit 0
+    if($Response.stderr -isnot [string] -or $Response.stderr.Length -ne 0){throw 'Unexpected version stderr'}
+    $pattern='\A(codex-cli [0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)(?:\r?\n)?\z'
+    if($Response.stdout -isnot [string] -or $Response.stdout.Length -gt 140 -or $Response.stdout -cnotmatch $pattern){
+        throw 'Expected one codex-cli version line'
+    }
+    $Matches[1]
+}
+function Invoke-HObservation($Spec,$Folder,$File){
+    $guard="$($Spec.folder)\version-started.txt"
+    Assert-GAbsent $guard
+    $before=Read-HState $Spec $Folder $File
+    # A permanent, create-only review record prevents duplicate invocations.
+    # Even an ambiguous start consumes the authorization. Never edit the guard.
+    $started=[datetimeoffset]::UtcNow.ToString('o')
+    $bytes=[Text.Encoding]::ASCII.GetBytes("$started $($Spec.evidence) $($Spec.cli)")
+    $record=[IO.File]::Open($guard,'CreateNew','Write','None')
+    try{$record.Write($bytes,0,$bytes.Length);$record.Flush($true)}finally{$record.Dispose()}
+    $issues=[Collections.Generic.List[string]]::new()
+    try{
+        $reply=Invoke-HProcess $Spec
+        $version=Get-HVersion $reply
+    }catch{$issues.Add('Version check failed. '+$_.Exception.Message)}
+    finally{
+        try{
+            $after=Read-HState $Spec $Folder $File
+            Assert-GValue 'Same raw XML' $after.xml.Equals($before.xml,[StringComparison]::Ordinal) $true
+            Assert-GValue 'Same OA file' $after.identity $before.identity
+            Write-Host 'PASS unchanged task, holds, journal, markers, rollback and signed CLI.'
+        }catch{$issues.Add('Post-check failed. '+$_.Exception.Message)}
+    }
+    if($issues.Count){throw (($issues -join ' | ')+' Do not retry.')}
+    [ordered]@{
+        phase='7H';scope='VersionOnly';approved=$false;enabled=$false
+        evidence=$Spec.evidence;package=$Spec.package;bytes=$Spec.length;cli=$Spec.cli
+        signer=$Spec.signer;oa_identity=$before.identity;version=$version;exit=$reply.exit;calls=1
+        original=$Spec.original;task_markers=$Spec.combined;holds=$Spec.holds;postcheck='PASS'
+        started=$started;eastern=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetimeoffset]::UtcNow,'Eastern Standard Time').ToString('o')
+    }|ConvertTo-Json -Compress
+}
+
+$spec=Get-HBinding
+Assert-GHost $spec
+Assert-GValue 'Review folder' $PSScriptRoot $spec.folder
+Assert-GPath $PSCommandPath
+Assert-GAbsent "$PSScriptRoot\version-started.txt"
+Assert-GStore $spec
+Assert-GPath $spec.exe
+$service=New-Object -ComObject 'Schedule.Service'
+$service.Connect()
+$folder=$service.GetFolder('\')
+$held=[IO.File]::Open($spec.exe,'Open','Read','Read')
+try{Invoke-HObservation $spec $folder $held}finally{$held.Dispose()}
