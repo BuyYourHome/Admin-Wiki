@@ -2,11 +2,13 @@
 # Offline WVE only. Every write is to a unique local synthetic installation.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$ZipPath,[Parameter(Mandatory)][string]$ExpectedSha256,
-      [ValidateNotNullOrEmpty()][string]$ExactExportPath)
+      [ValidateNotNullOrEmpty()][string]$ExactExportPath,
+      [ValidateNotNullOrEmpty()][string]$Phase7IEvidenceRoot)
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -cne 'WES-VIDEOEDITOR' -or $PSVersionTable.PSVersion.Major -ne 5 -or
    $MyInvocation.InvocationName -eq '.' -or $ZipPath -notmatch '^[a-z]:\\'){throw 'Dedicated WVE Windows PowerShell only'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+if($Phase7IEvidenceRoot -and !$ExactExportPath){throw 'Phase 7I requires the original task export'}
 if($ExactExportPath -and $ExpectedSha256 -ine 'B120EA0CA108FC214D98D1FA2893024EA8C45FEC9D0DF34F5A671E474C15E3BB'){
     throw 'Phase 7F requires the exact reviewed Phase 7D archive'
 }
@@ -62,6 +64,7 @@ $outer="$lab\review"
 $sourceFile=[IO.File]::Open($ZipPath,'Open','Read','Read')
 try{
     & "$PSScriptRoot\Verify-Phase7D.ps1" -ZipPath $ZipPath -ExpectedSha256 $ExpectedSha256
+    if($Phase7IEvidenceRoot){$sourceDigest7I=Digest $ZipPath}
     [IO.Compression.ZipFile]::ExtractToDirectory($ZipPath,$outer)
 }finally{$sourceFile.Dispose()}
 foreach($row in [IO.File]::ReadAllLines("$outer\PACKAGE.sha256")){
@@ -127,6 +130,12 @@ foreach($row in [IO.File]::ReadAllLines("$reviewPath\PACKAGE.sha256")){
 $local=[IO.File]::ReadAllText("$PSScriptRoot\Phase7B-Transition.ps1").Replace(([string][char]13+[char]10),[string][char]10)
 if(![IO.File]::ReadAllText("$reviewPath\Transition.ps1").Equals($local)){throw 'Unexpected transition code'}
 . "$reviewPath\Transition.ps1"
+if($Phase7IEvidenceRoot){
+    . "$PSScriptRoot\Phase7I-Observation.ps1"
+    $observation=Get-Phase7IObservation $Phase7IEvidenceRoot
+    $oa=$observation.observed
+    $null=Read-Phase7IEvidence $ExactExportPath $oa.original
+}
 $null=New-Item -ItemType Directory -Path "$lab\releases","$lab\production\submissions"
 $build="$PSScriptRoot\build-phase7b.cjs"
 & node.exe -e 'const b=require(process.argv[1]); b.create(process.argv[2],b.previous())' $build $prior
@@ -192,6 +201,20 @@ $store=@{
     signature='Valid';publisher='CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B';identity=$identity;fresh_identity=$identity
     reparse=$false;path="C:\Program Files\WindowsApps\$($policy.cli.package)\app\resources\codex.exe"
     package=$policy.cli.package;sha256=$policy.cli.sha256;signer=$policy.cli.signer;bytes=$policy.cli.bytes;version=$policy.cli.version
+}
+if($Phase7IEvidenceRoot){
+    # Overlay the reviewed CLI in memory only. Both archived inventories and
+    # the historical 7D policy remain immutable.
+    $review.cli=$observation.review
+    $identity=$observation.identity
+    $store.identity=$store.fresh_identity=$oa.oa_identity
+    $store.package=$oa.package
+    $store.path="C:\Program Files\WindowsApps\$($oa.package)\app\resources\codex.exe"
+    $store.sha256=$oa.cli
+    $store.signer=$oa.signer
+    $store.bytes=$oa.bytes
+    $store.version=$oa.version
+    "PASS Pinned OFFICEASSIST 7G-R and 7H observations. $($oa.package) / $($oa.version)"
 }
 $task=@{enabled=$false;state='Disabled';release='0.4.15';instances=0;overlap='IgnoreNew';task_seconds=55;trigger_seconds=$null}
 $xmlPath="$lab\task.xml"
@@ -328,9 +351,14 @@ try{
     $hosts[1].CommandLine='pwsh -File Invoke-LowTokenWorker.ps1';Reject PossibleDispatcherActivity $select
     $hosts[1].CommandLine=$cmd
     $store.fresh_identity='stale';Reject RegistrationDrift $select;$store.fresh_identity=$identity
+    $savedSigner=$store.signer
     $store.signer='F'*40;Reject CliDrift-signer $select
     $review.cli.signer=$store.signer;Reject RevalidationFailed $select
-    $review.cli.signer=$policy.cli.signer;$store.signer=$policy.cli.signer
+    $review.cli.signer=$store.signer=$savedSigner
+    if($Phase7IEvidenceRoot){
+        Test-Phase7IPreviousCli $prior $nextCfg
+        Test-Phase7IDrift $observation $policy $store $review $expected $select
+    }
     $saved=$actual.journal
     $actual.journal=$expected.journal='0'*64;Reject RevalidationFailed $select
     $actual.journal=$expected.journal=$saved
@@ -370,6 +398,24 @@ try{
     Assert-LabDisabled
     if((Digest "$lab\plan.json") -cne $planPin -or
        (Get-Phase7DRecoveryDigest $fixture) -cne $expected.recovery){throw 'Preservation failure'}
+    if($Phase7IEvidenceRoot){
+        $verified=Get-Phase7IObservation $Phase7IEvidenceRoot
+        Assert-Phase7IResult $verified $lab $planPin
+        if($verified.pin -cne $observation.pin -or (Digest "$lab\candidate.utf8.txt") -cne $verified.proposed -or
+           (Digest "$lab\restored.utf8.txt") -cne $verified.observed.original){throw 'Phase 7I evidence drift'}
+        $sidecar=[ordered]@{
+            scope='OfflineReviewOnly';approved=$false;enabled=$false;dispatch_allowed=$false
+            archive_7d=$sourceDigest7I;archive_7b=$policy.review_sha256
+            observation_7gr=$verified.observed.evidence;observation_7h=$verified.pin
+            original=$verified.observed.original;proposed=$verified.proposed
+            identity=$verified.identity;cli=$verified.review;plan=$planPin
+            config=(Digest "$next\low-token\config.json");restored=(Digest "$lab\restored.utf8.txt")
+        }|ConvertTo-Json -Depth 5 -Compress
+        TextFile "$lab\offline-7I.json" $sidecar
+        $resultHash=Get-TransitionDigest $sidecar
+        $null=Read-Phase7IEvidence "$lab\offline-7I.json" $resultHash
+        "PASS Phase 7I offline evidence SHA256 $resultHash"
+    }
     'PASS Disabled selection and rollback, including damaged successor and unavailable CLI. Original task and 36 markers restored.'
     'PASS Both holds, predecessor files, production journal and three private pilot snapshots preserved in the lab.'
     if($ExactExportPath){'PASS Phase 7F. Exact export restored. Offline review only.'}
