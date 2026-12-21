@@ -1,0 +1,86 @@
+#requires -Version 5.1
+# OFFICEASSIST Dispatcher only. Read-only comparison with two preserved reports.
+# No operational mode. The installer digest identifies WVE's offline source only.
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version 2
+if($MyInvocation.InvocationName -eq '.' -or !$PSCommandPath){throw 'Dedicated Windows PowerShell -File only'}
+
+# BEGIN reviewed read-only definitions from 7H and 7G-R
+@@READ_ONLY@@
+# END reviewed definitions
+
+function Get-JBinding {
+    $spec=Get-GPolicy '@@REFERENCE@@'
+    $spec.identity='@@IDENTITY@@'
+    $spec.evidence='@@EVIDENCE@@'
+    $spec.observation='@@OBSERVATION@@'
+    $spec.guard='@@GUARD@@'
+    $spec.runtime='@@RUNTIME@@'
+    $spec.installer='@@INSTALLER@@'
+    $spec.folder='C:\Users\OfficeAssistLogin\J7-8310-8f989a17'
+    $spec.exe="C:\Program Files\WindowsApps\$($spec.package)\app\resources\codex.exe"
+    $spec
+}
+
+function Read-JState($Spec,$Folder,$File){
+    Assert-GHost $Spec
+    $base='C:\Users\OfficeAssistLogin\AppData\Local\BuyYourHome\PRMessaging\low-token'
+    $guard='C:\Users\OfficeAssistLogin\H7-8310-83239343\version-started.txt'
+    Assert-GValue 'Consumed 7H guard' (Get-GFileHash $guard) $Spec.guard
+    foreach($suffix in '.upgrading.json','.pending','.rollback'){
+        Assert-GAbsent "$base\releases\0.4.16$suffix"
+    }
+    # Assert-GRelease also requires the final 0.4.16 release directory absent.
+    $state=Read-GBaseline $Folder $base $Spec "$($Spec.folder)\Baseline.sha256"
+    Assert-GValue '7H OA identity' $state.identity $Spec.identity
+    Assert-GValue 'Original task export' (Get-GTextHash $state.xml) $Spec.original
+    Assert-HFile $Spec $File
+    Assert-GStore $Spec
+    $state
+}
+
+function Invoke-JPreflight($Spec,$Folder,$File){
+    $before=Read-JState $Spec $Folder $File
+    try{
+        # Pure string transformation. Both exported strings and the exact
+        # reverse change must match the previously reviewed disabled tasks.
+        $candidate=New-GProposal $before.xml $Spec
+        if([regex]::Matches($candidate,'<ExecutionTimeLimit>').Count -ne 1 -or
+           !$candidate.Contains('<ExecutionTimeLimit>PT6M30S</ExecutionTimeLimit>') -or
+           !$candidate.Contains('<Enabled>false</Enabled>') -or
+           !$candidate.Contains('<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>')){
+            throw 'Disabled task comparison failed'
+        }
+    }finally{
+        $after=Read-JState $Spec $Folder $File
+        Assert-GValue 'Same raw XML' $after.xml.Equals($before.xml,[StringComparison]::Ordinal) $true
+        Assert-GValue 'Same OA file' $after.identity $before.identity
+    }
+    Write-Host 'PASS original and proposed disabled task, exact reverse change, 7H guard and unchanged baseline.'
+    [ordered]@{
+        phase='7J';scope='ReadOnly';approved=$false;enabled=$false
+        evidence=$Spec.evidence;observation=$Spec.observation;installer=$Spec.installer
+        package=$Spec.package;bytes=$Spec.length;cli=$Spec.cli;signer=$Spec.signer
+        oa_identity=$before.identity;runtime_7h=$Spec.runtime;guard=$Spec.guard
+        cli_calls=0;validation_calls=0;original=$Spec.original;proposed=$Spec.candidate
+        task_seconds_proposed=390;trigger_override=$false;task_markers=$Spec.combined
+        config=$Spec.config;holds=$Spec.holds;journal=$Spec.journal;previous=$Spec.previous
+        intent=$Spec.intent;prepared=$Spec.prepared;verified=$Spec.verified
+        rollback='DisabledXmlOnly';service_restored=$false;target_present=$false;postcheck='PASS'
+        eastern=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetimeoffset]::UtcNow,'Eastern Standard Time').ToString('o')
+    }|ConvertTo-Json -Compress
+}
+
+$spec=Get-JBinding
+Assert-GHost $spec
+Assert-GValue 'Review folder' $PSScriptRoot $spec.folder
+Assert-GPath $PSCommandPath
+Assert-GStore $spec
+Assert-GPath $spec.exe
+$service=New-Object -ComObject 'Schedule.Service'
+$service.Connect()
+$folder=$service.GetFolder('\')
+$held=[IO.File]::Open($spec.exe,'Open','Read','Read')
+try{Invoke-JPreflight $spec $folder $held}finally{$held.Dispose()}

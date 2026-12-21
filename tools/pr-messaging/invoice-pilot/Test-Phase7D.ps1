@@ -3,11 +3,16 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$ZipPath,[Parameter(Mandatory)][string]$ExpectedSha256,
       [ValidateNotNullOrEmpty()][string]$ExactExportPath,
-      [ValidateNotNullOrEmpty()][string]$Phase7IEvidenceRoot)
+      [ValidateNotNullOrEmpty()][string]$Phase7IEvidenceRoot,
+      [ValidateSet('Clean','Interrupted','Conflicts','AfterSelection','Backup')][string]$Phase7JCase)
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -cne 'WES-VIDEOEDITOR' -or $PSVersionTable.PSVersion.Major -ne 5 -or
    $MyInvocation.InvocationName -eq '.' -or $ZipPath -notmatch '^[a-z]:\\'){throw 'Dedicated WVE Windows PowerShell only'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+if($Phase7JCase -and (!$Phase7IEvidenceRoot -or [IO.Path]::GetFullPath($ZipPath) -ine $ZipPath -or
+   $ZipPath -notmatch '^C:\\[^:]*\\Phase7J\\[a-z0-9-]+\\OFFICEASSIST-7D-Review\.zip$')){
+    throw 'Phase 7J requires a separate WVE lab and 7H observations'
+}
 if($Phase7IEvidenceRoot -and !$ExactExportPath){throw 'Phase 7I requires the original task export'}
 if($ExactExportPath -and $ExpectedSha256 -ine 'B120EA0CA108FC214D98D1FA2893024EA8C45FEC9D0DF34F5A671E474C15E3BB'){
     throw 'Phase 7F requires the exact reviewed Phase 7D archive'
@@ -274,7 +279,7 @@ function Write-FixtureChange($Change) {
 function Assert-LabDisabled {
     Assert-TransitionInactive $task $hosts 71
     if($task.release -cne '0.4.15' -or (Read-TaskMarkers) -cne $expected.task_markers -or
-       (Read-FixtureEvidence).preserved -cne $expected.preserved){throw 'Original installation changed'}
+       (Read-FixtureEvidence -Rollback).preserved -cne $expected.preserved){throw 'Original installation changed'}
 }
 function Open-FixtureLocks {
     $handles=@()
@@ -291,6 +296,14 @@ foreach($name in 'maintenance','worker'){
 foreach($name in 'maintenance','worker'){
     $busy=[IO.File]::Open("$lab\$name.lock",'Open','ReadWrite','None')
     try{Reject LockUnavailable {Open-FixtureLocks}}finally{$busy.Dispose()}
+}
+if($Phase7JCase){
+    # Use only the verified predecessor fixture and proposal above. The 7J
+    # installer owns all staging, publication, task copies and recovery.
+    . "$PSScriptRoot\Phase7F-Task.ps1"
+    . "$PSScriptRoot\Install-Phase7J.ps1"
+    & "$PSScriptRoot\Test-Phase7J.ps1" -FixturePath $lab -Scenario $Phase7JCase
+    return
 }
 $locks=Open-FixtureLocks
 try{
