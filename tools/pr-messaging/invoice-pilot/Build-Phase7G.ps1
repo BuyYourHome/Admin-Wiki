@@ -47,7 +47,7 @@ $inspector=[Text.Encoding]::ASCII.GetBytes($text)
 $entries=[ordered]@{'Baseline.sha256'=$inventory;'Inspect-Phase7G.ps1'=$inspector}
 [void](New-Item -ItemType Directory -Path $dir)
 Assert-ReviewPath $dir
-$zip=Join-Path $dir 'OFFICEASSIST-7G-Review.zip'
+$zip=Join-Path $dir 'OFFICEASSIST-7G-R-Review.zip'
 $archive=[IO.Compression.ZipFile]::Open($zip,'Create')
 try{
     foreach($name in $entries.Keys){

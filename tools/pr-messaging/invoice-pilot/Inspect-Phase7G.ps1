@@ -1,12 +1,21 @@
 #requires -Version 5.1
 # OFFICEASSIST Dispatcher only. Static evidence and a single Windows syntax check.
-# No command-line modes, installation, task updates, CLI execution or queue access.
+# WVE supplies an independent comparison string. No CLI execution or approval.
 [CmdletBinding()]
-param()
+param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$WveReview)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2
 
-function Get-GPolicy {
+function Get-GPolicy([string]$Reference) {
+    # No local discovery, default version or fallback to the observed digest.
+    if($Reference -cnotmatch '\A([0-9]{1,5}(?:\.[0-9]{1,5}){3}):([1-9][0-9]{0,11}):([0-9A-F]{64}):([0-9A-F]{40})\z'){
+        throw 'Require the exact independent WVE version:bytes:SHA256:signer reference'
+    }
+    $version=$Matches[1]
+    $bytes=[long]$Matches[2]
+    $digest=$Matches[3]
+    $signer=$Matches[4]
+    if($digest -ceq ('0'*64) -or $signer -ceq ('0'*40)){throw 'Missing WVE fingerprints'}
     @{
         user='S-1-5-21-2400897705-814644915-876046736-1010'
         dispatcher='01a09d84-a309-7591-a790-e770fcb53dee'
@@ -36,10 +45,8 @@ function Get-GPolicy {
         }
         old='OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0'
         oldHash='936F05BAE8F0EC31AA43CA681B6FA026EE1A5ED89FEFF92B106A7B91A1650DEE'
-        package='OpenAI.Codex_26.1215.5372.0_x64__2p2nqsd0c76g0'
-        cli='EEC68E349BE489DAE916A63C8D63DED1E5ED4467D8938672F48FD8FCD3F47E57'
-        signer='1D47A8C0157255558C70884B5C748AE544424FAC'
-        identity='95-3C-53-C6-7D-53-C6-76-3E-5F-0A-00-00-00-06-00-00-00-00-00-00-00-00-00'
+        package="OpenAI.Codex_$($version)_x64__2p2nqsd0c76g0"
+        version=$version;length=$bytes;cli=$digest;signer=$signer
     }
 }
 
@@ -346,7 +353,7 @@ function Assert-GStore($Spec){
     Assert-GValue 'Store architecture' ([string]$app.Architecture).ToUpperInvariant() 'X64'
     $manifest=(Get-AppxPackageManifest -Package $Spec.package -ErrorAction Stop).Package.Identity
     Assert-GValue 'Manifest name' $manifest.Name 'OpenAI.Codex'
-    Assert-GValue 'Manifest version' $manifest.Version '26.1215.5372.0'
+    Assert-GValue 'Manifest version' $manifest.Version $Spec.version
     Assert-GValue 'Manifest architecture' $manifest.ProcessorArchitecture 'x64'
     Assert-GValue 'Manifest publisher' $manifest.Publisher 'CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B'
 }
@@ -358,13 +365,17 @@ function Assert-GOldMissing($Spec){
     throw 'Old pinned executable reappeared'
 }
 function Assert-GCliProof($Spec,$Length,$Identity,$Signature,$Hash,$Fresh,$Retained){
-    Assert-GValue 'CLI size' $Length ([long]405880112)
-    Assert-GValue 'CLI identity' $Identity $Spec.identity
+    Assert-GValue 'CLI size' $Length $Spec.length
+    # A filesystem identity is local to the host. Return it only after
+    # checking both handles and every independent cross-machine fingerprint.
+    if($Identity -isnot [string] -or $Identity -cnotmatch '\A[0-9A-F]{2}(?:-[0-9A-F]{2}){23}\z' -or
+       $Identity -cmatch '(?:-00){16}\z'){throw 'Invalid CLI file identity'}
     Assert-GValue 'CLI signature' ([string]$Signature.Status) 'Valid'
     Assert-GValue 'CLI signer' $Signature.SignerCertificate.Thumbprint $Spec.signer
     Assert-GValue 'CLI digest' $Hash $Spec.cli
-    Assert-GValue 'Fresh CLI identity' $Fresh $Spec.identity
-    Assert-GValue 'Retained CLI identity' $Retained $Spec.identity
+    Assert-GValue 'Fresh CLI identity' $Fresh $Identity
+    Assert-GValue 'Retained CLI identity' $Retained $Identity
+    $Identity
 }
 function Assert-GCli($Spec){
     Assert-GOldMissing $Spec
@@ -387,12 +398,12 @@ function Read-GBaseline($Folder,$Base,$Spec,$Baseline){
     Assert-GProcesses
     $inventory=Get-GInventory $Baseline $Spec
     Assert-GRelease $Base $Spec $inventory
-    Assert-GCli $Spec
+    $identity=Assert-GCli $Spec
     $xml=Get-GTask $Folder $Spec
     $markers=Assert-GMarkers "$Base\production" $Spec $xml
     Assert-GHolds $Base $Spec $markers
     Write-Host 'PASS 22 files, upgrade chain, 3 pins, both holds, journal, CLI result, 36 markers and signed Store CLI. Original CLI directory missing.'
-    $xml
+    [pscustomobject]@{xml=$xml;identity=$identity}
 }
 function Test-GWindowsSyntax($Folder,[string]$Xml,$Spec){
     # ITaskFolder.RegisterTask with TASK_VALIDATE_ONLY (1) alone checks syntax.
@@ -401,8 +412,10 @@ function Test-GWindowsSyntax($Folder,[string]$Xml,$Spec){
     [void]$Folder.RegisterTask($Spec.task,$Xml,1,$null,$null,3,$null)
 }
 function Invoke-GCheck($Folder,$Base,$Spec,$Baseline){
-    $original=Read-GBaseline $Folder $Base $Spec $Baseline
+    $before=Read-GBaseline $Folder $Base $Spec $Baseline
+    $original=$before.xml
     $proposal=New-GProposal $original $Spec
+    Write-Host "PASS original=$($Spec.original) candidate=$($Spec.candidate) CLI=$($Spec.cli) identity=$($before.identity)"
     $errorsFound=[Collections.Generic.List[string]]::new()
     try{
         Test-GWindowsSyntax $Folder $proposal $Spec
@@ -417,13 +430,15 @@ function Invoke-GCheck($Folder,$Base,$Spec,$Baseline){
             $markers=Assert-GMarkers "$Base\production" $Spec $after
             Assert-GHolds $Base $Spec $markers
             Assert-GRelease $Base $Spec (Get-GInventory $Baseline $Spec)
-            Assert-GCli $Spec
+            $afterIdentity=Assert-GCli $Spec
+            Assert-GValue 'CLI identity across observations' $afterIdentity $before.identity
             Write-Host 'PASS post-check task XML, 36 markers, holds, journal, rollback chain and CLI unchanged.'
         }catch{$errorsFound.Add('Post-check failed. '+$_.Exception.Message)}
     }
     if($errorsFound.Count){throw ($errorsFound -join ' | ')}
     [ordered]@{
-        phase='7G';scope='ReadOnly';approved=$false;enabled=$false
+        phase='7G-R';scope='ReadOnly';approved=$false;enabled=$false
+        package=$Spec.package;bytes=$Spec.length;signer=$Spec.signer;oa_identity=$before.identity
         windows_xml_syntax='PASS';validation_calls=1;task_seconds_proposed=390
         trigger_override=$false;original=$Spec.original;proposed=$Spec.candidate
         task_markers=$Spec.combined;cli=$Spec.cli;holds=$Spec.holds;rollback='VerifiedEvidenceOnly'
@@ -431,7 +446,7 @@ function Invoke-GCheck($Folder,$Base,$Spec,$Baseline){
     }|ConvertTo-Json -Compress
 }
 if($MyInvocation.InvocationName -eq '.' -or !$PSCommandPath){throw 'Windows PowerShell -File only'}
-$spec=Get-GPolicy
+$spec=Get-GPolicy $WveReview
 Assert-GHost $spec
 Assert-GPath $PSCommandPath
 $service=New-Object -ComObject 'Schedule.Service'

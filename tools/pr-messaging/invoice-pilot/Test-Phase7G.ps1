@@ -106,7 +106,16 @@ foreach($statement in $ast.EndBlock.Statements){
         . ([scriptblock]::Create($statement.Extent.Text))
     }
 }
-$spec=Get-GPolicy
+$reference='26.1215.8310.0:406134576:682A6CDCB52E465A186EC5F075D12A38D1CF49A9B220BB2303303E922FDC5F4E:E52BBC27A101A27D2DE3FCF62E8D18A31DEF4D28'
+$spec=Get-GPolicy $reference
+$oldReview='26.1215.5372.0:405880112:EEC68E349BE489DAE916A63C8D63DED1E5ED4467D8938672F48FD8FCD3F47E57:1D47A8C0157255558C70884B5C748AE544424FAC'
+$priorSpec=Get-GPolicy $oldReview
+Check ($priorSpec.old -ceq $spec.old -and $priorSpec.oldHash -ceq $spec.oldHash -and $priorSpec.package -cne $spec.package) 'production pins separate from review inputs'
+foreach($invalid in @('',($reference+[char]10),$reference.ToLowerInvariant(),$reference.Replace('8310','..\x'),$reference.Replace('406134576','0'),$reference.Substring(1,40))){
+    Reject 'Require the exact independent' {Get-GPolicy $invalid}
+}
+Reject 'Missing WVE fingerprints' {Get-GPolicy ($reference.Replace($spec.cli,'0'*64))}
+Reject 'Missing WVE fingerprints' {Get-GPolicy ($reference.Replace($spec.signer,'0'*40))}
 Check ((New-GProposal $xmlBefore $spec).Equals($xmlExpected,[StringComparison]::Ordinal)) 'proposal'
 Reject 'Input XML hash' {New-GProposal ($xmlBefore+' ') $spec}
 Reject 'Windows input digest' {Test-GWindowsSyntax $null ($xmlExpected+' ') $spec}
@@ -192,6 +201,8 @@ $script:running=$false
 $script:drift=$false
 $script:rejectXml=$false
 $script:cliChecks=0
+$script:replaceFile=$false
+$script:replacePackage=$false
 $script:taskSample=[pscustomobject]@{
     State='Disabled';Settings=@{Enabled=$false;Hidden=$false};Principal=@{UserId=$spec.user}
     Actions=@(@{Execute='C:\Windows\System32\wscript.exe';WorkingDirectory=$null;Arguments=([xml]$xmlBefore).Task.Actions.Exec.Arguments})
@@ -211,16 +222,22 @@ $folder|Add-Member ScriptMethod RegisterTask {
     if($name -cne 'BYH PR Messaging Worker - OFFICEASSIST' -or !$xml.Equals($xmlExpected,[StringComparison]::Ordinal) -or
         $flags -ne 1 -or $type -ne 3 -or $null -ne $user -or $null -ne $password -or $null -ne $descriptor){throw 'Invalid call'}
     if($script:drift){$script:taskSample.Settings.Enabled=$true}
+    if($script:replaceFile){$script:observedId='10-11-12-13-14-15-16-17-18-19-1A-1B-1C-1D-1E-1F-20-21-22-23-24-25-26-27'}
+    if($script:replacePackage){$script:store.PackageFullName='other'}
     if($script:rejectXml){throw 'Simulated rejection'}
 }
 $script:store=[pscustomobject]@{
-    PackageFullName=$spec.package;InstallLocation="C:\Program Files\WindowsApps\$($spec.package)"
+    PackageFullName='OpenAI.Codex_26.1215.8310.0_x64__2p2nqsd0c76g0';InstallLocation='C:\Program Files\WindowsApps\OpenAI.Codex_26.1215.8310.0_x64__2p2nqsd0c76g0'
     IsDevelopmentMode=$false;Status='Ok';SignatureKind='Store';Architecture='X64'
 }
 function Get-AppxPackage($Name,$ErrorAction){$script:store}
 function Get-AppxPackageManifest($Package,$ErrorAction){
-    [xml]'<Package><Identity Name="OpenAI.Codex" Version="26.1215.5372.0" ProcessorArchitecture="x64" Publisher="CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B" /></Package>'
+    [xml]'<Package><Identity Name="OpenAI.Codex" Version="26.1215.8310.0" ProcessorArchitecture="x64" Publisher="CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B" /></Package>'
 }
+Reject 'Store package' {Assert-GStore $priorSpec}
+$badManifest=$spec.Clone()
+$badManifest.version=$priorSpec.version
+Reject 'Manifest version' {Assert-GStore $badManifest}
 # Test the same handle reader on local test data, never the installed CLI.
 $file=[IO.File]::OpenRead($inventoryFile)
 $other=[IO.File]::OpenRead($inventoryFile)
@@ -229,24 +246,44 @@ try{
     Check ($one -cmatch '^[0-9A-F]{2}(-[0-9A-F]{2}){23}$' -and $one -ceq (Get-LtFileIdentity $other)) 'independent local handles'
 }finally{$file.Dispose();$other.Dispose()}
 $proof=@{
-    Spec=$spec;Length=[long]405880112;Identity=$spec.identity;Hash=$spec.cli;Fresh=$spec.identity;Retained=$spec.identity
-    Signature=@{Status='Valid';SignerCertificate=@{Thumbprint=$spec.signer}}
+    Length=[long]406134576;Identity=$one;Fresh=$one;Retained=$one
+    Hash='682A6CDCB52E465A186EC5F075D12A38D1CF49A9B220BB2303303E922FDC5F4E'
+    Signature=@{Status='Valid';SignerCertificate=@{Thumbprint='E52BBC27A101A27D2DE3FCF62E8D18A31DEF4D28'}}
 }
-Assert-GCliProof @proof
+Check ((Assert-GCliProof -Spec $spec @proof) -ceq $one) 'identity output'
+Reject 'CLI size' {Assert-GCliProof -Spec $priorSpec @proof}
+foreach($field in 'cli','signer'){
+    $changed=$spec.Clone()
+    $changed[$field]=$priorSpec[$field]
+    Reject 'CLI' {Assert-GCliProof -Spec $changed @proof}
+}
+foreach($badId in @($null,('00-'*23+'00'),('99-'*8+'00-'*15+'00'),($one+[char]10))){
+    $bad=$proof.Clone()
+    $bad.Identity=$bad.Fresh=$bad.Retained=$badId
+    Reject 'Invalid CLI file identity' {Assert-GCliProof -Spec $spec @bad}
+}
 foreach($field in 'Identity','Fresh','Retained','Hash','Length'){
     $bad=$proof.Clone()
     $bad[$field]='wrong'
-    Reject 'CLI' {Assert-GCliProof @bad}
+    Reject 'CLI' {Assert-GCliProof -Spec $spec @bad}
 }
 $proof.Signature.Status='Invalid'
-Reject 'CLI signature' {Assert-GCliProof @proof}
+Reject 'CLI signature' {Assert-GCliProof -Spec $spec @proof}
 $proof.Signature.Status='Valid'
 $proof.Signature.SignerCertificate.Thumbprint='wrong'
-Reject 'CLI signer' {Assert-GCliProof @proof}
+Reject 'CLI signer' {Assert-GCliProof -Spec $spec @proof}
 $proof.Signature.SignerCertificate.Thumbprint=$spec.signer
-function Assert-GCli($Spec){$script:cliChecks++;Assert-GStore $Spec;Assert-GCliProof @proof}
+$script:observedId=$one
+function Assert-GCli($Spec){
+    $script:cliChecks++
+    Assert-GStore $Spec
+    $observed=$proof.Clone()
+    $observed.Identity=$observed.Fresh=$observed.Retained=$script:observedId
+    Assert-GCliProof -Spec $Spec @observed
+}
 $exercise={Invoke-GCheck $folder $lab $spec $inventoryFile}
 $info=(& $exercise 6>$null)|ConvertFrom-Json
+Check ($info.oa_identity -ceq $one -and $info.package -ceq $spec.package -and $info.signer -ceq $spec.signer -and $info.cli -ceq $spec.cli -and $info.bytes -eq $spec.length) 'OA observation'
 Check ($info.approved -eq $false -and $info.enabled -eq $false -and $script:callsMade -eq 1 -and $script:exports -eq 2 -and $script:cliChecks -eq 2) 'successful inspection counts'
 'PASS complete rehearsal with mock scheduler, signed CLI boundary and local synthetic evidence.'
 $script:instances=1
@@ -313,5 +350,14 @@ $script:taskSample.Settings.Enabled=$false
 $script:rejectXml=$false
 Reject 'Post-check failed*Settings.Enabled' {& $exercise 6>$null}
 Check ($script:callsMade -eq 4) 'one check per validation scenario'
+$script:taskSample.Settings.Enabled=$false
+$script:drift=$false
+$script:replaceFile=$true
+Reject 'Post-check failed*CLI identity across observations' {& $exercise 6>$null}
+$script:observedId=$one
+$script:replaceFile=$false
+$script:replacePackage=$true
+Reject 'Post-check failed*Store package' {& $exercise 6>$null}
+Check ($script:callsMade -eq 6) 'post-check failures never repeat validation'
 'PASS '+$script:refusals+' negative cases, mandatory readback after simulated rejection, no retry.'
 'PASS WVE only. No scheduler, live release, queue, CLI or worker access.'
