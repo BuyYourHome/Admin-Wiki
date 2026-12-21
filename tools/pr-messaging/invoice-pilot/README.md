@@ -268,3 +268,48 @@ submission remain unmeasured. Warm caches can favor the second sample.
 The five baseline task checks differ from the partial Phase 6N profile.
 Do not infer production readiness or resolve the uncertain attempt from
 these timings.
+
+## Phase 6T single-message candidate
+
+Phase 6S retired the prior ambiguous synthetic attempt without a receipt or
+business result. Preserve the prior pilot and both business holds. This
+candidate uses the separate, previously unqueued Phase 6Q draft. The ZIP
+contains a pending proposal. It cannot publish a central request.
+
+Build on WVE with `node build-phase6j.cjs <fresh-external-directory> --phase6t`.
+The 17 installed review files stay unchanged. Only the private copy uses
+the 300-second tick, 60-second adapter and 10-second CLI budgets. The
+adapter checks for at least 15 seconds remaining before marking a submission.
+The private manager allows inventory, scoped reads and the exact conditional
+claim. It cannot reconcile an uncertain submission. Preserve all evidence
+on error. Never repeat a launch, even if the submission count is zero.
+
+In separate Windows PowerShell 5.1 processes run Test-Phase6J.ps1 with
+`-Phase6T -Package <directory> -ExpectedInventory <manifest digest>` and
+each Scenario of Slow, Backlog, Deadline, Deferred, LateClaim, OuterTimeout,
+Malformed and TaskDrift. These are disposable local simulations. Backlog
+includes an administratively retired record and sends only the new fixture.
+Use the actual generated private budget in the tests. Verify both template
+and media guards, the archived hashes and syntax after extraction.
+
+On WVE, New-Phase6TStatus.ps1 defaults to Inspect. Supply Package and
+ExpectedInventory. It checks the retired record, Capital One evidence,
+live owner, destination conflicts and duplicate IDs without writing the
+queue. Use Windows PowerShell 5.1 for the established record serialization.
+The inventory describes only central records. It cannot clear a local hold
+or establish the absence of pending Desktop notifications.
+
+On OFFICEASSIST verify the ZIP, all 45 files and script sources independently.
+Use Invoke-Phase6T.ps1 with Operation Preflight and the verified inventory.
+It checks the local baseline, prior private evidence, marker copies and
+absence of the new pilot directory. Observe both chats passively. Leave
+an unloaded recipient untouched and report its state for review.
+
+Publication and execution require separate explicit live authorization,
+fresh OA evidence and both chats idle. After approval only, use the exact
+Publish operation on WVE and bind one Execute operation on OFFICEASSIST
+to the returned start and decision digest. The existing five-minute start
+and thirty-minute expiration limits apply. Require a matching marker, CLI
+result, durable receipt, processing event and completed no-action result.
+Keep the scheduled task disabled. No batch, invoice or backlog work is
+authorized by preparation.

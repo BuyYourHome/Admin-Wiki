@@ -1,14 +1,35 @@
 param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,[string]$Diagnostic,
-      [ValidateSet('Original','Profile','Timeout','Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift')][string]$Scenario='Original')
-$phaseO=$Scenario -in 'Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift'
+      [ValidateSet('Original','Profile','Timeout','Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline')][string]$Scenario='Original',
+      [switch]$Phase6T)
+$phaseO=$Scenario -in 'Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline'
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -or $PSVersionTable.PSVersion.Major -ne 5 -or $MyInvocation.InvocationName -eq '.'){throw 'Development host only'}
-& "$Package\Invoke-Phase6J.ps1" -ExpectedInventory $ExpectedInventory
-. "$Package\Phase6J.ps1"
+if($Phase6T){
+    if(!$phaseO -or $Diagnostic){throw 'Use an isolated 6T scenario'}
+    & "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory
+    . "$Package\Phase6T.ps1"
+    . "$Package\Phase6TChecks.ps1"
+    . "$Package\Stage-Phase6E.ps1" Verify
+    Set-StrictMode -Off
+}else{
+    if($Scenario -eq 'Deadline'){throw 'Deadline requires 6T'}
+    & "$Package\Invoke-Phase6J.ps1" -ExpectedInventory $ExpectedInventory
+    . "$Package\Phase6J.ps1"
+}
 . "$Package\media\low-token\Common.ps1"
 function Refuse([scriptblock]$Run,$Why){
     try{& $Run}catch{if($_.Exception.Message -match $Why){return};throw}
     throw "Missing refusal $Why"
+}
+if($Phase6T){
+    # Exercise the publisher's parameter validator without entering its body.
+    $meta=Get-Command "$PSScriptRoot\New-Phase6TStatus.ps1"
+    $sets=@($meta.Parameters['Operation'].Attributes|Where-Object {$_ -is [Management.Automation.ValidateSetAttribute]})
+    if($sets.Count -ne 1 -or $sets[0].IgnoreCase -or ($sets[0].ValidValues -join ',') -cne 'Inspect,Publish'){throw 'Publisher gate'}
+    foreach($op in 'verify','preflight','execute','Execute'){
+        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation $op} 'Cannot validate|Wrong host'
+    }
+    'PASS explicit operation and approval gates'
 }
 $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 . "$PSScriptRoot\Publish-Phase6J.ps1"
@@ -29,6 +50,7 @@ $base="$root\BuyYourHome\PRMessaging"
 $q="$root\queue"
 $prior="$root\prior"
 $target="$base\low-token\pilot-5de7a039"
+if($Phase6T){$target="$base\low-token\pilot-1e70318f"}
 $state="$target\state"
 $pkg="$target\low-token"
 $id=$d.id
@@ -37,6 +59,11 @@ $actor='01a09d84-a309-7591-a790-e770fcb53dee'
 New-Item -ItemType Directory -Path "$q\records","$q\.transport-owners","$prior\submissions",$base -Force|Out-Null
 $manager="$PSScriptRoot\..\Manage-ProjectRoomMessage.ps1"
 $s=Read-LtJson "$Package\pilot-status.json"
+if($Phase6T){
+    if($s.authorization.authorized_by -cne 'Pending' -or $id -cne 'test-em-invoice-1e70318f5f2645c481c8f7688759a4b9'){throw 'Unexpected draft'}
+    Refuse {Publish-SingleStatus $s $d $manager $q} 'Status draft drift'
+    $s.authorization.authorized_by='Wes' # local simulated approval only
+}
 $peer=Publish-SingleStatus $s $d $manager $q
 Refuse {Publish-SingleStatus $s $d $manager $q} 'Already exists'
 Assert-QueuedStatus $peer $d
@@ -71,11 +98,29 @@ if($Scenario -eq 'Backlog'){
         @{phase='closed';attempt_id="lt-closed-$i";message_id="test-history-$i";dispatch_id="test-history-$i"
           destination_task_id=$s.destination.task_id;payload_hash=$d.payload;outcome='NotClaimed'}
     })
-    foreach($i in 1..303){
+    $waiting=if($Phase6T){461}else{303}
+    foreach($i in 1..$waiting){
         $other=Read-LtJson "$q\records\$id.json"
         $other.message_id="test-waiting-$i";$other.dispatch_id=$other.message_id
         $other.payload.pilot_id=$other.message_id;$other.payload_hash=Get-LtPayloadHash $other
         Write-LtJson "$q\records\$($other.message_id).json" $other
+    }
+    if($Phase6T){
+        $closed=Read-LtJson "$q\records\$id.json"
+        $closed.message_id='test-retired-status';$closed.dispatch_id=$closed.message_id
+        $closed.payload.pilot_id=$closed.message_id;$closed.payload_hash=Get-LtPayloadHash $closed
+        $closed.state='Delivery Ambiguous';$closed.attempt_count=1
+        $closed.attempts=@(@{attempt_id='lt-old';outcome='DeliveryAmbiguous';completed_at_utc=[datetime]::UtcNow.AddHours(-2).ToString('o')})
+        if(!(Test-LtDestinationOutstanding $closed)){throw 'Ambiguity ignored'}
+        $closed|Add-Member administrative_closure ([pscustomobject]@{
+            schema_version=1;message_id=$closed.message_id;payload_hash=$closed.payload_hash;authorized_by='Wes'
+            disposition='ExhaustedAmbiguousUndelivered';authorization_reference='fixture';actor_project_room='PR Messaging Dispatcher'
+            actor_machine='OFFICEASSIST';actor_task_id=$actor;transport_owner_task_id=$actor;transport_owner=$owner.owner
+            transport_generation=$owner.generation;delivery_claimed=$false;business_completion_claimed=$false
+            closed_at_utc=[datetime]::UtcNow.AddMinutes(-30).ToString('o')
+        })
+        if(Test-LtDestinationOutstanding $closed){throw 'Fixture closure invalid'}
+        Write-LtJson "$q\records\$($closed.message_id).json" $closed
     }
 }
 1..35|ForEach-Object {Write-LtJson "$prior\submissions\marker-$_.json" @{fixture=$_}}
@@ -148,6 +193,7 @@ function Assert-Phase6Disabled {
                 $prefix='$env:OA_TEST_ADAPTER="yes";'
                 if($Scenario -eq 'TaskDrift'){$prefix+='$env:OA_TEST_DRIFT="yes";'}
                 if($Scenario -eq 'Slow'){$prefix+='Start-Sleep -Seconds 26;'}
+                if($Scenario -eq 'Deadline'){$prefix+='$AdapterDeadline=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+14000;'}
                 $text=$text.Replace('Assert-LtId $AttemptId',($prefix+'Assert-LtId $AttemptId'))
             }
             $text=$text.Replace("[Environment]::GetFolderPath('LocalApplicationData')","'$root'")
@@ -166,14 +212,16 @@ if($CliPath -notlike '*\fake.txt' -or $argv.Count -ne 5 -or $argv[2] -cne $Threa
 $cfg=Read-LtJson $config
 if($phaseO){
     if(![IO.File]::ReadAllText($worker).Contains('Test-PilotBudget')){throw 'Phase 6O package required'}
-    $cfg.max_tick_seconds=300
+    if($Phase6T){
+        if($cfg.max_tick_seconds -ne 300){throw 'Inherited production budget'}
+    }else{$cfg.max_tick_seconds=300}
 }
 $cfg.adapter_sha256=(Get-FileHash $cfg.adapter_path).Hash
 $cfg.manager_sha256=(Get-FileHash $cfg.manager_path).Hash
 $cfg.manager_bundle_sha256=Get-LtManagerBundleHash $bundle
 $cfg.package_sha256=Get-LtPackageHash $pkg
 Write-LtJson $config $cfg
-$env:BYH_PHASE6J=$pin
+if($Phase6T){$env:BYH_PHASE6T=$pin}else{$env:BYH_PHASE6J=$pin}
 function Run-TestWorker {
     $answer=& $worker -Mode Live -MessageId $id -ConfigPath $config | ConvertFrom-Json
     $expected=switch($Scenario){
@@ -182,6 +230,7 @@ function Run-TestWorker {
         'OuterTimeout' {'ReconciliationRequired'}
         'Malformed' {'ReconciliationRequired'}
         'TaskDrift' {'ReconciliationRequired'}
+        'Deadline' {'ReconciliationRequired'}
         default {'TickComplete'}
     }
     if($answer.status -cne $expected){throw ($answer|ConvertTo-Json -Depth 5)}
@@ -218,15 +267,17 @@ if($phaseO){
         return
     }
     if($Scenario -eq 'Backlog'){
-        if($first.diagnostics.inventory_count -ne 306 -or $first.journal_closed_skipped -ne 10352){throw 'Incomplete load'}
-        "PASS 306 records, 10352 closed entries, worker elapsed $($first.elapsed_ms) ms"
+        $expectedCount=if($Phase6T){465}else{306}
+        if($first.diagnostics.inventory_count -ne $expectedCount -or $first.journal_closed_skipped -ne 10352){throw 'Incomplete load'}
+        "PASS $expectedCount records, 10352 closed entries, worker elapsed $($first.elapsed_ms) ms"
     }
-    if($Scenario -in 'Backlog','Slow','Malformed','TaskDrift'){
+    if($Scenario -in 'Backlog','Slow','Malformed','TaskDrift','Deadline'){
         if([IO.File]::ReadAllText("$root\task-checks.txt") -cne 'xxx'){throw 'Scheduler check count'}
-        if($Scenario -eq 'TaskDrift'){
+        if($Scenario -in 'TaskDrift','Deadline'){
+            if($Phase6T -and ($targetRecord.attempts[0].outcome -cne 'Pending' -or $last.outcome -cne 'SubmissionUncertain' -or $last.submission_evidence.exit_code -ne 1)){throw 'Unexpected reconciliation'}
             if($first.submissions -or $first.adapter_attempts -ne 1 -or (Test-Path "$root\one.json") -or
                @(Get-ChildItem "$state\submissions").Count -ne 36){throw 'Scheduler drift allowed submission'}
-            'PASS final scheduler drift prevented marker creation and simulated submission'
+            "PASS $Scenario prevented marker creation and simulated submission"
             return
         }
         if($Scenario -eq 'Slow' -and $first.elapsed_ms -lt 26000){throw 'Missing delay'}
@@ -250,6 +301,11 @@ if($Scenario -in 'Timeout','OuterTimeout'){
     return
 }
 if($first.submissions -ne 1 -or $first.claims -ne 1){throw ($first|ConvertTo-Json -Depth 4)}
+if($Phase6T){
+    Assert-SubmissionFiles $cfg $last $d
+    $last.submission_evidence.queue_message_id='wrong'
+    Refuse {Assert-SubmissionFiles $cfg $last $d} 'conflicting submission'
+}
 $sent=Read-LtJson "$root\one.json"
 if($sent.thread -cne $s.destination.task_id -or !$sent.message.Contains($id)){throw 'Wrong recipient'}
 $recipient=@{ActorProjectRoom=$s.destination.project_room;ActorTaskId=$s.destination.task_id;MessageId=$id;QueuePath=$q}
