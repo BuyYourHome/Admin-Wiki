@@ -1,6 +1,6 @@
 # Pond Street electrical circuit labels
 
-Internal working record from Wes's circuit-label dictation, field identifications and breaker ratings in this Smart House conversation through 2026-12-18. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
+Internal working record from Wes's circuit-label dictation, field identifications and breaker ratings in this Smart House conversation through 2026-12-21. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
 
 Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the updated breaker-chart email he explicitly requested after adding the backyard lights. Further circuit summaries remain by request.
 
@@ -33,13 +33,23 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 | 21 | Laundry room ground-fault receptacle | Identified by Wes in later November 16 dictation. Supersedes the original pantry label. |
 | 22 | Right kitchen outlets | Identified by Wes on November 23, replacing the earlier tentative additional-kitchen-outlets label. |
 | 23 | AC compressor | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 25; pole/handle arrangement remains unverified. |
-| 24 | Hall Bath; middle switch controls the vanity light; third switch previously controlled the fan | Confirmed by Wes in the later November 16 test and reconfirmed on November 23. December 10 switch plan: first reserved for LED lights; second/middle controls the vanity light; third, previously the fan, is to be changed to two lights over the tub and one light in the water closet. Retain the fan as historical usage. The first-switch reservation and third-switch conversion are planned uses, not confirmed completed wiring. Other served lights/receptacles remain unspecified. |
+| 24 | Hall Bath | Wes confirmed the Hall Bath assignment in November. The December 21 plan assigns switch 1 to the vanity light, switch 2 to the Hall Bath and water-closet LEDs, and switch 3 to two tub can lights and one water-closet light. Switch 3 formerly controlled the fan. The water closet has two switches on separate circuits, with their individual breaker assignments still unconfirmed. |
 | 25 | AC compressor | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 23; pole/handle arrangement remains unverified. |
 | 26 | Jacuzzi tub | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. |
 | 27 | Clothes dryer | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 29; pole/handle arrangement remains unverified. |
 | 28 | No breaker | Wes explicitly reported on November 23 that no breaker occupies position 28. Do not label this as an unidentified circuit or infer an installed spare breaker. |
 | 29 | Clothes dryer | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 27; pole/handle arrangement remains unverified. |
 | 30 | Washing machine; switch in the pantry controlling two receptacles; garage receptacle by the garbage-can location | Confirmed by Wes in later November 16 dictation. Supersedes the original washing-machine label on circuit 6. He subsequently identified the pantry switch and the garage receptacle where the garbage can goes. Whether that garage receptacle is one of the two pantry-switch-controlled receptacles was not specified. |
+
+## Hall Bath switch plan — 2026-12-21
+
+Wes revised the planned three-gang Hall Bath switch assignments on circuit 24. The water closet will also have two switches on different circuits. Their individual breaker numbers are still open.
+
+| Hall Bath switch position | Planned use |
+| --- | --- |
+| 1 | Vanity light. |
+| 2 (middle) | Hall Bath and water-closet LED lights. |
+| 3 | Two can lights over the tub and one light in the water closet. Previously controlled the fan. |
 
 ## Circuit detail intake — 2026-12-10
 
@@ -85,7 +95,9 @@ Wes dictated ratings for the label sheet. Each grouped rating applies to the rep
 
 ### Current printable labels
 
-[December 18 label sheet, revision 4](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261218-v4/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-18-v4.pdf>) gives circuit 12 its permanent Master Bedroom label. Circuit 6 is listed as Master Bath. Circuit 18 retains “Previous center wall of kitchen” and “Repurpose to master bedroom” in red for the planned use. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. Ratings and paired positions follow the December 16 dictation.
+[December 21 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261221/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-21.pdf>) includes the revised Circuit 24 switch plan and the separate water-closet circuits. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. Ratings and paired positions follow the December 16 dictation.
+
+The [December 18 label sheet, revision 4](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261218-v4/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-18-v4.pdf>) assigned circuit 12 permanently to the Master Bedroom, retained Master Bath on circuit 6, and showed the planned repurposing of circuit 18 in red.
 
 One actual-size color copy of the [December 17 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261217/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-17.pdf>) was submitted to the configured default printer, Xante EnVite (Copy 1), on December 17 at 2:04 PM Eastern. Windows accepted the job and the subsequent queue was empty with normal printer status. Physical paper output remains unverified. The receipt is in `circuit-labels-20261217/tmp/pdfs/print-receipt.json` under the visualization output root. The PDF SHA-256 is `0860cc570aa8632eda7939bb3d05fd7b10e646bfe18a9fcd5ec20dfd02ac0f93`.
 
