@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,[string]$Diagnostic,
       [ValidateSet('Original','Profile','Timeout','Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline')][string]$Scenario='Original',
-      [switch]$Phase6T)
+      [switch]$Phase6T,[switch]$Phase6X)
+if($Phase6X){$Phase6T=$true}
 $phaseO=$Scenario -in 'Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline'
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -or $PSVersionTable.PSVersion.Major -ne 5 -or $MyInvocation.InvocationName -eq '.'){throw 'Development host only'}
@@ -11,6 +12,11 @@ if($Phase6T){
     . "$Package\Phase6TChecks.ps1"
     . "$Package\Stage-Phase6E.ps1" Verify
     Set-StrictMode -Off
+    if($Phase6X){
+        . "$Package\Phase6X-Readback.ps1"
+        $launcher=[IO.File]::ReadAllText("$Package\Invoke-Phase6T.ps1")
+        if(!$launcher.Contains('Wait-PilotConfirmation $recordPath $decision $attempt')){throw 'Missing confirmation integration'}
+    }
 }else{
     if($Scenario -eq 'Deadline'){throw 'Deadline requires 6T'}
     & "$Package\Invoke-Phase6J.ps1" -ExpectedInventory $ExpectedInventory
@@ -27,7 +33,11 @@ if($Phase6T){
     $sets=@($meta.Parameters['Operation'].Attributes|Where-Object {$_ -is [Management.Automation.ValidateSetAttribute]})
     if($sets.Count -ne 1 -or $sets[0].IgnoreCase -or ($sets[0].ValidValues -join ',') -cne 'Inspect,Publish'){throw 'Publisher gate'}
     foreach($op in 'verify','preflight','execute','Execute'){
-        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation $op} 'Cannot validate|Wrong host'
+        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation $op} 'Cannot validate|Wrong host|ReadbackFixtureOnly'
+    }
+    if($Phase6X){
+        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation Preflight} 'ReadbackFixtureOnly'
+        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation Execute} 'ReadbackFixtureOnly'
     }
     'PASS explicit operation and approval gates'
 }
@@ -309,11 +319,22 @@ if($Phase6T){
 $sent=Read-LtJson "$root\one.json"
 if($sent.thread -cne $s.destination.task_id -or !$sent.message.Contains($id)){throw 'Wrong recipient'}
 $recipient=@{ActorProjectRoom=$s.destination.project_room;ActorTaskId=$s.destination.task_id;MessageId=$id;QueuePath=$q}
+if($Phase6X){
+    $recordPath="$q\records\$id.json"
+    $pendingJson=[IO.File]::ReadAllText($recordPath)
+}
 & $manager -Action Accept @recipient | Out-Null
+if($Phase6X){$acceptedJson=[IO.File]::ReadAllText($recordPath)}
 & $manager -Action StartProcessing @recipient | Out-Null
+if($Phase6X){$processingJson=[IO.File]::ReadAllText($recordPath)}
 $result=@{pilot_id=$id;business_action_performed=$false}|ConvertTo-Json -Compress
 $final=& $manager -Action Complete @recipient -ResultJson $result | ConvertFrom-Json
 Assert-FinalStatus $final $d $sent.attempt
+if($Phase6X){
+    & "$PSScriptRoot\Test-Phase6X.ps1" -Path $recordPath -Decision $d -Attempt $sent.attempt -StatePath $state -Scratch $root -Pending $pendingJson -Accepted $acceptedJson -Processing $processingJson
+    # Preserve the submitted journal. The legacy fixture below exercises a separate worker restart.
+    return
+}
 Refuse {Assert-QueuedStatus $final $d} 'already used'
 $final.result.data.business_action_performed=$true
 Refuse {Assert-FinalStatus $final $d $sent.attempt} 'Unverified'

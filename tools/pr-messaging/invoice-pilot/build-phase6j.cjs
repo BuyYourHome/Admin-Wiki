@@ -3,7 +3,8 @@ const fs=require('node:fs'), path=require('node:path'), crypto=require('node:cry
 const {execFileSync}=require('node:child_process')
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex')
 const out=path.resolve(process.argv[2])
-const phaseT=process.argv[3]==='--phase6t' ? require('./phase6t.cjs') : null
+const readbackFixture=process.argv[3]==='--phase6x-fixture'
+const phaseT=readbackFixture||process.argv[3]==='--phase6t' ? require('./phase6t.cjs') : null
 const phaseO=phaseT||process.argv[3]==='--phase6o-fixture'
 const profile=phaseO||process.argv[3]==='--phase6n-fixture'
 if(process.argv[3]&&!profile)throw Error('Unknown build option')
@@ -16,7 +17,7 @@ const once=(s,a,b)=>{if(s.split(a).length!==2)throw Error('Unexpected layout '+a
 const installer=read('Install-Phase6G.ps1')
 if(sha(installer)!=='98c0335fd87dbb449a5bdf3ab86e2b4379ac049920554717ba5b8c00cb8a0628')throw Error('Preflight source drift')
 write('BaselineChecks.ps1',installer.slice(installer.indexOf('function Assert-ProfileTrust'),installer.indexOf('function Invoke-ReleaseChange')))
-if(phaseT)phaseT.prepare(read,write,once,sha)
+if(phaseT)phaseT.prepare(read,write,once,sha,readbackFixture)
 else for(const n of ['Phase6J.ps1','Invoke-Phase6J.ps1','pilot-status.json'])write(n,read(n))
 const exec=path.join(out,'templates')
 fs.cpSync(path.join(out,'media'),exec,{recursive:true,force:false,errorOnExist:true})
@@ -26,7 +27,7 @@ for(const n of names){
   const file=path.join(exec,n)
   let s=fs.readFileSync(file,'utf8')
   if(entry.includes(n)){
-    if(profile&&!phaseT)s=once(s,"throw 'UnboundReviewMedia'", "throw 'UnboundReviewMedia'\nif($env:BYH_PHASE6N_FIXTURE -cne 'local-only' -or $env:LOCALAPPDATA -cne $env:TEMP -or $env:TEMP -notmatch 'phase6j-[a-f0-9]{32}\\.tmp$'){throw 'FixtureOnly'}")
+    if(profile&&(!phaseT||readbackFixture))s=once(s,"throw 'UnboundReviewMedia'", "throw 'UnboundReviewMedia'\nif($env:BYH_PHASE6N_FIXTURE -cne 'local-only' -or $env:LOCALAPPDATA -cne $env:TEMP -or $env:TEMP -notmatch 'phase6j-[a-f0-9]{32}\\.tmp$'){throw 'FixtureOnly'}")
     s=once(s,"throw 'UnboundReviewMedia'", "throw 'UnboundPhase6J'")
   }
   if(n===entry[0]){
@@ -63,7 +64,7 @@ for(const n of names){
   }
   if(n.endsWith('/Manager.Extensions.ps1'))s=once(s,"if($same.Count -and ($same.Count -ne 1", "if(!$same.Count){throw 'PilotPlanRequired'}\n        if($same.Count -and ($same.Count -ne 1")
   if(phaseO)s=require('./phase6o.cjs')(n,s,once,read)
-  if(phaseT)s=phaseT.template(n,s,once,entry)
+  if(phaseT)s=phaseT.template(n,s,once,entry,readbackFixture)
   if(s!==fs.readFileSync(file,'utf8'))fs.writeFileSync(file,s)
 }
 const index=names.map(n=>sha(fs.readFileSync(path.join(exec,n)))+'  '+n+'\n').join('')

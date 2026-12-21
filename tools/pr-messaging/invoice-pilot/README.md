@@ -313,3 +313,43 @@ and thirty-minute expiration limits apply. Require a matching marker, CLI
 result, durable receipt, processing event and completed no-action result.
 Keep the scheduled task disabled. No batch, invoice or backlog work is
 authorized by preparation.
+
+## Phase 6X offline confirmation tests
+
+Phase 6W verified delivery and completion of the one Phase 6V test even
+though its launcher could not read the central record immediately after
+submission. The reason for the access denial remains unknown. Preserve the
+private journal and never republish or replay that test.
+
+The offline launcher checks the queue acknowledgment, marker and CLI result
+before entering the confirmation loop. Only the read of that message's
+central JSON file can retry. Access denied, sharing violation and lock
+violation share three retries across the entire check, after 1, 2 and 4
+seconds. A valid intermediate record keeps the normal two-second poll
+interval. The original 120-second window covers both kinds of wait. A
+synchronous Windows read can finish late. The loop rejects late results
+and starts no more reads after the deadline.
+
+Each valid snapshot must match the same message, payload, destination,
+attempt and lifecycle. Preserve observed receipt and event history across
+polls. Compare timestamp precision by UTC instant without changing the
+record used for receipt or result fingerprints. A missing record, invalid
+JSON, conflicting evidence or other read error stops the check immediately.
+If confirmation fails, reconcile the original attempt read-only. Never
+repeat a claim, launch or submission to obtain a receipt.
+
+Build a disposable tree on WVE from this directory with
+`node build-phase6j.cjs <fresh-external-directory> --phase6x-fixture`.
+Use the reported manifest SHA-256 for `ExpectedInventory`. In a fresh
+Windows PowerShell 5.1 process per scenario, run
+`./Test-Phase6J.ps1 -Phase6X -Scenario Backlog -Package <directory> -ExpectedInventory <digest>`.
+Repeat for Slow, Deadline, Deferred, LateClaim, OuterTimeout, Malformed
+and TaskDrift. Backlog and Slow exercise the confirmation function against
+local manager records, a real Windows file lock and simulated failures.
+They compare all local fixture file hashes before and after readback.
+The other scenarios check that earlier failures still stop the worker.
+
+The fixture launcher permits only Verify. Preflight and Execute are
+blocked. The harness uses local scratch paths and a simulated CLI. The
+original Phase 6T build remains unchanged. No live pilot, installation,
+schedule change or release of a business hold is authorized here.

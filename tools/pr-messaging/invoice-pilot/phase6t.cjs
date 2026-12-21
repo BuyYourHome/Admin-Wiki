@@ -9,7 +9,7 @@ function rename(s){
   return s.replaceAll('Phase6J','Phase6T').replaceAll('PHASE6J','PHASE6T')
     .replaceAll('pilot-5de7a039','pilot-1e70318f')
 }
-exports.prepare=function(read,write,once,sha){
+exports.prepare=function(read,write,once,sha,readbackFixture=false){
   // The review copy has no authorization. Bind the prospective hash separately.
   const draft=JSON.parse(once(read('pilot-status.json'),old,id))
   if(draft.authorization.authorized_by!=='Wes'||sha(JSON.stringify(draft))!==hash)throw Error('Payload drift')
@@ -36,9 +36,25 @@ exports.prepare=function(read,write,once,sha){
     '        $attempt=$entry[0].attempt_id\n        Assert-SubmissionFiles $cfg $entry[0] $decision')
   launcher=once(launcher,'        Assert-FinalStatus $r $decision $attempt',
     '        Assert-FinalStatus $r $decision $attempt\n        Assert-PriorClosure $queue')
+  if(readbackFixture){
+    // Only Verify can run. Exercise the same confirmation function directly
+    // with disposable local records from the offline worker/recipient tests.
+    launcher=once(launcher,"if($env:COMPUTERNAME -cne 'OFFICEASSIST'",
+      "throw 'ReadbackFixtureOnly'\nif($env:COMPUTERNAME -cne 'OFFICEASSIST'")
+    const start=launcher.indexOf('        $deadline=[DateTimeOffset]::UtcNow.AddSeconds(120)')
+    const end=launcher.indexOf('        Assert-PriorClosure $queue',start)
+    if(start<launcher.indexOf('        Assert-SubmissionFiles ')||start<0||end<=start)throw Error('Polling layout drift')
+    launcher=once(launcher,launcher.slice(start,end),
+      '        $confirmation=Wait-PilotConfirmation $recordPath $decision $attempt\n        $r=$confirmation.record\n')
+    launcher=once(launcher,'            state=$r.state;receipt=',
+      '            reads=$confirmation.reads;read_errors=$confirmation.read_errors\n            state=$r.state;receipt=')
+    write('Phase6X-Readback.ps1',read('Phase6X-Readback.ps1'))
+    launcher=once(launcher,'. "$PSScriptRoot\\Phase6T.ps1"',
+      '. "$PSScriptRoot\\Phase6T.ps1"\n. "$PSScriptRoot\\Phase6X-Readback.ps1"')
+  }
   write('Invoke-Phase6T.ps1',launcher)
 }
-exports.template=function(name,s,once,entry){
+exports.template=function(name,s,once,entry,readbackFixture=false){
   s=rename(s)
   if(name.endsWith('/Common.ps1')){
     s=once(once(s,old,id),oldHash,hash)
@@ -67,6 +83,6 @@ exports.template=function(name,s,once,entry){
       "    if($TimeoutSeconds -ne 10 -or $remaining -gt 60000 -or $remaining -lt 15000){throw 'AdapterDeadline'}\n"+
       '    New-LtCanarySubmissionMarker $marker ')
   }
-  if(s.includes(old)||s.includes(oldHash)||s.includes('FixtureOnly'))throw Error('Stale template '+name)
+  if(s.includes(old)||s.includes(oldHash)||s.includes('FixtureOnly')!==(readbackFixture&&entry.includes(name)))throw Error('Stale template '+name)
   return s
 }
