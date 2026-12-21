@@ -21,7 +21,7 @@ A separate reviewer uses an independently verified copy of `Verify-Phase7D.ps1` 
 
 - Keep the current task disabled. Confirm no active instance, unknown process or competing maintenance operation. Compare the actual exported XML and original installation proofs against independently preserved evidence. The generated fixture covers the observed settings. It cannot certify the complete registered XML or Windows registration behavior.
 - Compare CLI registration, signer, file identity, bytes, version and digest again immediately before switching. Verify all destination pins. Check the original evidence and candidate tree against the reviewed plan. A concurrent change stops selection.
-- The model keeps the one-minute interval and `IgnoreNew`. A 360-second tick plus 30 seconds of margin requires 390 seconds. The original 55-second limit fails. The original trigger override is unknown. The rehearsal sets both proposed limits explicitly to 390 seconds and stays disabled.
+- The synthetic model keeps the one-minute interval and `IgnoreNew`. A 360-second tick plus 30 seconds of margin requires 390 seconds. The original 55-second limit fails. The two explicit limits in this fixture are for regression testing only. Follow [Phase 7F](Phase7F.md) for the actual OFFICEASSIST export, which uses the unified engine and omits a trigger override.
 - Restore only the exact disabled predecessor from verified evidence. The simulated rollback tolerates a damaged successor and an unavailable replacement CLI. Restoring the old task still leaves its missing CLI unresolved. A task rollback never rolls back delivery.
 
 ## Invoice Entry review

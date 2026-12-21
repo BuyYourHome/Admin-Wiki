@@ -1,11 +1,15 @@
 #requires -Version 5.1
 # Offline WVE only. Every write is to a unique local synthetic installation.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ZipPath,[Parameter(Mandatory)][string]$ExpectedSha256)
+param([Parameter(Mandatory)][string]$ZipPath,[Parameter(Mandatory)][string]$ExpectedSha256,
+      [ValidateNotNullOrEmpty()][string]$ExactExportPath)
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -cne 'WES-VIDEOEDITOR' -or $PSVersionTable.PSVersion.Major -ne 5 -or
    $MyInvocation.InvocationName -eq '.' -or $ZipPath -notmatch '^[a-z]:\\'){throw 'Dedicated WVE Windows PowerShell only'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+if($ExactExportPath -and $ExpectedSha256 -ine 'B120EA0CA108FC214D98D1FA2893024EA8C45FEC9D0DF34F5A671E474C15E3BB'){
+    throw 'Phase 7F requires the exact reviewed Phase 7D archive'
+}
 $enc=[Text.UTF8Encoding]::new($false,$true)
 $lab=Join-Path (Split-Path -Parent $ZipPath) ('lab-'+[guid]::NewGuid().ToString('N').Substring(0,12)+'.tmp')
 if($lab -notmatch '^[a-z]:\\' -or [IO.DriveInfo]::new($lab.Substring(0,1)).DriveType -ne 'Fixed'){throw 'Local disk only'}
@@ -140,6 +144,7 @@ $review=Read-LtJson "$reviewPath\Review.json"
 if($review.transition -ine (Digest "$reviewPath\Transition.ps1")){throw 'Transition pin mismatch'}
 $manifests=@(Get-LtManifestSnapshot "$prior\manifests\$($review.manifest_set)" $review.manifest_set)
 
+if($ExactExportPath){'Phase 7D synthetic regression only. The two-limit fixture is incompatible with the Phase 7E-R export.'}
 foreach($part in 'Task','Recovery'){
     & "$PSScriptRoot\Test-Phase7D$part.ps1" -ModulePath "$outer\Phase7D-$part.ps1"
 }
@@ -337,6 +342,13 @@ try{
     'PASS Paired and single evidence drift, queue changes, marker changes, active and unknown processes rejected.'
 
     $change=Read-FixtureChange Select
+    # Optional Phase 7F sidecar. The 7D fixture still has synthetic paths,
+    # principal and limits. Only its release checks are reused for the export.
+    if($ExactExportPath){
+        . "$PSScriptRoot\Phase7F-Task.ps1"
+        . "$PSScriptRoot\Test-Phase7F.ps1"
+        Start-Phase7FRehearsal $ExactExportPath
+    }
     Write-FixtureChange $change
     if((Read-TaskMarkers) -ceq $expected.task_markers){throw 'Task snapshot did not change'}
     Reject TaskChanged $select
@@ -349,6 +361,7 @@ try{
     $plan=$null;$json=$null;$proposal=$null
     $store.status='Missing'
     TextFile "$next\low-token\fixture-damage.txt" 'unexpected'
+    if($ExactExportPath){Complete-Phase7FRehearsal $ExactExportPath}
     Write-FixtureChange (Read-FixtureChange Rollback)
     Assert-LabDisabled
     Reject TaskChanged {Read-FixtureChange Rollback}
@@ -359,5 +372,6 @@ try{
        (Get-Phase7DRecoveryDigest $fixture) -cne $expected.recovery){throw 'Preservation failure'}
     'PASS Disabled selection and rollback, including damaged successor and unavailable CLI. Original task and 36 markers restored.'
     'PASS Both holds, predecessor files, production journal and three private pilot snapshots preserved in the lab.'
+    if($ExactExportPath){'PASS Phase 7F. Exact export restored. Offline review only.'}
 }finally{foreach($handle in $locks){$handle.Dispose()}}
 'PASS Offline Phase 7D. No scheduler, live queue, installed release, worker, adapter or Codex CLI used.'
