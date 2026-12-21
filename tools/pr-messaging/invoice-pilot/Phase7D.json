@@ -1,0 +1,29 @@
+{
+  "scope": "OfflineReviewOnly",
+  "approved": false,
+  "enabled": false,
+  "dispatch_allowed": false,
+  "release_allowed": false,
+  "replay_allowed": false,
+  "source": "0.4.15",
+  "target": "0.4.16",
+  "review_sha256": "D5515E7405F4CC58977CC13AD5993F09547C4E478AC1DBFAC280006D98B31524",
+  "task_seconds": 390,
+  "trigger_seconds": 390,
+  "tick_seconds": 360,
+  "interval_seconds": 60,
+  "overlap": "IgnoreNew",
+  "cli": {
+    "package": "OpenAI.Codex_26.1215.5372.0_x64__2p2nqsd0c76g0",
+    "sha256": "EEC68E349BE489DAE916A63C8D63DED1E5ED4467D8938672F48FD8FCD3F47E57",
+    "signer": "1D47A8C0157255558C70884B5C748AE544424FAC",
+    "bytes": 405880112,
+    "version": "codex-cli 0.179.0-alpha.5.1"
+  },
+  "candidate": {
+    "package_sha256": "7212dc5f0d71bad838678ecd2de620c08e7ea64f75dab9439f3b716279b830e1",
+    "manager_bundle_sha256": "599eb77d7e9677b4d8489834a8c2ab28eec7a604aa6520fa0cce04b1640329a6",
+    "manager_sha256": "6D47012860983918667D55EF886EC6B5A94F46997E1A7AFF52831691B2E41CEA",
+    "adapter_sha256": "9F676C082C3EAA7398D3CE63A03A81139812BDF6302F8B867056A27E654CF5C2"
+  }
+}
