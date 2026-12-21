@@ -4,10 +4,15 @@
 param([string]$Path,$Decision,[string]$Attempt,[string]$StatePath,[string]$Scratch,
       [string]$Pending,[string]$Accepted,[string]$Processing)
 $ErrorActionPreference='Stop'
+$pilot=switch -CaseSensitive ($Decision.id){
+    'test-em-invoice-1e70318f5f2645c481c8f7688759a4b9' {'pilot-1e70318f'}
+    'test-em-invoice-867cd6f047c34273a54e294bf9d9da38' {'pilot-867cd6f0'}
+    default {throw 'Unknown readback fixture'}
+}
 if($Scratch -notmatch '^[A-Za-z]:\\.+\\phase6j-[a-f0-9]{32}\.tmp$' -or
    $Scratch -cne $env:TEMP -or $env:LOCALAPPDATA -cne $Scratch -or $env:BYH_PHASE6N_FIXTURE -cne 'local-only' -or
    $Path -cne "$Scratch\queue\records\$($Decision.id).json" -or
-   $StatePath -cne "$Scratch\BuyYourHome\PRMessaging\low-token\pilot-1e70318f\state"){throw 'Local fixture only'}
+   $StatePath -cne "$Scratch\BuyYourHome\PRMessaging\low-token\$pilot\state"){throw 'Local fixture only'}
 $finalJson=[IO.File]::ReadAllText($Path)
 function Get-EvidenceSnapshot {
     $snapshot=@(foreach($file in Get-ChildItem -LiteralPath $Scratch -Recurse -File -Force | Sort-Object FullName){

@@ -353,3 +353,35 @@ The fixture launcher permits only Verify. Preflight and Execute are
 blocked. The harness uses local scratch paths and a simulated CLI. The
 original Phase 6T build remains unchanged. No live pilot, installation,
 schedule change or release of a business hold is authorized here.
+
+## Phase 6Y independent local preflight
+
+The new proposal is `test-em-invoice-867cd6f047c34273a54e294bf9d9da38`.
+The Phase 6T and 6V identifiers refer to the same completed test. Leave
+its private journal submitted and preserve the earlier retired attempt.
+Use the two builds below in separate fresh directories outside the wiki.
+
+* Build the local simulation with `node build-phase6j.cjs <fixture> --phase6y-fixture`.
+  Run the eight Phase 6X scenarios with `-Phase6Y`, the fixture directory
+  and its own manifest digest. Never send the simulation tree to OA.
+* Build the OA review tree with `node build-phase6j.cjs <review> --phase6y`.
+  Only this tree belongs in the ZIP. It contains the reviewed Phase 6X
+  reader, a pending status draft, guarded templates and a launcher with
+  only Verify and Preflight. It omits the binding functions and live path.
+  Archive the 46 files at the root with their relative paths intact.
+
+Use Windows PowerShell 5.1 on WVE. Test the extracted review tree with
+`Test-Phase6Y.ps1 -Package <extracted> -ExpectedInventory <review digest>`.
+The evidence tests use simulated local files. Run `Inspect-Phase6Y.ps1`
+with those same arguments for a separate read-only check of the WVE
+owner, prior retirement, prior completion, held record, candidate identity
+and central destination conflicts. This check has no publish operation.
+
+On OA independently verify the ZIP and every extracted file. Inspect
+the scripts before running `Invoke-Phase6Y.ps1 -Operation Preflight` once
+with the expected review inventory. Check the unchanged installed
+baseline, disabled task, original 36 markers, both prior private pilots
+and absence of `pilot-867cd6f0`. Return the four private Phase 6V file
+digests for future comparison. They are distinct from the four central
+Phase 6W digests. Report both chats' states passively. Stop for review
+without activation, submission, a new pilot directory or changes to holds.

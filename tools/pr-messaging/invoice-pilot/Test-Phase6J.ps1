@@ -1,20 +1,23 @@
 param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ExpectedInventory,[string]$Diagnostic,
       [ValidateSet('Original','Profile','Timeout','Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline')][string]$Scenario='Original',
-      [switch]$Phase6T,[switch]$Phase6X)
+      [switch]$Phase6T,[switch]$Phase6X,[switch]$Phase6Y)
+if($Phase6Y){$Phase6X=$true}
 if($Phase6X){$Phase6T=$true}
 $phaseO=$Scenario -in 'Backlog','OuterTimeout','LateClaim','Deferred','Malformed','Slow','TaskDrift','Deadline'
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -ieq 'OFFICEASSIST' -or $PSVersionTable.PSVersion.Major -ne 5 -or $MyInvocation.InvocationName -eq '.'){throw 'Development host only'}
 if($Phase6T){
     if(!$phaseO -or $Diagnostic){throw 'Use an isolated 6T scenario'}
-    & "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory
-    . "$Package\Phase6T.ps1"
-    . "$Package\Phase6TChecks.ps1"
+    $label=if($Phase6Y){'Phase6Y'}else{'Phase6T'}
+    $invoke="$Package\Invoke-$label.ps1"
+    & $invoke -ExpectedInventory $ExpectedInventory
+    . "$Package\$label.ps1"
+    . "$Package\$($label)Checks.ps1"
     . "$Package\Stage-Phase6E.ps1" Verify
     Set-StrictMode -Off
     if($Phase6X){
         . "$Package\Phase6X-Readback.ps1"
-        $launcher=[IO.File]::ReadAllText("$Package\Invoke-Phase6T.ps1")
+        $launcher=[IO.File]::ReadAllText($invoke)
         if(!$launcher.Contains('Wait-PilotConfirmation $recordPath $decision $attempt')){throw 'Missing confirmation integration'}
     }
 }else{
@@ -33,11 +36,11 @@ if($Phase6T){
     $sets=@($meta.Parameters['Operation'].Attributes|Where-Object {$_ -is [Management.Automation.ValidateSetAttribute]})
     if($sets.Count -ne 1 -or $sets[0].IgnoreCase -or ($sets[0].ValidValues -join ',') -cne 'Inspect,Publish'){throw 'Publisher gate'}
     foreach($op in 'verify','preflight','execute','Execute'){
-        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation $op} 'Cannot validate|Wrong host|ReadbackFixtureOnly'
+        Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation $op} 'Cannot validate|Wrong host|ReadbackFixtureOnly'
     }
     if($Phase6X){
-        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation Preflight} 'ReadbackFixtureOnly'
-        Refuse {& "$Package\Invoke-Phase6T.ps1" -ExpectedInventory $ExpectedInventory -Operation Execute} 'ReadbackFixtureOnly'
+        Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation Preflight} 'ReadbackFixtureOnly'
+        Refuse {& $invoke -ExpectedInventory $ExpectedInventory -Operation Execute} 'ReadbackFixtureOnly'
     }
     'PASS explicit operation and approval gates'
 }
@@ -60,7 +63,8 @@ $base="$root\BuyYourHome\PRMessaging"
 $q="$root\queue"
 $prior="$root\prior"
 $target="$base\low-token\pilot-5de7a039"
-if($Phase6T){$target="$base\low-token\pilot-1e70318f"}
+if($Phase6Y){$target="$base\low-token\pilot-867cd6f0"}
+elseif($Phase6T){$target="$base\low-token\pilot-1e70318f"}
 $state="$target\state"
 $pkg="$target\low-token"
 $id=$d.id
@@ -70,7 +74,8 @@ New-Item -ItemType Directory -Path "$q\records","$q\.transport-owners","$prior\s
 $manager="$PSScriptRoot\..\Manage-ProjectRoomMessage.ps1"
 $s=Read-LtJson "$Package\pilot-status.json"
 if($Phase6T){
-    if($s.authorization.authorized_by -cne 'Pending' -or $id -cne 'test-em-invoice-1e70318f5f2645c481c8f7688759a4b9'){throw 'Unexpected draft'}
+    $expectedId=if($Phase6Y){'test-em-invoice-867cd6f047c34273a54e294bf9d9da38'}else{'test-em-invoice-1e70318f5f2645c481c8f7688759a4b9'}
+    if($s.authorization.authorized_by -cne 'Pending' -or $id -cne $expectedId){throw 'Unexpected draft'}
     Refuse {Publish-SingleStatus $s $d $manager $q} 'Status draft drift'
     $s.authorization.authorized_by='Wes' # local simulated approval only
 }
@@ -231,7 +236,7 @@ $cfg.manager_sha256=(Get-FileHash $cfg.manager_path).Hash
 $cfg.manager_bundle_sha256=Get-LtManagerBundleHash $bundle
 $cfg.package_sha256=Get-LtPackageHash $pkg
 Write-LtJson $config $cfg
-if($Phase6T){$env:BYH_PHASE6T=$pin}else{$env:BYH_PHASE6J=$pin}
+if($Phase6Y){$env:BYH_PHASE6Y=$pin}elseif($Phase6T){$env:BYH_PHASE6T=$pin}else{$env:BYH_PHASE6J=$pin}
 function Run-TestWorker {
     $answer=& $worker -Mode Live -MessageId $id -ConfigPath $config | ConvertFrom-Json
     $expected=switch($Scenario){

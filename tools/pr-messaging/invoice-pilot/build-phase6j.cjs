@@ -3,8 +3,11 @@ const fs=require('node:fs'), path=require('node:path'), crypto=require('node:cry
 const {execFileSync}=require('node:child_process')
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex')
 const out=path.resolve(process.argv[2])
-const readbackFixture=process.argv[3]==='--phase6x-fixture'
-const phaseT=readbackFixture||process.argv[3]==='--phase6t' ? require('./phase6t.cjs') : null
+const option=process.argv[3]
+const readbackFixture=option==='--phase6x-fixture'||option==='--phase6y-fixture'
+const phaseY=option==='--phase6y'||option==='--phase6y-fixture'
+const phaseT=phaseY ? require('./phase6y.cjs') :
+  readbackFixture||option==='--phase6t' ? require('./phase6t.cjs') : null
 const phaseO=phaseT||process.argv[3]==='--phase6o-fixture'
 const profile=phaseO||process.argv[3]==='--phase6n-fixture'
 if(process.argv[3]&&!profile)throw Error('Unknown build option')
