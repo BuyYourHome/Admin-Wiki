@@ -33,9 +33,9 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 | 21 | Laundry room ground-fault receptacle | Identified by Wes in later November 16 dictation. Supersedes the original pantry label. |
 | 22 | Right kitchen outlets | Identified by Wes on November 23, replacing the earlier tentative additional-kitchen-outlets label. |
 | 23 | AC compressor | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 25; pole/handle arrangement remains unverified. |
-| 24 | Hall Bath | Wes confirmed the Hall Bath assignment in November. The December 21 plan assigns switch 1 to the vanity light, switch 2 to the Hall Bath and water-closet LEDs, and switch 3 to two tub can lights and one water-closet light. Switch 3 formerly controlled the fan. The water closet has two switches on separate circuits, with their individual breaker assignments still unconfirmed. |
+| 24 | Hall Bath; Hall Bath water-closet fan | Wes confirmed the Hall Bath assignment in November. The December 21 plan assigns the three-gang Hall Bath switches to the vanity light, the Hall Bath and water-closet LEDs, and two tub can lights plus one water-closet light. Switch 3 formerly controlled the fan. A separate switch inside the Hall Bath water closet will control its fan on circuit 24. |
 | 25 | AC compressor | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 23; pole/handle arrangement remains unverified. |
-| 26 | Jacuzzi tub | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. |
+| 26 | Jacuzzi tub | Confirmed by Wes on November 23. On December 21 Wes identified the planned Jacuzzi tub switch inside the Hall Bath water closet as circuit 26. |
 | 27 | Clothes dryer | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 29; pole/handle arrangement remains unverified. |
 | 28 | No breaker | Wes explicitly reported on November 23 that no breaker occupies position 28. Do not label this as an unidentified circuit or infer an installed spare breaker. |
 | 29 | Clothes dryer | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 27; pole/handle arrangement remains unverified. |
@@ -43,13 +43,20 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 
 ## Hall Bath switch plan — 2026-12-21
 
-Wes revised the planned three-gang Hall Bath switch assignments on circuit 24. The water closet will also have two switches on different circuits. Their individual breaker numbers are still open.
+Wes revised the planned three-gang Hall Bath switch assignments on circuit 24. The water-closet lights in this plan are for the Hall Bath water closet.
 
 | Hall Bath switch position | Planned use |
 | --- | --- |
 | 1 | Vanity light. |
 | 2 (middle) | Hall Bath and water-closet LED lights. |
 | 3 | Two can lights over the tub and one light in the water closet. Previously controlled the fan. |
+
+Two additional switches are planned inside the Hall Bath water closet.
+
+| Circuit | Planned use |
+| --- | --- |
+| 24 | Hall Bath water-closet fan. |
+| 26 | Jacuzzi tub. |
 
 ## Circuit detail intake — 2026-12-10
 
@@ -95,7 +102,7 @@ Wes dictated ratings for the label sheet. Each grouped rating applies to the rep
 
 ### Current printable labels
 
-[December 21 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261221/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-21.pdf>) includes the revised Circuit 24 switch plan and the separate water-closet circuits. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. Ratings and paired positions follow the December 16 dictation.
+[December 21 label sheet, revision 2](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261221-v2/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-21-v2.pdf>) includes the Circuit 24 light-switch plan and the two switches inside the Hall Bath water closet. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. Ratings and paired positions follow the December 16 dictation.
 
 The [December 18 label sheet, revision 4](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261218-v4/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-18-v4.pdf>) assigned circuit 12 permanently to the Master Bedroom, retained Master Bath on circuit 6, and showed the planned repurposing of circuit 18 in red.
 
