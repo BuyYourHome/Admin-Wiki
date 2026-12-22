@@ -89,7 +89,7 @@ Use [[Agent Unit Standard]] for the standard package behind an agent-like operat
 
 ## PR Messaging Dispatcher
 
-- Temporary follow-up **Start messaging consolidation when Invoice Entry finishes** (`c2057f5e-c700-424b-bbbe-580a4cdd8eec`) runs in the existing WES-VIDEOEDITOR chat every five minutes on this device. It checks the current Invoice Entry run read-only. Once the owner finishes or explicitly sets aside the remaining exceptions, retire the follow-up and begin the approved consolidation. Later arrivals stay outside this check. It has no dispatch, retry or invoice role. The legacy dispatcher heartbeat remains paused.
+- Retired **Start messaging consolidation when Invoice Entry finishes** on December 22, 2026 after verifying the run ended. The temporary check was deleted. The legacy dispatcher heartbeat remains paused.
 
 - Individual deferrals (2026-12-22) use the existing central status history and the owning room's review in `tools\pr-messaging\ProjectRoomDeferrals.psm1`. Dashboard reads the same attention snapshot. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]]. No new worker, queue or schedule. Source changes do not establish rollout.
 - OFFICEASSIST was last verified with 0.4.16 selected, scheduling disabled and the Invoice Entry and Doc Scan holds intact. Earlier activation descriptions below describe previous deployments.
