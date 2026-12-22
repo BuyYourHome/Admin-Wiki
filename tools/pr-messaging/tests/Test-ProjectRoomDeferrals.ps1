@@ -77,12 +77,27 @@ try {
     $wrong.receipt.payload_hash = '0'*64
     $badPlan = Get-PrWorkPlan -Records @($wrong) -ProjectRoom $room -TaskId $thread -Machine $env:COMPUTERNAME
     Assert-Case (!$badPlan.next_for_review -and $badPlan.deferred_or_protected[0].reason -eq 'Evidence') 'invalid receipt excluded'
+    $turn = [guid]::NewGuid()
+    $request = @{OwnerTurn=$turn; ReviewToken=$mark.resume_token; EvidenceReviewed=$true}
+    Assert-Refused { Set-PrWorkDeferral @binding @request -ReviewAction 'Dismiss' } 'Verify the owner'
+    $note = Set-PrWorkDeferral @binding @request -ReviewAction ReviewResume
+    $same = Set-PrWorkDeferral @binding @request -ReviewAction ReviewResume
+    Assert-Case ($note.changed -and !$same.changed -and $note.deferred -and $same.deferred -and
+        $note.state -ceq 'Processing' -and (Read-Plan).next_for_review.message_id -ceq $b.message_id) 'review is idempotent and cannot resume work'
+    Assert-Refused { Set-PrWorkDeferral @binding @request -ReviewAction ReviewDismissal } 'already recorded'
+    Assert-Refused { & $manager @owner -Action Update -Detail "PR-RESUME/1 $($mark.resume_token)" -ExpectedHash $a.payload_hash -ExpectedVersion ('0'*64) } 'snapshot or owner changed'
+    $proof = & $manager @owner -Action Get | ConvertFrom-Json
+    Assert-Case ($proof.events[-1].detail -ceq "PR-REVIEW/1 $($mark.resume_token) ReviewResume $turn" -and
+        $proof.status_updates[-1].detail -ceq $proof.events[-1].detail -and
+        ($proof.status_updates.Count -eq 3) -and ($proof.attempt_count -eq 1) -and
+        ((Get-PrDeferredAttention @($proof)) | ConvertTo-Json -Depth 8) -notmatch $turn.ToString()) 'one paired owner audit event with no private reference on Dashboard'
     $resolved = Set-PrWorkDeferral @binding -ResolvedToken $mark.resume_token -EvidenceReviewed
     Assert-Case (!$resolved.deferred -and $resolved.state -eq 'Processing') 'reviewed resolution preserves the original lifecycle'
     $second = Set-PrWorkDeferral @binding -Reason UncertainAction
+    Assert-Refused { Set-PrWorkDeferral @binding @request -ReviewAction ReviewResume } 'current deferral'
     Assert-Refused { Set-PrWorkDeferral @binding -ResolvedToken $mark.resume_token -EvidenceReviewed } 'current deferral'
     $latest = & $manager @owner -Action Get | ConvertFrom-Json
-    Assert-Case ($latest.status_updates.Count -eq 4 -and $latest.attempt_count -eq 1 -and
+    Assert-Case ($latest.status_updates.Count -eq 5 -and $latest.attempt_count -eq 1 -and
         $latest.status_updates[-1].detail.EndsWith($second.resume_token)) 'stale decision cannot release new deferral'
     & $manager @owner -Action Block -Detail 'final fixture' | Out-Null
     Assert-Refused { Set-PrWorkDeferral @binding -ResolvedToken $second.resume_token -EvidenceReviewed } 'owning room'

@@ -469,6 +469,17 @@ Invoke-WithQueueLock {
         "Update" {
             Assert-DestinationActor -Record $record
             if ($record.state -notin @("Accepted", "Processing")) { throw "Status updates require Accepted or Processing state." }
+            # Structured controls must still describe the same receipt, attempt,
+            # open token and event history while the canonical lock is held.
+            if ($Detail -match '^\s*PR-(DEFER|RESUME|REVIEW)') {
+                if (!$env:CODEX_THREAD_ID -or !$env:COMPUTERNAME -or !$ActorProjectRoom -or
+                    $ActorTaskId -cne $env:CODEX_THREAD_ID -or $ActorTaskId -cne $record.destination.task_id -or
+                    $ActorProjectRoom -cne $record.destination.project_room -or $env:COMPUTERNAME -cne $record.destination.machine -or
+                    $MessageId -cne $record.message_id -or $ExpectedHash -cne $record.payload_hash -or
+                    $ExpectedVersion -cne (Get-Sha256 ($record | ConvertTo-Json -Depth 30 -Compress))) {
+                    throw 'Deferral snapshot or owner changed. Reconcile before any new decision.'
+                }
+            }
             $updates = @($record.status_updates)
             $updates += [pscustomobject][ordered]@{ at_utc = Get-UtcTimestamp; detail = $Detail; machine = $env:COMPUTERNAME }
             $record.status_updates = $updates

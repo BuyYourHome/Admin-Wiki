@@ -30,11 +30,12 @@ function Get-PrControl($Record) {
     # Ordinary progress notes cannot dismiss a deferral. A resume names exactly
     # the open token. A stale concurrent resume cannot clear a newer deferral.
     if (!$Record.status_updates -and !$Record.events) { return }
-    $updates = @($Record.status_updates | Where-Object { $_.detail -match '^\s*PR-(DEFER|RESUME)' })
-    $events = @($Record.events | Where-Object { $_.event -ceq 'StatusUpdated' -and $_.detail -match '^\s*PR-(DEFER|RESUME)' })
+    $updates = @($Record.status_updates | Where-Object { $_.detail -match '^\s*PR-(DEFER|RESUME|REVIEW)' })
+    $events = @($Record.events | Where-Object { $_.event -ceq 'StatusUpdated' -and $_.detail -match '^\s*PR-(DEFER|RESUME|REVIEW)' })
     if ($updates.Count -ne $events.Count) { throw 'Unpaired deferral history' }
     $open = $null
     $seen = @{}
+    $reviews = @{}
     for ($i=0; $i -lt $updates.Count; $i++) {
         $e = $events[$i]
         $actor = $e.actor
@@ -47,6 +48,10 @@ function Get-PrControl($Record) {
             if ($open -or $seen.ContainsKey($token)) { throw 'Conflicting deferral history' }
             $seen[$token] = $true
             $open = [pscustomobject]@{reason=$reason; token=$token; dueAt=if ($due -ne '-') {ConvertTo-PrUtc $due}}
+        } elseif ($e.detail -cmatch '^PR-REVIEW/1 ([0-9a-f]{32}) (Investigate|ReviewResume|RevisitLater|ReviewDismissal|Instructions) ([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\z') {
+            if (!$open -or $open.token -cne $Matches[1] -or $reviews.ContainsKey($Matches[3]) -or
+                [guid]$Matches[3] -eq [guid]::Empty) { throw 'Unverified review history' }
+            $reviews[$Matches[3]] = $true
         } elseif ($e.detail -cmatch '^PR-RESUME/1 ([0-9a-f]{32})\z') {
             if (!$open -or $open.token -cne $Matches[1]) { throw 'Stale resolution' }
             $open = $null
@@ -247,6 +252,10 @@ function Set-PrWorkDeferral {
         [ValidateSet('MissingSource','Dependency','DuplicateRisk','Approval','Technical','UncertainAction')][string]$Reason,
         [Parameter(ParameterSetName='Defer')][string]$DueUtc,
         [Parameter(Mandatory,ParameterSetName='Resume')][ValidatePattern('^[0-9a-f]{32}$')][string]$ResolvedToken,
+        [Parameter(Mandatory,ParameterSetName='Review')][ValidatePattern('^[0-9a-f]{32}$')][string]$ReviewToken,
+        [Parameter(Mandatory,ParameterSetName='Review')][guid]$OwnerTurn,
+        [Parameter(Mandatory,ParameterSetName='Review')][string]$ReviewAction,
+        [Parameter(Mandatory,ParameterSetName='Review')]
         [Parameter(Mandatory,ParameterSetName='Resume')][switch]$EvidenceReviewed,
         [string]$QueuePath = '\\WES-VIDEOEDITOR\BYH-PRMessaging$'
     )
@@ -260,7 +269,22 @@ function Set-PrWorkDeferral {
         $r.destination.machine -cne $env:COMPUTERNAME -or $r.destination.project_room -cne $ProjectRoom -or
         !(Test-PrOwnedWork $r)) { throw 'Verified owning room and accepted message required' }
     $open = Get-PrControl $r
-    if ($PSCmdlet.ParameterSetName -eq 'Resume') {
+    if ($PSCmdlet.ParameterSetName -eq 'Review') {
+        # The owner checks the actual turn. A GUID, Dashboard click or copy is
+        # never authority to resolve, dismiss, replay or perform business work.
+        if (!$EvidenceReviewed -or !$open -or $ReviewToken -cne $open.token -or $OwnerTurn -eq [guid]::Empty -or
+            $ReviewAction -cnotin @('Investigate','ReviewResume','RevisitLater','ReviewDismissal','Instructions')) {
+            throw 'Verify the owner instruction and current deferral'
+        }
+        $token = $open.token
+        $detail = "PR-REVIEW/1 $token $ReviewAction $OwnerTurn"
+        foreach ($u in $r.status_updates) {
+            if ($u.detail -clike "PR-REVIEW/1 * $OwnerTurn") {
+                if ($u.detail -cne $detail) { throw 'Owner turn already recorded for another decision' }
+                return [pscustomobject]@{message_id=$MessageId; state=$r.state; deferred=$true; reason=$open.reason; resume_token=$token; changed=$false}
+            }
+        }
+    } elseif ($PSCmdlet.ParameterSetName -eq 'Resume') {
         if (!$EvidenceReviewed -or !$open -or $ResolvedToken -cne $open.token) { throw 'Review the current deferral before resuming' }
         $detail = "PR-RESUME/1 $ResolvedToken"
     } else {
@@ -272,7 +296,7 @@ function Set-PrWorkDeferral {
     }
     # The existing queue manager serializes each status append. Verify the
     # resulting history. If an append raced another writer, never auto-retry.
-    $after = & $manager @identity -Action Update -ActorTaskId $env:CODEX_THREAD_ID -ActorProjectRoom $ProjectRoom -Detail $detail | ConvertFrom-Json
+    $after = & $manager @identity -Action Update -ActorTaskId $env:CODEX_THREAD_ID -ActorProjectRoom $ProjectRoom -ExpectedHash $ExpectedHash -ExpectedVersion (Get-LtVersion $r) -Detail $detail | ConvertFrom-Json
     $current = Get-PrControl $after
     if ($after.message_id -cne $MessageId -or $after.dispatch_id -cne $r.dispatch_id -or
         $after.payload_hash -cne $ExpectedHash -or !(Test-PrOwnedWork $after) -or
@@ -280,7 +304,7 @@ function Set-PrWorkDeferral {
         ($ResolvedToken -and $current) -or (!$ResolvedToken -and $current.token -cne $token)) {
         throw 'Unconfirmed status update. Reconcile the original message. Do not retry.'
     }
-    [pscustomobject]@{message_id=$MessageId; state=$after.state; deferred=[bool]$current; reason=$current.reason; resume_token=$current.token}
+    [pscustomobject]@{message_id=$MessageId; state=$after.state; deferred=[bool]$current; reason=$current.reason; resume_token=$current.token; changed=$true}
 }
 
 function Find-PrWorkReference {
@@ -291,4 +315,4 @@ function Find-PrWorkReference {
     [pscustomobject]@{review_only=$true; message_id=$found[0].message_id; state=$found[0].state}
 }
 
-Export-ModuleMember -Function Get-PrDeferredAttention, Get-PrWorkPlan, Set-PrWorkDeferral, Find-PrWorkReference, Test-PrClosedException
+Export-ModuleMember -Function Get-PrDeferredAttention, Get-PrWorkPlan, Set-PrWorkDeferral, Find-PrWorkReference, Test-PrClosedException, Get-PrWorkKeys
