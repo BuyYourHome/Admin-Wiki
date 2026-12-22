@@ -1,0 +1,43 @@
+#requires -Version 5.1
+# Dedicated OFFICEASSIST installer. No enable, dispatch, cleanup or retry operation.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$ExpectedDriverSha256,
+    [string]$Operation='Preflight',
+    [string]$Approval,
+    [string]$ExpectedIntent
+)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version 2
+if($MyInvocation.InvocationName -eq '.' -or !$PSCommandPath -or
+   [Environment]::MachineName.ToUpperInvariant() -cne 'OFFICEASSIST' -or
+   $PSVersionTable.PSVersion.ToString(2) -cne '5.1'){throw 'Dedicated OFFICEASSIST Windows PowerShell 5.1 only'}
+if($PSCommandPath -cne 'C:\Users\OfficeAssistLogin\K7-e95c3c3f\Invoke-Phase7K.ps1'){throw 'Unexpected review location'}
+
+@@DEFINITIONS@@
+
+$gates='@@GATES@@'|ConvertFrom-Json
+$spec=Get-KBinding
+Assert-GHost $spec
+Assert-KApproval $Operation $Approval $ExpectedIntent $gates
+$Approval=$null
+$base='C:\Users\OfficeAssistLogin\AppData\Local\BuyYourHome\PRMessaging\low-token'
+Assert-KProtected $PSCommandPath
+$held=$null
+$self=[IO.File]::Open($PSCommandPath,'Open','Read','Read')
+try{
+    Assert-GValue 'Driver' (Get-FileHash -InputStream $self).Hash $ExpectedDriverSha256
+    if($Operation -cne 'Rollback'){
+        Assert-GStore $spec
+        Assert-GPath $spec.exe
+        $held=[IO.File]::Open($spec.exe,'Open','Read','Read')
+    }
+    $service=New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    $taskFolder=$service.GetFolder('\')
+    $context=New-KContext $base $PSScriptRoot $spec $taskFolder $held $ExpectedDriverSha256
+    Invoke-KTransaction $context $Operation $ExpectedIntent | ConvertTo-Json -Depth 5 -Compress
+}finally{
+    if($held){$held.Dispose()}
+    $self.Dispose()
+}

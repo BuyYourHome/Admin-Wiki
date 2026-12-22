@@ -156,4 +156,4 @@ if(require.main===module){
   create(root,files)
   console.log(JSON.stringify({root,count:Object.keys(files).length,inventory:sha(files['PACKAGE.sha256'])}))
 }
-module.exports={previous,create}
+module.exports={previous,create,worker,adapter,list}
