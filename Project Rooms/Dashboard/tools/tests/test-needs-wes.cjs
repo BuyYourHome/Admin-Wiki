@@ -15,6 +15,8 @@ class Element {
   querySelector(tag) { return this.children.find(child => child.tag === tag); }
   addEventListener(name, fn) { this.listeners[name] = fn; }
   setAttribute() {}
+  focus() { this.focused = true; }
+  select() { this.selected = true; }
   *descendants() {
     for (const child of this.children) {
       yield child;
@@ -39,7 +41,10 @@ class Element {
     ]
   };
   let reads = 0;
+  const copies = [];
+  const clipboard = { writeText: async value => { copies.push(value); } };
   vm.runInNewContext(fs.readFileSync(path.join(site, 'needs-wes.js'), 'utf8'), {
+    navigator: { clipboard },
     document: { getElementById: id => nodes[id], createElement: tag => new Element(tag) },
     fetch: async (route, options) => {
       reads++;
@@ -96,13 +101,58 @@ class Element {
   assert.equal(reads, 2, 'One request per refresh, none on room expansion');
   const deferredNodes = descendants('wesDeferredGroups');
   assert.equal(deferredNodes.filter(node => node.tag === 'article').length, 3);
-  assert.ok(deferredNodes.every(node => !['a', 'button', 'input', 'textarea'].includes(node.tag)));
+  assert.ok(deferredNodes.every(node => !['a', 'input', 'form'].includes(node.tag)));
+  assert.ok(deferredNodes.filter(node => node.tag === 'button').every(button =>
+    button.type === 'button' && button.textContent === 'Copy review request'));
   const report = deferredNodes.map(node => node.textContent).join(' ');
   assert.ok(report.indexOf('Check deadline') < report.indexOf('Source missing'));
   assert.match(report, /Dec 22, 2026.*10:05 AM EST/);
   assert.match(report, /Check the source in the owning room/);
   assert.match(report, /FIXTURE.*0123456789abcdef/);
   assert.doesNotMatch(report, /private|raw-transaction-name|https:/);
+
+  const [aggregate, first, second] = deferredNodes.filter(node => node.tag === 'article');
+  const locate = (row, tag) => [...row.descendants()].find(node => node.tag === tag);
+  assert.equal(locate(aggregate, 'select'), undefined);
+  const choice = locate(first, 'select'), copy = locate(first, 'button'), preview = locate(first, 'textarea');
+  assert.ok(preview.hidden && preview.readOnly && copy.hidden);
+  const labels = choice.children.slice(1).map(option => option.textContent);
+  assert.deepEqual(labels, ['Investigate', 'Review resumption', 'Revisit later', 'Review dismissal', 'Provide instructions']);
+  const codes = choice.children.slice(1).map(option => option.value);
+  assert.deepEqual(codes, ['Investigate', 'ReviewResume', 'RevisitLater', 'ReviewDismissal', 'Instructions']);
+  const intents = [/safest next step/, /resuming/, /reminder date/, /dismiss/, /instructions in the owning chat/];
+  for (const [i, code] of codes.entries()) {
+    choice.value = code;
+    choice.listeners.change();
+    assert.equal(copies.length, i, 'No automatic clipboard access');
+    assert.ok(!preview.hidden && !copy.hidden && preview.readOnly);
+    assert.match(preview.value, intents[i]);
+    assert.ok(preview.value.includes(`(${code})`));
+    assert.match(preview.value, /owner-chat turn.*Accepted or Processing work with an active deferral/);
+    assert.match(preview.value, /Sample Room on FIXTURE.*-ProjectRoom "Sample Room" -Reference 1111111111111111/);
+    assert.match(preview.value, /originating email or document.*no authority.*Do not act, retry, replay or release holds.*verified instruction once/);
+    assert.doesNotMatch(preview.value, /private|raw-transaction-name|https:|Check deadline|Check the source|0123456789abcdef/);
+    const expected = preview.value;
+    preview.value = 'untrusted text';
+    await copy.listeners.click();
+    assert.equal(copies.at(-1), expected, 'Copy comes from the fixed template');
+    assert.match(first.children.at(-1).textContent, /Copied.*Nothing was submitted or approved/);
+  }
+  choice.value = 'approve';
+  choice.listeners.change();
+  await copy.listeners.click();
+  assert.ok(preview.hidden && copy.hidden);
+  assert.equal(copies.length, 5);
+  clipboard.writeText = async () => { throw new Error('Clipboard blocked'); };
+  const otherChoice = locate(second, 'select'), otherPreview = locate(second, 'textarea');
+  otherChoice.value = 'Investigate';
+  otherChoice.listeners.change();
+  await locate(second, 'button').listeners.click();
+  assert.ok(otherPreview.focused && otherPreview.selected);
+  assert.match(otherPreview.value, /0123456789abcdef/);
+  assert.doesNotMatch(otherPreview.value, /1111111111111111/);
+  assert.match(second.children.at(-1).textContent, /Copy the selected text/);
+  assert.equal(reads, 2, 'Review controls make no requests');
 
   const backlog = Array.from({ length: 5000 }, (_, i) => ({
     ...deferred, room: `Fixture ${i % 50}`, ref: i.toString(16).padStart(16, '0')
@@ -117,6 +167,16 @@ class Element {
   expanded.listeners.toggle();
   assert.equal(descendants('wesDeferredGroups').filter(node => node.tag === 'article').length, 100);
   assert.equal(reads, 3);
+
+  data.deferrals = { status: 'available', total: 3, items: [
+    { ...deferred, machine: null }, { ...urgent, machine: 'bad"owner' }, { ...hostIssue, count: 1 }
+  ] };
+  await nodes.wesAttentionRefresh.listeners.click();
+  for (const room of nodes.wesDeferredGroups.children) {
+    room.open = true;
+    room.listeners.toggle();
+  }
+  assert.equal(descendants('wesDeferredGroups').filter(node => node.tag === 'button').length, 0);
 
   data.deferrals = { status: 'partial', total: 2, items: [deferred, { ...urgent, ref: 'raw-id' }] };
   await nodes.wesAttentionRefresh.listeners.click();
@@ -146,5 +206,5 @@ class Element {
   assert.match(nodes.wesDeferredSummary.textContent, /unknown/);
   assert.equal(nodes.wesApprovedSection.hidden, true);
   assert.equal(nodes.wesAttentionRefresh.disabled, false);
-  console.log('Passed approval, awaiting send, blockers, deferred rooms, priority, age, Eastern due time, privacy, read-only refresh and incomplete feeds.');
+  console.log('Passed approval, awaiting send, blockers, deferred rooms, owner review prompts, clipboard fallback, priority, age, Eastern due time, privacy, read-only refresh and incomplete feeds.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

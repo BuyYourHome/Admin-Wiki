@@ -2,6 +2,7 @@
 
 | ID | Requested change | Status | Implementation boundary |
 | --- | --- | --- | --- |
+| DASH-048 | Let Wes review one deferred message with its owner. | Implemented in source, rollout unverified | Copy a fixed review request with the owning room, machine and opaque reference. The owner verifies source context and records any confirmed instruction. No Dashboard authorization, queue writes or automatic replay. |
 | DASH-047 | See work deferred across Project Rooms and revisit individual exceptions. | Implemented in source, rollout unverified | Read-only reminders grouped by owning room use the existing attention snapshot. They show age, due time, priority, scope, reason, next step, machine and opaque reference. No new queue, approvals, retries or alerts. |
 | DASH-NEEDS-WES | Group pending decisions by owning PR with actionable review controls, starting with Email Monitor. | Email Monitor status tracking implemented; rollout unverified | Read-only pending approval, approved awaiting send, and separate blockers. Review request and copy only. No direct approval, alerts, central record mutation, or email send. |
 | DASH-001 | Give every Project Room card side panel at least one starter action and support several future actions. | completed | `Open Project Room README` is the truthful default; room-specific actions are appended. |

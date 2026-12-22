@@ -21,6 +21,9 @@
 .wes-deferred .wes-request-meta, #wesDeferredStatus { color: #54615b; font-size: 13px; }
 #wesDeferredStatus { margin: 0 0 12px; line-height: 1.5; }
 .wes-deferred .wes-priority { color: #8d4d0b; font-weight: 600; }
+.wes-owner-review { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.wes-owner-review select { min-height: 38px; max-width: 100%; padding: 0 8px; border: 1px solid #aeb8b2; border-radius: 4px; color: var(--ink); background: var(--surface); font: inherit; }
+.wes-owner-review select:focus-visible { outline: 2px solid var(--blue); }
 .wes-request { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .wes-request p { font-size: 14px; line-height: 1.5; margin: 8px 0; }
 .wes-request .wes-request-meta { color: var(--muted); font-size: 12px; }

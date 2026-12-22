@@ -80,6 +80,77 @@
     byId("wesDeferredGroups").replaceChildren();
   }
 
+  const reviewOptions = new Map([
+    ["Investigate", ["Investigate", "Explain the blocker and the safest next step."]],
+    ["ReviewResume", ["Review resumption", "Check whether the blocker has cleared and what resuming would do."]],
+    ["RevisitLater", ["Revisit later", "Ask Wes for a reminder date and time in Eastern time."]],
+    ["ReviewDismissal", ["Review dismissal", "Explain what would remain undone if Wes chose to dismiss this item."]],
+    ["Instructions", ["Provide instructions", "Ask Wes for instructions in the owning chat after showing the context."]]
+  ]);
+
+  // Only the opaque reference and owner belong in a copied request.
+  function addOwnerReview(row, { room, machine, ref, scope }, count) {
+    if (count !== 1 || scope === "system" || !/^[A-Za-z0-9][A-Za-z0-9 .&()/,_-]{0,79}$/.test(room) ||
+        !machine || !/^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(machine)) {
+      row.append(text("p", "Review requires one message with a known owning room and machine.", "wes-request-meta"));
+      return;
+    }
+    const owner = `${room} on ${machine}`;
+    const controls = document.createElement("div");
+    controls.className = "wes-owner-review";
+    const choice = document.createElement("select");
+    choice.setAttribute("aria-label", `Review with ${owner} for ${ref}`);
+    const placeholder = text("option", "Choose a review…");
+    placeholder.value = "";
+    choice.append(placeholder);
+    for (const [code, [label]] of reviewOptions) {
+      const option = text("option", label);
+      option.value = code;
+      choice.append(option);
+    }
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.setAttribute("aria-label", `Review request for ${ref}`);
+    const copy = text("button", "Copy review request");
+    copy.type = "button";
+    const outcome = text("p", "", "wes-request-meta");
+    outcome.setAttribute("role", "status");
+    const request = () => {
+      const code = choice.value;
+      if (!reviewOptions.has(code)) return "";
+      const [, question] = reviewOptions.get(code);
+      return `Review only for ${owner} (${code}). Resolve ref ${ref} with Get-ProjectRoomWork.ps1 -ProjectRoom "${room}" -Reference ${ref} in the registered owning chat. ` +
+        "Stop if the owner or record is uncertain. Verify current state and prior actions. Show Wes the originating email or document context and the blocker. " +
+        `${question} This request grants no authority. Do not act, retry, replay or release holds. ` +
+        "Obtain any required YES/NO decision directly from Wes. Log a verified instruction once using his owner-chat turn. Use the deferral audit only on Accepted or Processing work with an active deferral.";
+    };
+    const preview = () => {
+      field.value = request();
+      copy.hidden = field.hidden = !field.value;
+      outcome.textContent = "";
+    };
+    preview();
+    choice.addEventListener("change", preview);
+    copy.addEventListener("click", async () => {
+      const prompt = request();
+      if (!prompt) return;
+      copy.disabled = choice.disabled = true;
+      try {
+        await navigator.clipboard.writeText(prompt);
+        outcome.textContent = `Copied. Paste into ${owner}. Nothing was submitted or approved.`;
+      } catch {
+        field.value = prompt;
+        field.focus();
+        field.select();
+        outcome.textContent = `Copy the selected text and paste into ${owner}. Nothing was submitted or approved.`;
+      } finally {
+        copy.disabled = choice.disabled = false;
+      }
+    });
+    controls.append(choice, copy);
+    row.append(controls, field, outcome);
+  }
+
   function renderDeferrals(feed, snapshot) {
     if (!["available", "partial"].includes(feed?.status) || !Array.isArray(feed.items)) {
       deferredStatus("Status unknown", "The deferred work report is unavailable. Refresh requests to check again.");
@@ -134,7 +205,7 @@
     if (urgent) summary.push(`${urgent} time-sensitive`);
     deferredStatus(summary.join(" · "), partial
       ? "Some records could not be verified. These counts may be incomplete."
-      : total ? "Expand a room for reminders and next steps. Approval requests appear separately."
+      : total ? "Expand a room and choose a review to copy into the owning chat. Copying sends and approves nothing."
         : "No deferred work was reported at this snapshot.");
 
     const rank = { system: 0, "time-sensitive": 1, routine: 2 };
@@ -163,6 +234,7 @@
           row.append(text("p", item.nextAction));
           const coverage = count > 1 ? `${scope[item.scope]} · ${count} messages` : scope[item.scope];
           row.append(text("p", `${coverage} · ${item.machine || "Machine unknown"} · Ref ${item.ref}`, "wes-request-meta"));
+          addOwnerReview(row, item, count);
           section.append(row);
         }
       });

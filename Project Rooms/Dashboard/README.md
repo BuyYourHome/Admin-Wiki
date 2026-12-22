@@ -46,7 +46,11 @@ Open **Needs Wes → Deferred work** and expand an owning room to see its remind
 
 **Refresh requests** uses the same central snapshot for decisions and reminders across all rooms. Opening a room reads only that snapshot. The count includes unresolved delivery and blocked results. A pending receipt can still arrive normally. Local dispatcher holds are outside this view. An unavailable report means the count is unknown. A partial report may omit items.
 
-The reminders omit source content, email metadata and raw message IDs. Give the owning room the displayed reference to look up the original email or document with `Get-ProjectRoomWork.ps1 -Reference`. The view cannot approve, dismiss, retry, release a hold or submit work. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]].
+For an individual message with an identified owner, choose **Investigate**, **Review resumption**, **Revisit later**, **Review dismissal** or **Provide instructions**. Read the preview, select **Copy review request** and paste it into the named owning chat on the indicated machine. If the browser blocks clipboard access, manually copy the selected text. Add private instructions only in the owning chat.
+
+The copy includes only the room, machine, opaque reference and fixed review wording. The owner must resolve that reference using `Get-ProjectRoomWork.ps1 -ProjectRoom … -Reference …`, verify prior actions, show Wes the source context and blocker, obtain any required direct confirmation and log the verified instruction once against the original record. Stop if the match is uncertain. Dashboard cannot approve, dismiss, retry, release a hold or submit work. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]].
+
+**Owner audit.** Only for an `Accepted` or `Processing` record with an active deferral, verify Wes's direct instruction in the owning chat. Use `Set-PrWorkDeferral -ProjectRoom <room> -MessageId <id> -ExpectedHash <hash> -ReviewAction <code> -OwnerTurn <guid> -ReviewToken <open token> -EvidenceReviewed` with that instruction's turn GUID and the current record. Use the code that matches the verified instruction (`Investigate`, `ReviewResume`, `RevisitLater`, `ReviewDismissal` or `Instructions`). This records an audit note only and grants no authority.
 
 ### Needs Wes Review Surface (2026-10-10)
 
