@@ -1,5 +1,9 @@
 # Low-token dispatcher releases
 
+## Local release candidate 0.4.14 — pinned manager bundle (2026-12-12)
+
+See [[RELEASE-0.4.14]] for the verified manager bundle, destination-scoped claim optimization, separate CLI pin, guarded first transition from 0.4.13, and RestorePrevious constraints. This candidate is local only; no live machine has been upgraded. A 0.4.13 worker must be quiescent before its active checkout changes.
+
 ## Controlled release 0.4.13 — guarded Store CLI discovery fallback (2026-11-17)
 
 Release `0.4.13` retains release `0.4.12` newest-first selection, bounded historical-integrity cache, and atomic fresh validation. It corrects `UpgradeLive` for a registered Microsoft Store Codex package whose normal-user PowerShell session does not expose `codex.exe` through `Get-Command`. The fallback accepts only one exact normal-user `OpenAI.Codex` AppX registration and derives only its exact `app\resources\codex.exe`; the existing package identity, manifest, Authenticode signer, executable behavior, non-reparse, and stable before/after SHA-256 checks remain mandatory.

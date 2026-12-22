@@ -53,10 +53,187 @@ function Assert-LtUnder([string]$Path,[string]$Root) {
         $walk=Split-Path -Parent $walk
     }
 }
+
+# Trust the protected config's independent digest. Hash and parse the same
+# bytes, including when the manager repeats this read under the queue lock.
+function Assert-LtManifestSchema($Manifest) {
+    $v=$Manifest.schema_version
+    if(($v -isnot [int] -and $v -isnot [long]) -or $v -ne 2){throw 'UnsupportedManifestSchema'}
+}
+function Get-LtManifestSnapshot([string]$Directory,[string]$Expected,[string]$CopyTo) {
+    if($Expected -cnotmatch '^[a-f0-9]{64}$'){throw 'ManifestPinRequired'}
+    $names=[string[]]@(Get-ChildItem -LiteralPath $Directory -Force -ErrorAction Stop | ForEach-Object {
+        if($_.PSIsContainer -or $_.Attributes -band 1024 -or $_.Name -cnotmatch '^[a-z0-9][a-z0-9-]*\.json$'){
+            throw 'UnexpectedManifestEntry'
+        }
+        $_.Name
+    })
+    if(!$names.Count){throw 'EmptyManifestSet'}
+    [Array]::Sort($names,[StringComparer]::Ordinal)
+    $parts=@()
+    $raw=[ordered]@{}
+    foreach($name in $names){
+        $bytes=[IO.File]::ReadAllBytes((Join-Path $Directory $name))
+        $hash=[Security.Cryptography.SHA256]::Create()
+        try{$parts+=($name+':'+[BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-',''))}
+        finally{$hash.Dispose()}
+        $raw[$name]=$bytes
+    }
+    if((Get-LtSha256 ($parts -join [char]10)) -cne $Expected){throw 'ManifestSetMismatch'}
+    $rooms=@{}
+    $records=foreach($name in $names){
+        $json=[Text.UTF8Encoding]::new($false,$true).GetString($raw[$name]).TrimStart([char]0xfeff)
+        if(!$json.TrimStart().StartsWith('{')){throw 'InvalidManifestObject'}
+        $item=$json|ConvertFrom-Json -ErrorAction Stop
+        Assert-LtManifestSchema $item
+        if([string]::IsNullOrWhiteSpace($item.project_room) -or $rooms.ContainsKey($item.project_room)){throw 'ManifestRoomConflict'}
+        $rooms[$item.project_room]=$true
+        $item
+    }
+    if($CopyTo){
+        New-Item -ItemType Directory -Path $CopyTo -ErrorAction Stop|Out-Null
+        foreach($name in $names){[IO.File]::WriteAllBytes((Join-Path $CopyTo $name),$raw[$name])}
+    }
+    $records
+}
+
+function Read-LtPinnedManifests($Config,[string]$Package) {
+    $id=[string]$Config.manifest_set_sha256
+    if($id -cnotmatch '^[a-f0-9]{64}$'){throw 'ManifestPinRequired'}
+    $root=Split-Path -Parent ([IO.Path]::GetFullPath($Package))
+    $directory=Join-Path $root ('manifests\'+$id)
+    if($Config.manifest_directory -cne $directory){throw 'ManifestDirectoryMismatch'}
+    Assert-LtUnder $directory $root
+    Get-LtManifestSnapshot $directory $id
+}
+
+function Install-LtManifestSnapshot($Config,[string]$Package,[string]$Source,[string]$Expected) {
+    if($Expected -cnotmatch '^[a-f0-9]{64}$'){throw 'ManifestPinRequired'}
+    $root=Split-Path -Parent ([IO.Path]::GetFullPath($Package))
+    $parent=Join-Path $root 'manifests'
+    $directory=Join-Path $parent $Expected
+    Assert-LtUnder $directory $root
+    if(!(Test-Path -LiteralPath $parent)){New-Item -ItemType Directory -Path $parent|Out-Null}
+    if(!(Test-Path -LiteralPath $directory)){
+        Get-LtManifestSnapshot $Source $Expected $directory|Out-Null
+    }
+    $Config.manifest_directory=$directory
+    if($Config -is [Collections.IDictionary]){$Config['manifest_set_sha256']=$Expected}
+    else{$Config|Add-Member manifest_set_sha256 $Expected -Force}
+    $set=@(Read-LtPinnedManifests $Config $Package)
+    foreach($dest in $Config.destinations){
+        if(@($set|Where-Object {$_.project_room -ceq $dest.project_room -and $_.task_id -ceq $dest.task_id -and $_.execution_machine -ceq $dest.machine}).Count -ne 1){
+            throw 'ManifestPinnedDestinationMismatch'
+        }
+    }
+}
+
+
+function Assert-LtInstalledMedia([string]$Root,$Files){
+    if($Files.Count -ne 15){throw 'IncompleteReleaseMap'}
+    foreach($path in $Files.Keys){
+        $copy=Join-Path $Root $path
+        Assert-LtUnder $copy $Root
+        Assert-TrustedPath $copy
+        if((Get-FileHash -LiteralPath $copy).Hash -cne $Files[$path]){throw "InstalledReleaseMismatch $path"}
+    }
+    foreach($dir in 'low-token','manager-bundle'){
+        foreach($file in Get-ChildItem -LiteralPath (Join-Path $Root $dir) -Recurse -Force -File){
+            if($file.Extension -in @('.ps1','.vbs') -and !$Files.ContainsKey($file.FullName.Substring($Root.Length+1))){
+                throw 'UnexpectedReleaseCode'
+            }
+        }
+    }
+}
+
+function Update-LtManifestSnapshot($Path,$ConfigHash,$Source,$Expected){
+    if((Get-FileHash -LiteralPath $Path).Hash -ine $ConfigHash){throw 'RefreshConfigChanged'}
+    $config=Read-LtJson $Path
+    $package=Split-Path -Parent $Path
+    Read-LtPinnedManifests $config $package|Out-Null
+    Install-LtManifestSnapshot $config $package $Source $Expected
+    $temp=Join-Path $package ([guid]::NewGuid().ToString('N')+'.tmp')
+    Write-LtJson $temp $config
+    $next=(Get-FileHash -LiteralPath $temp).Hash
+    if((Get-FileHash -LiteralPath $Path).Hash -ine $ConfigHash){throw 'RefreshConfigChanged'}
+    [IO.File]::Replace($temp,$Path,($temp+'.previous'))
+    if((Get-FileHash -LiteralPath $Path).Hash -ine $next){throw 'RefreshPostWriteMismatch'}
+    Read-LtPinnedManifests (Read-LtJson $Path) $package|Out-Null
+    [pscustomobject]@{status='ManifestSetUpdated';manifest_set_sha256=$Expected;config_sha256=$next}
+}
+
 function Get-LtPackageHash([string]$Directory) {
     $parts=@(Get-ChildItem -LiteralPath $Directory -File|Where-Object {$_.Extension -in @('.ps1','.vbs')}|Sort-Object Name|ForEach-Object{$_.Name+':'+(Get-FileHash -LiteralPath $_.FullName).Hash})
     $parts+=@('Message-Integrity.ps1:'+(Get-FileHash -LiteralPath (Join-Path $Directory '..\Message-Integrity.ps1')).Hash)
+    $bundle=Join-Path $Directory '..\manager-bundle'
+    if(Test-Path -LiteralPath $bundle){$parts+=@('manager-bundle:'+(Get-LtManagerBundleHash $bundle))}
     Get-LtSha256 ($parts -join "`n")
+}
+function Get-LtManagerBundleHash([string]$Directory) {
+    $root=[IO.Path]::GetFullPath($Directory)
+    $parts=@()
+    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1','low-token\installer\CliReview.ps1')){
+        $path=Join-Path $root $relative
+        if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'ManagerDependencyMissing'}
+        $walk=$path
+        while($walk.Length -ge $root.Length){
+            if((Get-Item -LiteralPath $walk -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'ManagerDependencyReparsePoint'}
+            $walk=Split-Path -Parent $walk
+        }
+        $parts+=@($relative+':'+(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)
+    }
+    Get-LtSha256 ($parts -join "`n")
+}
+function Assert-LtManagerBundle($Config,[string]$Package) {
+    $bundle=[IO.Path]::GetFullPath((Join-Path $Package '..\manager-bundle'))
+    $expected=Join-Path $bundle 'Manage-ProjectRoomMessage.ps1'
+    if([string]$Config.manager_path -cne $expected -or [string]$Config.manager_bundle_sha256 -cnotmatch '^[0-9a-f]{64}$'){throw 'ManagerBundleIdentityMismatch'}
+    if((Get-LtManagerBundleHash $bundle) -cne $Config.manager_bundle_sha256){throw 'ManagerDependencyMismatch'}
+}
+function Install-LtManagerBundle([string]$Source,[string]$ReleaseRoot) {
+    $bundle=Join-Path $ReleaseRoot 'manager-bundle'
+    New-Item -ItemType Directory -Path (Join-Path $bundle 'low-token\installer') -Force|Out-Null
+    foreach($relative in @('Manage-ProjectRoomMessage.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Canary.Guards.ps1','low-token\Manager.Extensions.ps1','low-token\installer\CliReview.ps1')){
+        Copy-Item -LiteralPath (Join-Path $Source $relative) -Destination (Join-Path $bundle $relative) -Force
+    }
+    [pscustomobject]@{path=[IO.Path]::GetFullPath((Join-Path $bundle 'Manage-ProjectRoomMessage.ps1'));sha256=Get-LtManagerBundleHash $bundle}
+}
+function Test-LtActionMatch($Actual,$Expected) {
+    if(@($Actual).Count -ne 1 -or @($Expected).Count -ne 1){return $false}
+    $a=@($Actual)[0];$b=@($Expected)[0]
+    return (![string]::IsNullOrWhiteSpace($b.Execute) -and ![string]::IsNullOrWhiteSpace($b.Arguments) -and
+        $a.Execute -ieq $b.Execute -and $a.Arguments -ceq $b.Arguments -and
+        [string]$a.WorkingDirectory -ceq [string]$b.WorkingDirectory)
+}
+function Assert-LtDisabledAction($Name,$Expected) {
+    $actual=Get-ScheduledTask -TaskName $Name -ErrorAction Stop
+    if(@($actual).Count -ne 1 -or $actual.Settings.Enabled -isnot [bool] -or $actual.Settings.Enabled -or
+        [string]$actual.State -cne 'Disabled'){throw 'LiveTaskNotDisabled'}
+    if(!(Test-LtActionMatch $actual.Actions $Expected)){throw 'LiveTaskActionMismatch'}
+}
+function Restore-LtDisabledAction($Name,$Expected,$Cause) {
+    try{
+        Disable-ScheduledTask -TaskName $Name -ErrorAction Stop|Out-Null
+        Set-ScheduledTask -TaskName $Name -Action $Expected -ErrorAction Stop|Out-Null
+        Disable-ScheduledTask -TaskName $Name -ErrorAction Stop|Out-Null
+        Assert-LtDisabledAction $Name $Expected
+    }catch{throw ("TaskRestorationFailed: "+$_.Exception.Message+"; original failure: "+$Cause)}
+}
+function Get-LtVerifiedPreviousPackage([string]$ConfigPath,$Current) {
+    $previous=Read-LtJson $ConfigPath
+    $package=Split-Path -Parent ([IO.Path]::GetFullPath($ConfigPath))
+    if(!$previous.manager_bundle_sha256){throw 'PreviousPackageNotBundled'}
+    foreach($field in @('owner','generation','expected_machine','expected_sid','dispatcher_task_id','state_directory','queue_path','client_path','manifest_set_sha256')){
+        if([string]$previous.$field -cne [string]$Current.$field){throw 'PreviousPackageIdentityMismatch'}
+    }
+    if(($previous.destinations|ConvertTo-Json -Depth 12 -Compress) -cne ($Current.destinations|ConvertTo-Json -Depth 12 -Compress)){throw 'PreviousPackagePinsMismatch'}
+    Assert-LtManagerBundle $previous $package
+    Read-LtPinnedManifests $previous $package|Out-Null
+    if((Get-LtPackageHash $package) -cne $previous.package_sha256 -or (Get-FileHash -LiteralPath $previous.manager_path).Hash -ine $previous.manager_sha256 -or
+        $previous.adapter_path -cne (Join-Path $package 'Invoke-CodexQueueAdapter.ps1') -or (Get-FileHash -LiteralPath $previous.adapter_path).Hash -ine $previous.adapter_sha256){throw 'PreviousPackageHashMismatch'}
+    if(!(Test-Path -LiteralPath $previous.cli_path -PathType Leaf)){throw 'CliExecutableMissing'}
+    if((Get-FileHash -LiteralPath $previous.cli_path).Hash -ine $previous.cli_sha256){throw 'CliReleaseMismatch'}
+    $previous
 }
 function Assert-LtFixture([string]$Root,[string[]]$Paths) {
     if ([string]::IsNullOrWhiteSpace($Root) -or $Root.StartsWith('\\')) { throw 'FixtureRootRequired' }
@@ -309,9 +486,146 @@ function Test-LtQueueAcknowledgment($Response,[string]$MessageId,[string]$Thread
         return ($a.submitted -is [bool] -and $a.submitted -eq $true -and $a.accepted -is [bool] -and $a.accepted -eq $false -and $a.message_id -ceq $MessageId -and $a.thread_id -ceq $ThreadId -and $a.attempt_id -ceq $AttemptId)
     } catch { return $false }
 }
-function Test-LtProvenPreSubmissionFailure($Response,[string]$SubmissionMarkerPath) {
-    return ($null -ne $Response -and $Response.timed_out -eq $false -and
-        $null -ne $Response.exit_code -and [int]$Response.exit_code -ne 0 -and
-        ![string]::IsNullOrWhiteSpace($SubmissionMarkerPath) -and
-        !(Test-Path -LiteralPath $SubmissionMarkerPath))
+
+# These reservations survive absent central attempts, receipt changes and
+# elapsed retry delays. No runtime operation creates or releases a hold.
+function Get-LtReservations {
+    [pscustomobject]@{message_id='prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001';attempt_id='lt-785d0632b11d428481c2ba172bf04e4c';task_id='01a03956-fa4f-77c1-9ab7-f709e5f1174e';project_room='Invoice Entry';disposition='claim outcome unknown'}
+    [pscustomobject]@{message_id='prmsg-codex-environment-handoff-repair-20261008-doc-scan-001';attempt_id='lt-c6c8cb86d9e64488a05fbb9504ffa46a';task_id='01a07d59-9052-7623-a03c-f2b80b9116e0';project_room='Doc Scan';disposition='submitted, not accepted'}
+}
+function Test-LtHeld($Holds,$Id,$Attempt,$Task,$Room){
+    foreach($h in $Holds){
+        if($h.task_id -ieq $Task -or $h.project_room -ieq $Room -or $h.message_id -ieq $Id -or $h.attempt_id -ieq $Attempt){return $true}
+    }
+    return $false
+}
+function Assert-LtReservedTransport($Target,$Attempt){
+    # Legacy transport operations cannot present the protected OA package.
+    # Veto the fixed reservations even from another machine.
+    if(Test-LtHeld @(Get-LtReservations) $Target.message_id $Attempt $Target.destination.task_id $Target.destination.project_room){
+        throw 'PersistentDestinationHold'
+    }
+}
+function Read-LtHolds($Config,[string]$Directory){
+    if($env:COMPUTERNAME -ine 'OFFICEASSIST' -and $Config.expected_machine -ine 'OFFICEASSIST' -and !$Config.hold_register_sha256){return}
+    if($Config.expected_machine -cne 'OFFICEASSIST' -or $Config.expected_machine -cne $env:COMPUTERNAME -or
+        $Config.expected_sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
+        $Config.owner -cne 'low-token-officeassist' -or $Config.generation -cne '0.4.0'){throw 'HoldOwnerMismatch'}
+    $pin=$Config.hold_register_sha256
+    if($pin -isnot [string] -or $pin -cnotmatch '^[a-f0-9]{64}$'){throw 'HoldPinRequired'}
+    $path=Join-Path $Directory 'holds.json'
+    Assert-LtUnder $path $Directory
+    if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'HoldRegisterMissing'}
+    $raw=[IO.File]::ReadAllBytes($path)
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try{$actual=[BitConverter]::ToString($hash.ComputeHash($raw)).Replace('-','')}finally{$hash.Dispose()}
+    if($actual -ine $pin){throw 'HoldDigestMismatch'}
+    # Canonical encoding also rejects duplicate keys, extra fields, arrays,
+    # type coercions and any proposed release time or waiver.
+    $json=[Text.UTF8Encoding]::new($false,$true).GetString($raw)
+    $data=$json|ConvertFrom-Json -ErrorAction Stop
+    $rows=@()
+    foreach($required in Get-LtReservations){
+        $digest=$data.holds[$rows.Count].payload_hash
+        if($digest -isnot [string] -or $digest -cnotmatch '^[a-f0-9]{64}$'){throw 'HoldHashInvalid'}
+        $row=[pscustomobject][ordered]@{message_id=$required.message_id;attempt_id=$required.attempt_id;payload_hash=$digest
+            task_id=$required.task_id;project_room=$required.project_room;machine=$Config.expected_machine
+            owner=$Config.owner;generation=$Config.generation;disposition=$required.disposition}
+        if(!(Test-LtPinnedDestination $Config $row)){throw 'HoldDestinationMismatch'}
+        $rows+=$row
+    }
+    $canonical=[ordered]@{schema_version=1;holds=$rows}|ConvertTo-Json -Depth 5 -Compress
+    if(![string]::Equals($json,$canonical,[StringComparison]::Ordinal)){throw 'HoldRegisterMismatch'}
+    $rows
+}
+function Assert-LtHoldEvidence($Config,$Holds,$Journal,$Records){
+    if(!$Holds){return}
+    if($Journal.schema_version -ne 2 -or $Journal.machine -cne $Config.expected_machine -or $Journal.sid -cne $Config.expected_sid -or
+        $Journal.owner -cne $Config.owner -or $Journal.generation -cne $Config.generation){throw 'HoldJournalIdentityMismatch'}
+    foreach($h in $Holds){
+        $j=@($Journal.entries|Where-Object attempt_id -IEQ $h.attempt_id)
+        if($j.Count -ne 1 -or $j[0].attempt_id -cne $h.attempt_id -or $j[0].message_id -cne $h.message_id -or
+            $j[0].dispatch_id -cne $h.message_id -or $j[0].payload_hash -cne $h.payload_hash -or
+            $j[0].destination_task_id -cne $h.task_id -or $j[0].phase -eq 'closed' -or
+            $j[0].outcome -in @('NotClaimed','NotDelivered','Delivered')){throw 'HoldJournalMismatch'}
+        $items=@($Records|Where-Object message_id -IEQ $h.message_id)
+        if($items.Count -ne 1){throw 'HoldRecordMissingOrDuplicate'}
+        $item=$items[0]
+        if($item.authoritative -ne $true -or $item.message_id -cne $h.message_id -or $item.dispatch_id -cne $h.message_id -or
+            $item.destination.task_id -cne $h.task_id -or $item.destination.machine -cne $h.machine -or
+            $item.destination.project_room -cne $h.project_room -or $item.payload_hash -cne $h.payload_hash -or
+            !(Get-PrMessageHashEvidence $item).valid){throw 'HoldRecordMismatch'}
+        $attempts=@($item.attempts|Where-Object attempt_id -IEQ $h.attempt_id)
+        if($item.attempt_count -ne @($item.attempts).Count -or $attempts.Count -gt 1 -or
+            (!$attempts.Count -and ($h.disposition -cne 'claim outcome unknown' -or $item.attempt_count -ne 0)) -or
+            ($attempts.Count -and ($attempts[0].attempt_id -cne $h.attempt_id -or $attempts[0].transport_owner -cne $h.owner -or
+             $attempts[0].transport_generation -cne $h.generation))){throw 'HoldAttemptMismatch'}
+        if($item.receipt -or $item.result -or $item.attempt_count -ne $attempts.Count -or
+            ($attempts.Count -and ($attempts[0].outcome -cne 'Pending' -or $attempts[0].completed_at_utc -or $item.state -cne 'Delivery Attempted')) -or
+            (!$attempts.Count -and $item.state -cne 'Queued')){throw 'HoldCentralConflict'}
+        $marker=Get-LtSubmissionMarkerPath $Config.state_directory $h.message_id $h.attempt_id
+        Assert-LtUnder $marker $Config.state_directory
+        if($h.disposition -ceq 'submitted, not accepted'){
+            $evidence=$j[0].submission_evidence
+            if($j[0].phase -cne 'submitted' -or $j[0].outcome -cne 'QueuedAwaitingReceipt' -or
+                $evidence.queue_acknowledged -isnot [bool] -or !$evidence.queue_acknowledged -or
+                $evidence.accepted -isnot [bool] -or $evidence.accepted -or !$evidence.submission_marker_present -or
+                !(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'HoldSubmissionConflict'}
+            $proof=Read-LtJson $marker
+            if($proof.message_id -cne $h.message_id -or $proof.attempt_id -cne $h.attempt_id -or
+                $proof.arguments[2] -cne $h.task_id -or !$proof.arguments[4].Contains($h.payload_hash)){throw 'HoldMarkerMismatch'}
+        }else{
+            if($j[0].phase -cne 'planned' -or $j[0].outcome -or $j[0].submission_started_at_utc -or
+                $j[0].submission_completed_at_utc -or $j[0].submission_evidence -or
+                (Test-Path -LiteralPath $marker)){throw 'HoldPlanningConflict'}
+        }
+    }
+}
+function Assert-LtJournalDestination($Journal,$Attempt,$Task){
+    foreach($other in $Journal.entries){
+        if($other.destination_task_id -ieq $Task -and $other.attempt_id -cne $Attempt -and $other.phase -cne 'closed'){
+            throw 'DestinationOutstanding'
+        }
+    }
+}
+function Assert-LtAdapterHolds($Config,$Directory,$Id,$Attempt,$Task){
+    $rows=@(Read-LtHolds $Config $Directory)
+    if(Test-LtHeld $rows $Id $Attempt $Task $null){throw 'PersistentDestinationHold'}
+    if($rows.Count){
+        $records=foreach($row in $rows){& $Config.manager_path -Action Get -MessageId $row.message_id -QueuePath $Config.queue_path|ConvertFrom-Json}
+        $journal=Read-LtJson (Join-Path $Config.state_directory 'journal.json')
+        Assert-LtHoldEvidence $Config $rows $journal $records
+        Assert-LtJournalDestination $journal $Attempt $Task
+    }
+}
+
+function Get-LtSubmissionConflict($State,$Entry) {
+    if([IO.Directory]::GetFileSystemEntries($State,('cli-'+$Entry.attempt_id+'.json')).Length){return 'SubmissionResultConflict'}
+    # Never infer absence from a failed stat or an unreadable directory.
+    $marker=Get-LtSubmissionMarkerPath $State $Entry.message_id $Entry.attempt_id
+    $dir=Split-Path -Parent $marker
+    if([IO.Directory]::GetFileSystemEntries($State,'submissions').Length){
+        if([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint){throw 'SubmissionDirectoryUntrusted'}
+        if([IO.Directory]::GetFileSystemEntries($dir,[IO.Path]::GetFileName($marker)).Length){return 'SubmissionMarkerConflict'}
+    }
+    if([IO.Directory]::GetFileSystemEntries($State,'last-cli-result.json').Length){
+        $path=Join-Path $State 'last-cli-result.json'
+        if([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint){throw 'SubmissionResultUntrusted'}
+        $last=Read-LtJson $path
+        if(!$last -or !$last.message_id -or !$last.attempt_id -or !$last.thread_id){throw 'SubmissionResultUnreadable'}
+        if($last.message_id -cne $Entry.message_id -or $last.attempt_id -cne $Entry.attempt_id -or
+            $last.thread_id -cne $Entry.destination_task_id){return 'SubmissionResultInconclusive'}
+        # The adapter writes this file only after invoking the CLI. Even a
+        # negative or timed-out result does not prove the request was not sent.
+        return 'SubmissionResultConflict'
+    }
+    if($Entry.phase -notin @('planned','claimed')){return 'JournalSubmissionEvidenceConflict'}
+    # Missing JSON properties also read as $null in PowerShell. Never infer
+    # a pre-submission state from an incomplete journal or a false-like value.
+    foreach($name in @('outcome','submission_started_at_utc','submission_completed_at_utc','submission_evidence')){
+        $property=$Entry.PSObject.Properties[$name]
+        if($null -eq $property -or $property.Name -cne $name){return 'JournalSubmissionEvidenceMissing'}
+        if($null -ne $property.Value){return 'JournalSubmissionEvidenceConflict'}
+    }
+    return $null
 }

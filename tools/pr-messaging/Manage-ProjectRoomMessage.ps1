@@ -35,6 +35,7 @@ param(
     [string]$ClientConfigPath,[string]$ManifestDirectory,
     [string]$ExpectedHash,[string]$ExpectedVersion,[string]$ExpectedConfigHash,
     [string]$AuthorizationReference,
+    [string]$ExpectedWorkerConfigHash,
     [string]$WorkerConfigPath
 )
 
@@ -90,7 +91,10 @@ function Read-Record {
     if (-not (Test-Path -LiteralPath $Path)) { throw "Message record not found: $Path" }
     # Queue records are UTF-8 JSON. Windows PowerShell 5.1 otherwise treats a
     # BOM-less file as the active ANSI code page and changes immutable text.
-    Get-Content -Raw -LiteralPath $Path -Encoding UTF8 | ConvertFrom-Json
+    $Path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $raw=[IO.File]::ReadAllText($Path,[Text.UTF8Encoding]::new($false,$true))
+    if([string]::IsNullOrWhiteSpace($raw)){throw ('EmptyQueueRecord:'+ [IO.Path]::GetFileName($Path))}
+    $raw | ConvertFrom-Json
 }
 
 function Write-JsonAtomic {
@@ -251,7 +255,7 @@ if ($Action -eq "Health") {
     $available = Test-Path -LiteralPath $QueuePath
     $records = @()
     if ($available) {
-        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object { Read-Record -Path $_.FullName })
     }
     $spooledCount = @(Get-ChildItem -LiteralPath $SpoolPath -Filter "*.json" -File -ErrorAction SilentlyContinue).Count
     [pscustomobject]@{
@@ -269,7 +273,13 @@ if ($Action -eq "Health") {
 if (-not (Test-Path -LiteralPath $QueuePath)) { throw "Central PR messaging host is unavailable: $QueuePath" }
 
 if ($Action -eq "List") {
-    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+    # List already has each full path. Open directly without another metadata probe.
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object {
+        $raw=[IO.File]::ReadAllText($_.FullName,$utf8)
+        if([string]::IsNullOrWhiteSpace($raw)){throw ('EmptyQueueRecord:'+$_.Name)}
+        $raw | ConvertFrom-Json
+    })
     if (-not [string]::IsNullOrWhiteSpace($DestinationMachine)) { $items = @($items | Where-Object { $_.destination.machine -eq $DestinationMachine }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationProjectRoom)) { $items = @($items | Where-Object { $_.destination.project_room -eq $DestinationProjectRoom }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationTaskId)) { $items = @($items | Where-Object { $_.destination.task_id -eq $DestinationTaskId }) }
@@ -279,6 +289,13 @@ if ($Action -eq "List") {
 }
 
 Assert-MessageId -Id $MessageId
+if($Action -eq 'ConditionalClaim' -and $Mode -in @('Validation','Live') -and $QueuePath -ceq '\\WES-VIDEOEDITOR\BYH-PRMessaging$'){
+    . "$PSScriptRoot\low-token\Common.ps1"
+    . "$PSScriptRoot\low-token\Canary.Guards.ps1"
+    . "$PSScriptRoot\low-token\Manager.Extensions.ps1"
+    Invoke-LtClaimWithProof
+    return
+}
 Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath
@@ -289,6 +306,10 @@ Invoke-WithQueueLock {
     }
     if($record.administrative_closure.disposition -ceq 'ObsoleteRollbackRetired'){
         throw 'MessageAdministrativelyRetired'
+    }
+    if($Action -in @('StartAttempt','MarkAttempt','ReconcileProvenPreSubmissionFailure') -and $record.destination.machine -ieq 'OFFICEASSIST'){
+        . "$PSScriptRoot\low-token\Common.ps1"
+        Assert-LtReservedTransport $record $AttemptId
     }
     if($Action -in @('ConditionalClaim','ReconcileAttempt')){
         # Atomic worker claim/reconciliation. Canary remains exact-ID; Live requires

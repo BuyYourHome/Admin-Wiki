@@ -40,6 +40,7 @@ param(
     [string]$ManifestDirectory,
     [ValidateSet("Validation","Live")][string]$Mode = "Validation",
     [string]$AuthorizationReference,
+    [string]$ExpectedWorkerConfigHash,
     [string]$WorkerConfigPath,
     [switch]$ForceOffline
 )
@@ -99,7 +100,10 @@ function Get-PayloadHash {
 function Read-Record {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { throw "Message record not found: $Path" }
-    Get-Content -Raw -LiteralPath $Path -Encoding UTF8 | ConvertFrom-Json
+    $Path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $raw=[IO.File]::ReadAllText($Path,[Text.UTF8Encoding]::new($false,$true))
+    if([string]::IsNullOrWhiteSpace($raw)){throw ('EmptyQueueRecord:'+ [IO.Path]::GetFileName($Path))}
+    $raw | ConvertFrom-Json
 }
 
 function Write-JsonAtomic {
@@ -113,6 +117,7 @@ function Write-JsonAtomic {
 
 function Invoke-WithQueueLock {
     param([scriptblock]$Operation)
+    $diagWait=[Diagnostics.Stopwatch]::StartNew()
     if (-not (Test-Path -LiteralPath $QueuePath)) { throw "Central PR messaging host is unavailable: $QueuePath" }
     $lockPath = Join-Path $QueuePath ".queue.lock"
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -124,8 +129,14 @@ function Invoke-WithQueueLock {
         catch [IO.IOException] { Start-Sleep -Milliseconds 200 }
     }
     if ($null -eq $stream) { throw "Timed out waiting for the cross-machine PR messaging lock." }
+    $diagWait.Stop()
+    $diagHold=[Diagnostics.Stopwatch]::StartNew()
+    $script:PrHashMetrics=[pscustomobject]@{calls=0;calculations=0;cache_hits=0;elapsed_ms=0.0}
     try { & $Operation }
-    finally { $stream.Dispose() }
+    finally {
+        $diagHold.Stop();$stream.Dispose()
+        $global:CCMetrics=[pscustomobject]@{lock_wait_ms=$diagWait.Elapsed.TotalMilliseconds;lock_hold_ms=$diagHold.Elapsed.TotalMilliseconds;hash_calls=$script:PrHashMetrics.calls;hash_calculations=$script:PrHashMetrics.calculations}
+    }
 }
 
 function Add-Event {
@@ -260,7 +271,7 @@ if ($Action -eq "Health") {
     $available = Test-Path -LiteralPath $QueuePath
     $records = @()
     if ($available) {
-        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+        $records = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object { Read-Record -Path $_.FullName })
     }
     $spooledCount = @(Get-ChildItem -LiteralPath $SpoolPath -Filter "*.json" -File -ErrorAction SilentlyContinue).Count
     [pscustomobject]@{
@@ -278,7 +289,7 @@ if ($Action -eq "Health") {
 if (-not (Test-Path -LiteralPath $QueuePath)) { throw "Central PR messaging host is unavailable: $QueuePath" }
 
 if ($Action -eq "List") {
-    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object { Read-Record -Path $_.FullName })
+    $items = @(Get-ChildItem -LiteralPath (Join-Path $QueuePath "records") -Filter "*.json" -File -ErrorAction Stop | ForEach-Object { Read-Record -Path $_.FullName })
     if (-not [string]::IsNullOrWhiteSpace($DestinationMachine)) { $items = @($items | Where-Object { $_.destination.machine -eq $DestinationMachine }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationProjectRoom)) { $items = @($items | Where-Object { $_.destination.project_room -eq $DestinationProjectRoom }) }
     if (-not [string]::IsNullOrWhiteSpace($DestinationTaskId)) { $items = @($items | Where-Object { $_.destination.task_id -eq $DestinationTaskId }) }
@@ -288,7 +299,8 @@ if ($Action -eq "List") {
 }
 
 Assert-MessageId -Id $MessageId
-if ($Action -in @("Inspect","ConditionalClaim","ReconcileAttempt")) { Invoke-WithQueueLock { Invoke-LtManagerOperation | ConvertTo-Json -Depth 30 }; return }
+if ($Action -eq "ConditionalClaim") { Invoke-LtClaimWithProof; return }
+if ($Action -in @("Inspect","ReconcileAttempt")) { Invoke-WithQueueLock { Invoke-LtManagerOperation | ConvertTo-Json -Depth 30 }; return }
 Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath

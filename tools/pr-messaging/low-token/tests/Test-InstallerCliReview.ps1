@@ -70,20 +70,28 @@ Check 'review helper accepts the installed normal-user Codex CLI' {
     Assert ($x.sha256 -ceq (Get-FileHash -LiteralPath $x.path -Algorithm SHA256).Hash)
     Assert ($x.trust_model -in @('ReviewedLocalCodexBin','RegisteredSignedOpenAICodexPackage'))
 }
-Check 'UpgradeLive preflights before disabling and preserves guarded runtime structures' {
+Check 'UpgradeLive requires disabled maintenance and preflights before staging and preserves guarded runtime structures' {
     $text=Get-Content -Raw -LiteralPath (Join-Path $release 'Install-LowTokenWorker.ps1')
-    $start=$text.IndexOf("if(`$Action -eq 'UpgradeLive')")
+    $start=$text.IndexOf("if(`$Action -in @('UpgradeLive','RecoverUpgrade'))")
     $end=$text.IndexOf("if(`$Action -eq 'Rollback')",$start)
     $block=$text.Substring($start,$end-$start)
-    Assert ($block.IndexOf('$reviewedCli=Get-LtReviewedCli') -lt $block.IndexOf('Disable-ScheduledTask'))
+    $review=$block.IndexOf('$reviewedCli=Get-LtReviewedCli')
+    Assert ($review -gt 0 -and $block.IndexOf('Assert-LtDisabledAction $task $scheduled.Actions') -ge 0)
+    Assert ($block.IndexOf('Assert-LtDisabledAction $task $scheduled.Actions') -lt $review)
+    Assert ($review -lt $block.IndexOf('New-Item -ItemType Directory -Path $stagePkg'))
+    Assert ($block -notmatch 'Enable-ScheduledTask|Register-ScheduledTask|Start-ScheduledTask')
     Assert ($block.Contains('LiveSourceWindowsIdentityMismatch'))
     Assert ($block.Contains("foreach(`$field in @('triggers','principal','settings'))"))
     Assert ($block.Contains('generation_preserved=$owner.generation') -and $block.Contains('journal_preserved=$true'))
     Assert ($block.Contains('$cfg=$oldCfg') -and $block.Contains('$cfg.state_directory'))
     Assert ($block.Contains('Set-ScheduledTask -TaskName $task -Action $taskAction'))
-    Assert ($block.Contains('Set-ScheduledTask -TaskName $task -Action $scheduled.Actions'))
+    Assert ($block.Contains('Restore-LtDisabledAction $task $oldAction $cause'))
+    Assert ($block.Contains('Assert-LtDisabledAction $task $taskAction'))
+    $common=Get-Content -Raw (Join-Path $release 'Common.ps1')
+    Assert ($common.Contains('Set-ScheduledTask -TaskName $Name -Action $Expected -ErrorAction Stop'))
+    Assert ($common.Contains('Assert-LtDisabledAction $Name $Expected') -and $common.Contains('TaskRestorationFailed'))
     Assert ($block -notmatch '-Action (Send|StartAttempt|ConditionalClaim|Accept|StartProcessing|Complete|Fail)')
 }
-$summary=[ordered]@{release='0.4.13';passed=$script:passed;failed=$script:failed;production_actions=0;queue_mutations=0;worker_runs=0}
+$summary=[ordered]@{release='0.4.15';passed=$script:passed;failed=$script:failed;production_actions=0;queue_mutations=0;worker_runs=0}
 $summary|ConvertTo-Json -Depth 4
 if($script:failed){exit 1}

@@ -66,7 +66,7 @@ foreach($fault in @('record-hash','record-machine','record-task','record-attempt
     }
 }
 Check 'installer enrollment is scoped and preserves runtime structures' {
-    $text=Get-Content -Raw -LiteralPath (Join-Path $release 'Install-LowTokenWorker.ps1');$start=$text.IndexOf("if(`$Action -eq 'EnrollValidationDestination')");$end=$text.IndexOf("if(`$Action -eq 'UpgradeLive')",$start)
+    $text=Get-Content -Raw -LiteralPath (Join-Path $release 'Install-LowTokenWorker.ps1');$start=$text.IndexOf("if(`$Action -eq 'EnrollValidationDestination')");$end=$text.IndexOf("if(`$Action -eq 'RestorePrevious')",$start)
     Assert ($start -ge 0 -and $end -gt $start);$block=$text.Substring($start,$end-$start)
     Assert ($block.Contains("`$ExpectedMachine -cne 'WESSTUDIO'") -and $block.Contains('Codex Environment') -and $block.Contains('019f84d0-78d4-7013-8c07-42c01f961be1'))
     Assert ($block.Contains('Smart House') -and $block.Contains('01a14585-ffe6-7850-8db1-efcdd58e7071') -and $block.Contains('smart-house.json'))
