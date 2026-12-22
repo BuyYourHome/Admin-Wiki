@@ -40,6 +40,14 @@ Out of scope:
 
 ## Current Status
 
+### Deferred work across Project Rooms (2026-12-22)
+
+Open **Needs Wes → Deferred work** and expand an owning room to see its reminders. Each entry shows the reason, priority, scope, age, next step, machine and an opaque reference. Due times use Eastern time when available. System issues and time-sensitive items appear first. Approval requests stay separate and retain their own count. Ask the owning room to verify the source and any prior action before deciding what to do with an item.
+
+**Refresh requests** uses the same central snapshot for decisions and reminders across all rooms. Opening a room reads only that snapshot. The count includes unresolved delivery and blocked results. A pending receipt can still arrive normally. Local dispatcher holds are outside this view. An unavailable report means the count is unknown. A partial report may omit items.
+
+The reminders omit source content, email metadata and raw message IDs. Give the owning room the displayed reference to look up the original email or document with `Get-ProjectRoomWork.ps1 -Reference`. The view cannot approve, dismiss, retry, release a hold or submit work. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]].
+
 ### Needs Wes Review Surface (2026-10-10)
 
 The first-screen Needs Wes section groups returned attention records by destination Project Room, including Email Monitor. System/workflow blockers are separate. Review request expands the retained decision and a copyable request for the owning chat to verify current state and ask the exact YES/NO question. It does not record approval, route a message, or send email. Load failures display unknown status rather than an empty queue.

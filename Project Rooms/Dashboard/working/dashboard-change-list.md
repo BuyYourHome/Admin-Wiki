@@ -2,6 +2,7 @@
 
 | ID | Requested change | Status | Implementation boundary |
 | --- | --- | --- | --- |
+| DASH-047 | See work deferred across Project Rooms and revisit individual exceptions. | Implemented in source, rollout unverified | Read-only reminders grouped by owning room use the existing attention snapshot. They show age, due time, priority, scope, reason, next step, machine and opaque reference. No new queue, approvals, retries or alerts. |
 | DASH-NEEDS-WES | Group pending decisions by owning PR with actionable review controls, starting with Email Monitor. | Email Monitor status tracking implemented; rollout unverified | Read-only pending approval, approved awaiting send, and separate blockers. Review request and copy only. No direct approval, alerts, central record mutation, or email send. |
 | DASH-001 | Give every Project Room card side panel at least one starter action and support several future actions. | completed | `Open Project Room README` is the truthful default; room-specific actions are appended. |
 | DASH-002 | Allow Wes to initiate deletion of an unwanted Project Room from its side panel. | workflow preview implemented | `Review deletion` presents one confirmation without name typing, names only the selected room and its documented matching skill/task, exposes unresolved resources, and downloads an audit-plan record. It does not delete, archive, hide, rename, route, or alter anything. |

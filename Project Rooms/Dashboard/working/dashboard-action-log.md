@@ -1,5 +1,9 @@
 # Dashboard Action Log
 
+## 2026-12-22 - Deferred Work by Project Room
+
+Added DASH-047 to Needs Wes. Deferred reminders use one existing attention snapshot across all rooms, with separate decision counts and clear partial and unavailable states. Opening a group builds its rows locally. Offline tests covered 5,000 synthetic reminders in 50 rooms, Eastern due times, private-field exclusion, failed loads and the existing Email Monitor approval lifecycle. Windows PowerShell 5.1 syntax passed. No live queue, delivery, scheduling, deployment or hold changes.
+
 ## 2026-11-17 - Email Send Approval Visibility
 
 Added a status-only Email Monitor feed for the Needs Wes list, a separate Approved, awaiting send group, and separate technical and uncertain-delivery blockers. Verified direct and delegated fixture lifecycles, exact central-record deduplication, privacy projection, and read-only rendering. The local Dashboard and live read endpoint loaded, reporting the feed not yet initialized. No production approval status, email, queue record, alert, or automation changed. OFFICEASSIST adoption and live status publication remain unverified.
