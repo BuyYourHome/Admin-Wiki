@@ -78,6 +78,23 @@ To avoid a circular readiness gate, Create PR may place one destination in `vali
 
 Worker staging must reject a local registration unless its one exact manifest explicitly records either `dispatchable: true` with `messaging_readiness.status: ready`, or `dispatchable: false` with `messaging_readiness.status: validation_ready` and one exact nonblank validation message id. A legacy bare `dispatchable: true` value is not sufficient staging evidence.
 
+## Defer Individual Exceptions Across All Project Rooms
+
+Keep one authoritative record per message. When one item cannot proceed safely, preserve it and continue the next independent item in the same room or another available room. Finish healthy work already in progress. Handle each message individually. Do not create a retry queue, batch, replacement message, or recurring scan for deferred work.
+
+1. **Separate transport from business work.** Before a verified receipt, leave the record with its dispatcher. Preserve machine, room and notification holds, uncertain claims, ambiguous submissions and attempt budgets. Never resend to get around a blocker. An unresolved notification can still hold that destination. Continue at independent destinations. Stop all affected work only when a shared prerequisite such as authoritative storage or identity cannot be trusted.
+2. **Record the blocker once.** The owning recipient may defer an accepted or processing item using the shared helper below. Retain the message, dispatch ID, payload, original email or document reference, receipt, attempts and current state. Record the concrete cause, responsible owner, outstanding prerequisite, known due time and next safe step in the original record's status history. Keep private evidence with the owner. A deferral never means delivered, completed, cancelled or ignored.
+3. **Move on immediately.** Check the source, business identity, prior effects, related corrections, invoice and period before acting. Set aside possible duplicates and dependent work together. Continue unrelated eligible work without waiting for Wes to review routine exceptions. Preserve any required immediate alerts, deadlines, specific approvals and the [[Project Room Confirmation And Resume Rule]]. Never repeat an action with an unknown outcome.
+4. **Return to each exception.** Review deferred items when normal actionable work runs out, a prerequisite changes, or a deadline demands attention. On a verified resolution, resume the same item from its last confirmed step under its original authority. Existing final results, administrative closures and dispatcher holds keep their separate recovery rules. Do not reopen them through a deferral. Only Wes can decide to dismiss an item when his decision is required.
+5. **Give Wes the context.** For a decision, the owner brings the originating email link or document reference, sender, date, subject, business request, prior actions, risk of proceeding or skipping, and one specific question. Identify unavailable evidence plainly. Keep routine reminders separate from decisions on Dashboard.
+
+### Recipient tools
+
+- Reuse an existing destination snapshot with `Get-PrWorkPlan` in `tools\pr-messaging\ProjectRoomDeferrals.psm1`. Otherwise run `tools\pr-messaging\Get-ProjectRoomWork.ps1 -ProjectRoom '<own room>'` on demand in the owning chat. It reads one snapshot and identifies the next received item for review. Use `-BlockingMessageId` for additional known conflicts and `-Reference` for a Dashboard reference. The owner must verify the exact record, dependencies, permissions, registration and any local holds before action. The report grants no authority.
+- Import the module in that chat. Use `Set-PrWorkDeferral -ProjectRoom <room> -MessageId <id> -ExpectedHash <immutable-hash> -Reason <code>` with optional `-DueUtc` in ISO 8601 with timezone. Choose `MissingSource`, `Dependency`, `DuplicateRisk`, `Approval`, `Technical` or `UncertainAction`. The helper appends an ordinary manager status update. The owner supplies any necessary specifics through the usual private status update. No new attempt is created.
+- Once resolved, use the same command and binding with `-ResolvedToken <current resume_token> -EvidenceReviewed` in place of the reason. Keep one writer per item. The manager locks each append separately. If an update races, fails or conflicts, reconcile the original history and keep that item protected. Never repeat an uncertain write or treat a resume as approval.
+- Dashboard uses the existing attention snapshot for all rooms. It cannot verify machine-local holds, queue emptiness on another client or business readiness. Unknown or incomplete visibility is never clearance to dispatch.
+
 ## Message Types
 
 - `request`: owned work.
