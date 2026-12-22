@@ -4,7 +4,29 @@ const assert = require('node:assert/strict')
 const {spawnSync} = require('node:child_process')
 const {buildReview, inventory} = require('../release/build.cjs')
 const {loadBaseline} = require('../release/baseline.cjs')
+const review = require('../release/review.json')
+const {reviewConfiguration, payloadPins} = require('../release/profile.cjs')
+const {planOfficeTask} = require('../release/inspect-dispatcher.cjs')
 const {files, summary} = buildReview()
+const wve = buildReview('WES-VIDEOEDITOR')
+assert.equal(summary.machine, 'OFFICEASSIST')
+assert.equal(summary.candidate_sha256,review.OFFICEASSIST.candidate_sha256)
+assert.equal(wve.summary.candidate_sha256,review['WES-VIDEOEDITOR'].candidate_sha256)
+assert.equal(wve.summary.manager_bundle_sha256,review['WES-VIDEOEDITOR'].candidate_manager_bundle_sha256)
+assert.equal(wve.summary.package_sha256,summary.package_sha256)
+assert.equal(wve.summary.manager_bundle_sha256,summary.manager_bundle_sha256)
+assert.equal(wve.summary.files,16)
+assert.equal(wve.summary.approved,false)
+assert.equal(wve.summary.enabled,false)
+assert.notEqual(wve.summary.manifest_set_sha256,summary.manifest_set_sha256)
+assert.deepEqual(Object.keys(wve.files).filter(n=>n.startsWith('manifests/')),
+  ['manifests/'+wve.summary.manifest_set_sha256+'/quickbooks.json'])
+for (const name of Object.keys(files).filter(n=>!n.startsWith('manifests/')))
+  assert.deepEqual(files[name],wve.files[name])
+assert.throws(()=>buildReview('WESSTUDIO'),/Unreviewed machine/)
+assert.throws(()=>reviewConfiguration('OFFICEASSIST',Buffer.from('{}')),/Unverified predecessor/)
+assert.throws(()=>planOfficeTask('<Task/>',summary.candidate),/Unexpected OfficeAssist/)
+assert.throws(()=>payloadPins({...files,extra:Buffer.from('extra')}),/Unexpected manifest/)
 assert.equal(summary.approved, false)
 assert.equal(summary.enabled, false)
 assert.equal(summary.desktop_binding, 'Unbound')
@@ -45,6 +67,16 @@ ordered(extension,'$all=@(Get-ChildItem', '$freshIntegrity=@{}', '$reason=Test-L
 ordered(adapter,'$adapterClock=', 'LiveAdapterClaimMismatch','Test-Path -LiteralPath $marker','Get-PrDispatchReadiness ', '-BeforeSubmission',
   'Assert-LtAdapterHolds','Assert-LtCurrentCli','FinalVerificationFailed','New-LtCanarySubmissionMarker $marker','Invoke-ReviewedQueueSubmission')
 ordered(manager,'Status updates require','Deferral snapshot or owner changed','$updates +=','StatusUpdated')
+ordered(worker, '$snapshot=@(Invoke-Manager', '$records=@($snapshot | Where-Object',
+  'if(Test-PrPrivateHistory $r){continue}', 'New-PrConflictIndex -Records $snapshot',
+  'Get-PrDispatchReadiness $reason', "'-ExpectedProof',$tick.proofs[$r.destination.task_id]")
+ordered(adapter, '[string]$ExpectedProof,','function Get-PrDesktopMetadata', '-BeforeSubmission -ExpectedProof $ExpectedProof',
+  'Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId $PayloadHash $ExpectedWorkerConfigHash',
+  'New-LtCanarySubmissionMarker $marker')
+ordered(manager,'function Select-PrLocalSnapshot', '$items = @(Select-PrLocalSnapshot', 'ConvertTo-Json -InputObject @($items')
+for (const name of [worker,adapter]) {
+  assert.match(files[name].toString(),/function Get-PrBoundDesktop \{ return \$null \}/)
+}
 const parse = [
   "$ErrorActionPreference='Stop'",
   "$items=[Console]::In.ReadToEnd()|ConvertFrom-Json",

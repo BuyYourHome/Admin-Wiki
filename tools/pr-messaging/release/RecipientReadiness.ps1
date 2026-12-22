@@ -1,12 +1,13 @@
 # Host-local readiness check for an already eligible, pinned, unheld recipient.
 # Caller verifies the principal and supplies bounded callbacks to the SAME Desktop
 # session. Destination pins machine, task_id, project_room, project_id and workspace.
-# Observe(destination) must return the same identity fields, runtime, archived,
+# Observe(destination, timeoutMs) must return the same identity fields, runtime, archived,
 # active_turns, total_turns, completed_turns, latest_turn_id, history_sha256
 # (ordered IDs, states and completion times), pending_complete and pending_count.
 # Open(destination) returns true for a launch only. It never supplies readiness.
 # RemainingMilliseconds() measures the tick budget. Opened is shared for one tick.
 # The result's opened flag records an attempt, including an uncertain launch.
+# Dispatch supplies a trusted session ID. Only its binding digest leaves the gate.
 function Invoke-PrRecipientReadiness {
     [CmdletBinding()]
     param(
@@ -22,22 +23,44 @@ function Invoke-PrRecipientReadiness {
         [Parameter(Mandatory)][ValidateRange(0,2147483647)][int]$ReserveMilliseconds,
         [ValidateRange(1,30000)][int]$ActivationTimeoutMilliseconds = 30000,
         [ValidateRange(1,5000)][int]$PollMilliseconds = 1000,
+        [string]$SessionId,
+        [switch]$NoActivation,
         [scriptblock]$Delay = { param($Milliseconds) Start-Sleep -Milliseconds $Milliseconds }
     )
     $ErrorActionPreference = 'Stop'
     $didOpen = $false
-    function Result([string]$Reason) {
+    function Result([string]$Reason, $Proof = $null) {
         [pscustomobject]@{
             status = if ($Reason -ceq 'VerifiedIdle') { 'Ready' } else { 'Deferred' }
             reason = $Reason
             opened = $didOpen
+            proof = $Proof
         }
     }
-    function HasBudget([int]$Cost = 0) {
-        $left = & $RemainingMilliseconds
-        return (($left -is [int] -or $left -is [long] -or $left -is [double]) -and
-            ![double]::IsNaN($left) -and ![double]::IsInfinity($left) -and
-            $left -gt ([long]$ReserveMilliseconds + $Cost))
+    function Get-ReadinessTime {
+        $remainingMs = & $RemainingMilliseconds
+        if (($remainingMs -isnot [int] -and $remainingMs -isnot [long] -and $remainingMs -isnot [double]) -or
+            [double]::IsNaN($remainingMs) -or [double]::IsInfinity($remainingMs)) { return 0 }
+        return [math]::Floor([double]$remainingMs - $ReserveMilliseconds)
+    }
+    function Get-ReadinessProof {
+        # BinaryWriter prefixes each UTF-8 field with its byte length. A room
+        # name or session containing a delimiter cannot shift field boundaries.
+        $buffer = [IO.MemoryStream]::new()
+        $writer = [IO.BinaryWriter]::new($buffer,[Text.UTF8Encoding]::new($false,$true))
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            foreach ($part in 'PrReadiness/v1',$SessionId,$pin.machine,$pin.task_id,$pin.project_room,
+                $pin.project_id,$pin.workspace,$history) {
+                $writer.Write([string]$part)
+            }
+            $writer.Flush()
+            return [BitConverter]::ToString($sha.ComputeHash($buffer.ToArray())).Replace('-','').ToLowerInvariant()
+        } finally {
+            $sha.Dispose()
+            $writer.Dispose()
+            $buffer.Dispose()
+        }
     }
     $uuid = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z'
     $failure = 'InvalidDestination'
@@ -52,6 +75,9 @@ function Invoke-PrRecipientReadiness {
             $pin.project_id -cnotmatch $uuid -or $pin.workspace -notmatch '^[a-z]:\\' -or
             [IO.Path]::GetFullPath($pin.workspace) -cne $pin.workspace) { return Result 'InvalidDestination' }
         if (!$Observe) { return Result 'ObserverUnavailable' }
+        if ($PSBoundParameters.ContainsKey('SessionId') -and [string]::IsNullOrWhiteSpace($SessionId)) {
+            return Result 'ObserverUnavailable'
+        }
         if ($Opened.ContainsKey($pin.task_id)) { return Result 'ActivationAlreadyAttempted' }
 
         $baseline = $null
@@ -61,10 +87,12 @@ function Invoke-PrRecipientReadiness {
         $waited = 0
         while ($true) {
             $failure = 'BudgetUnknown'
-            if (!(HasBudget)) { return Result 'InsufficientBudget' }
-            if ($readinessWatch.ElapsedMilliseconds -ge $ActivationTimeoutMilliseconds) { return Result 'ActivationTimeout' }
+            $timeoutMs = [math]::Min(5000.0,(Get-ReadinessTime))
+            if ($timeoutMs -le 0) { return Result 'InsufficientBudget' }
+            $timeoutMs = [math]::Min($timeoutMs, [double]($ActivationTimeoutMilliseconds - $readinessWatch.ElapsedMilliseconds))
+            if ($timeoutMs -le 0) { return Result 'ActivationTimeout' }
             $failure = 'ObservationUnavailable'
-            $sample = & $Observe ([pscustomobject]$pin)
+            $sample = & $Observe ([pscustomobject]$pin) ([int]$timeoutMs)
             if (!$sample -or $sample -is [array]) { return Result 'ObservationUnavailable' }
             foreach ($key in $pin.Keys) {
                 if ($sample.$key -isnot [string] -or ![string]::Equals($pin[$key], $sample.$key, [StringComparison]::Ordinal)) {
@@ -92,16 +120,24 @@ function Invoke-PrRecipientReadiness {
             if ($null -eq $baseline) { $baseline = $history }
             elseif ($history -cne $baseline) { return Result 'HistoryChanged' }
             $failure = 'BudgetUnknown'
-            if (!(HasBudget)) { return Result 'InsufficientBudget' }
+            if ((Get-ReadinessTime) -le 0) { return Result 'InsufficientBudget' }
             if ($readinessWatch.ElapsedMilliseconds -ge $ActivationTimeoutMilliseconds) { return Result 'ActivationTimeout' }
             if ($sample.runtime -ceq 'idle') {
-                if ($idleSeen) { return Result 'VerifiedIdle' }
+                if ($idleSeen) {
+                    if (!$SessionId) { return Result 'VerifiedIdle' }
+                    $failure = 'ProofUnavailable'
+                    $digest = Get-ReadinessProof
+                    $failure = 'BudgetUnknown'
+                    if ((Get-ReadinessTime) -le 0) { return Result 'InsufficientBudget' }
+                    return Result 'VerifiedIdle' $digest
+                }
                 $idleSeen = $true
                 continue
             }
             if ($idleSeen) { return Result 'RuntimeChanged' }
+            if ($NoActivation) { return Result 'ActivationRequired' }
             if (!$didOpen) {
-                if (!(HasBudget $ActivationTimeoutMilliseconds)) { return Result 'InsufficientBudget' }
+                if ((Get-ReadinessTime) -le $ActivationTimeoutMilliseconds) { return Result 'InsufficientBudget' }
                 # Consume before launch. A throw or unknown result may still have opened the chat.
                 $Opened[$pin.task_id] = $true
                 $didOpen = $true
@@ -114,7 +150,7 @@ function Invoke-PrRecipientReadiness {
             if ([math]::Max([long]$waited, $readinessWatch.ElapsedMilliseconds) + $PollMilliseconds -ge $ActivationTimeoutMilliseconds) {
                 return Result 'ActivationTimeout'
             }
-            if (!(HasBudget $PollMilliseconds)) { return Result 'InsufficientBudget' }
+            if ((Get-ReadinessTime) -le $PollMilliseconds) { return Result 'InsufficientBudget' }
             $failure = 'ObservationUnavailable'
             $null = & $Delay $PollMilliseconds
             $waited += $PollMilliseconds

@@ -3,6 +3,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
+const { applyMachineGuards } = require('./machine-guards.cjs')
+const { selectManifests, payloadPins } = require('./profile.cjs')
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const version = '0.4.17-review'
 const stop = "throw 'UnboundDispatcherReview'"
@@ -23,7 +25,7 @@ function section(text, start, end) {
 function inventory(files) {
   return Object.keys(files).sort().map(n => sha(files[n]) + '  ' + n + '\n').join('')
 }
-function buildReview() {
+function buildReview(machine = 'OFFICEASSIST') {
   if (sha(read('baseline.cjs')) !== 'd936a2768e5d82117340413f493f198fc1cccaab4be62dd2195966180eb9c69d')
     throw Error('Unreviewed baseline loader')
   const files = require('./baseline.cjs').loadBaseline()
@@ -34,7 +36,7 @@ function buildReview() {
   const manager = 'manager-bundle/Manage-ProjectRoomMessage.ps1'
   const extensions = 'manager-bundle/low-token/Manager.Extensions.ps1'
   const wrapper = 'low-token/Invoke-LowTokenWorkerHidden.vbs'
-  const gate = ['RecipientObserver.ps1', 'RecipientReadiness.ps1', 'DispatchReadiness.ps1'].map(read).join('\n')
+  const gate = ['RecipientObserver.ps1', 'RecipientReadiness.ps1', 'DesktopMetadata.ps1', 'DispatchReadiness.ps1'].map(read).join('\n')
   const controls = read('../ProjectRoomDeferrals.psm1')
   const index = section(controls, 'function Get-PrWorkKeys(', 'function Get-PrWorkPlan') + read('MessageSelection.ps1')
   for (const [name, count] of [[worker, 13], [adapter, 2], [extensions, 1]]) {
@@ -42,19 +44,46 @@ function buildReview() {
     if (parts.length !== count + 1) throw Error('Review release checks in ' + name)
     files[name] = Buffer.from(parts.join(version))
   }
+  applyMachineGuards(files)
+  selectManifests(machine, files, read)
   // The two decision points share exactly one set of collision rules.
   for (const name of ['low-token/Common.ps1','manager-bundle/low-token/Common.ps1'])
     files[name] = Buffer.from(files[name].toString() + '\n' + index + '\n')
 
   let w = files[worker].toString()
+  w = once(w, "if($holds.Count -and $conflict -ceq 'SubmissionResultInconclusive'){",
+    "if($conflict -ceq 'SubmissionResultInconclusive'){")
+  w = once(w, "'-TimeoutSeconds','10')", "'-TimeoutSeconds','10','-ExpectedProof',$tick.proofs[$r.destination.task_id])")
+  // Ask for parents within the same listing. Foreign parents never enter
+  // local recovery, candidate selection, or the task's journal.
+  const listing = "$records=@(Invoke-Manager 'List' @{DestinationMachine=$env:COMPUTERNAME})"
+  if (w.split(listing).length !== 3) throw Error('Unexpected worker listing count')
+  w = w.replaceAll(listing, () => listing.replace('$records=', '$snapshot=') +
+    '; $records=@($snapshot | Where-Object {$_.destination.machine -ceq $env:COMPUTERNAME})')
   w = once(w, 'function Save-Journal {', gate + '\nfunction Save-Journal {')
   // Never reconstruct private pilots as production journal writes. Unknown
   // delivery remains a veto on that task until its owner reconciles evidence.
   const reconstruct = section(w, '                # Unknown journal is uncertainty', '\n            }')
   w = once(w, '    $configurationHash=Get-LtConfigHash', '    $unknownTasks=@{}\n    $configurationHash=Get-LtConfigHash')
   w = once(w, reconstruct, '                $unknownTasks[$r.destination.task_id]=$true')
+  const missing = '            if(!$keys.ContainsKey($a.attempt_id)){'
+  w = once(w, missing, missing + '\n                if(Test-PrPrivateHistory $r){continue}')
+  // Isolate recognized local conflicts before any recovery writes. Keep the
+  // open entry and its destination veto. Shared faults and I/O failures stop.
+  const recover = '            Recover-Entry $entry ($match|Select-Object -First 1)'
+  w = once(w, recover, `            try {
+    ${recover}
+            } catch {
+                $reason=$_.Exception.Message
+                if($reason -cnotin @('JournalRecordMissing','JournalHashOrDestinationMismatch','RecoveryRecordConflict',
+                    'SubmissionResultConflict','SubmissionMarkerConflict','JournalSubmissionEvidenceConflict',
+                    'JournalAttemptMissing','JournalAttemptMismatch','JournalAttemptOwnerMismatch','RecipientStateRequiresReview')){throw}
+                $health.attention+=@{message_id=$entry.message_id;attempt_id=$entry.attempt_id;reason=$reason}
+                $unknownTasks[$entry.destination_task_id]=$true
+                foreach($item in $match){if($item.destination.task_id){$unknownTasks[$item.destination.task_id]=$true}}
+            }`)
   const begin = '    $nextCheckpoint=0'
-  w = once(w, begin, `    $conflicts=New-PrConflictIndex -Records $records
+  w = once(w, begin, `    $conflicts=New-PrConflictIndex -Records $snapshot
     $desktop=if($Mode -ceq 'Live'){Get-PrBoundDesktop}
     $tick=@{opened=@{};deferred=@{}}
     $remaining={($cfg.max_tick_seconds * 1000L) - $watch.ElapsedMilliseconds}
@@ -77,14 +106,23 @@ function buildReview() {
   const update = '            $updates = @($record.status_updates)'
   const compare = section(read('../Manage-ProjectRoomMessage.ps1'), '            # Structured controls must still', update)
   files[manager] = Buffer.from(once(files[manager].toString(), update, compare + update))
+  const localOnly = '    if (-not [string]::IsNullOrWhiteSpace($DestinationMachine)) { $items = @($items | Where-Object { $_.destination.machine -eq $DestinationMachine }) }'
+  files[manager] = Buffer.from(once(files[manager].toString(), localOnly,
+    read('LocalSnapshot.ps1') + `
+    if ($Mode -ceq 'Live' -and $ActorProjectRoom -ceq 'PR Messaging Dispatcher' -and
+        $DestinationMachine -ceq $env:COMPUTERNAME -and $TransportOwner -ceq ('low-token-'+$DestinationMachine.ToLowerInvariant())) {
+        $items = @(Select-PrLocalSnapshot -Items $items -Machine $DestinationMachine)
+    } else {
+` + localOnly + '\n    }'))
   const before = '        New-LtCanarySubmissionMarker $marker @{message_id=$MessageId;attempt_id=$AttemptId;created_at_utc='
   const adapterStart = 'Assert-LtUuid $ThreadId; Assert-LtUuid $DispatcherTaskId; Assert-LtId $MessageId'
   let a = once(files[adapter].toString(), adapterStart,
     '$adapterClock=[Diagnostics.Stopwatch]::StartNew()\n' + gate + '\n' + adapterStart)
+  a = once(a, '    [string]$ExpectedWorkerConfigHash\n', '    [string]$ExpectedProof,\n    [string]$ExpectedWorkerConfigHash\n')
   a = once(a, before, `        $left={55000L - $adapterClock.ElapsedMilliseconds}
-        $finalGate=Get-PrDispatchReadiness 'Eligible' $r $null @{} (Get-PrBoundDesktop) $left -BeforeSubmission
+        $finalGate=Get-PrDispatchReadiness 'Eligible' $r $null @{} (Get-PrBoundDesktop) $left -BeforeSubmission -ExpectedProof $ExpectedProof
         if($finalGate -cne 'Eligible'){throw 'ReadinessLostAfterClaim'}
-        Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId
+        Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId $PayloadHash $ExpectedWorkerConfigHash
         Assert-LtCurrentCli $cfg $proof
         if((Get-FileHash -LiteralPath $LiveConfigPath).Hash -ine $digest -or (& $left) -le 15000){throw 'FinalVerificationFailed'}
 ` + before)
@@ -100,9 +138,9 @@ function buildReview() {
   for (const n of ['Manage-ProjectRoomMessage.ps1','ProjectRoomDeferrals.psm1','Get-ProjectRoomWork.ps1',
     'Measure-ProjectRoomProgress.ps1','low-token/Common.ps1','Message-Integrity.ps1'])
     support[n] = read('../' + n)
-  return {files, summary:{candidate:version, baseline_sha256:original, candidate_sha256:candidate,
+  return {files, summary:{machine, candidate:version, baseline_sha256:original, candidate_sha256:candidate, ...payloadPins(files),
     owner_tools_sha256:sha(inventory(support)), files:Object.keys(files).length, guards:5,
     desktop_binding:'Unbound', enabled:false, approved:false}}
 }
-if (require.main === module) console.log(JSON.stringify(buildReview().summary))
+if (require.main === module) console.log(JSON.stringify(buildReview(process.argv[2]).summary))
 module.exports = { buildReview, inventory }

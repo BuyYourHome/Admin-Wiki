@@ -1,0 +1,15 @@
+{
+  "OFFICEASSIST": {
+    "machine": "OFFICEASSIST",
+    "release": "0.4.16",
+    "candidate": "0.4.17-review",
+    "candidate_sha256": "03a8f3bd49a6fed7350603c4ef9f4fb40b00abb8d8ce721d66af70e6a3cddf08"
+  },
+  "WES-VIDEOEDITOR": {
+    "machine": "WES-VIDEOEDITOR",
+    "release": "0.4.7",
+    "candidate": "0.4.17-review",
+    "candidate_sha256": "feb792a26fdfbc72091712dfaed40ddaf03e804980e7949d56696006417857bc",
+    "candidate_manager_bundle_sha256": "51badb3985ab9932ecc98806a2c2f09d2b6b2e88fc39203daa6df431341c2a3a"
+  }
+}

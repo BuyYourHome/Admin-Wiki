@@ -17,7 +17,7 @@ function Snapshot([string]$Runtime='idle') {
 }
 function Assert-Readiness {
     param([object[]]$Samples, [string]$Expected, [int]$Opens = 0, [hashtable]$Options = @{})
-    $fixture = @{samples=$Samples; reads=0; opens=0; delay=0; budget=300000}
+    $fixture = @{samples=$Samples; reads=0; opens=0; delay=0; budget=300000; timeouts=@()}
     $params = @{
         Destination=$destination
         Opened=@{}
@@ -27,7 +27,8 @@ function Assert-Readiness {
         ActivationTimeoutMilliseconds=3000
         Delay={param($ms) $fixture.delay += $ms}
         Observe={
-            param($target)
+            param($target,$timeout)
+            $fixture.timeouts += $timeout
             if ($target.task_id -cne $destination.task_id) { throw 'Wrong subject' }
             $sample = $fixture.samples[$fixture.reads]
             $fixture.reads++
@@ -49,10 +50,31 @@ function Assert-Readiness {
         throw "Expected $Expected opens=$Opens reads=$($Samples.Count). Observed $($answer | ConvertTo-Json -Compress) opens=$($fixture.opens) reads=$($fixture.reads)"
     }
     if ($Opens -and !$params.Opened[$destination.task_id]) { throw 'Missing one-use protection' }
+    if ($answer.status -ceq 'Ready' -and $params.ContainsKey('SessionId')) {
+        if ($answer.proof -cnotmatch '^[0-9a-f]{64}\z' -or
+            ($answer | ConvertTo-Json -Compress).Contains($params.SessionId)) { throw 'Unsafe or missing proof' }
+        $script:lastProof = $answer.proof
+    } elseif ($null -ne $answer.proof) { throw 'Unexpected proof' }
+    foreach ($timeout in $fixture.timeouts) {
+        if ($timeout -le 0 -or $timeout -gt 5000) { throw 'Unsafe observer budget' }
+    }
     $script:passed++
 }
 $passed = 0
 Assert-Readiness @((Snapshot),(Snapshot)) 'VerifiedIdle'
+Assert-Readiness @() 'ObserverUnavailable' 0 @{SessionId=' '}
+Assert-Readiness @((Snapshot 'notLoaded')) 'ActivationRequired' 0 @{SessionId='private-session'; NoActivation=$true}
+Assert-Readiness @((Snapshot),(Snapshot)) 'VerifiedIdle' 0 @{SessionId='private-session'}
+$firstProof = $lastProof
+Assert-Readiness @((Snapshot 'notLoaded'),(Snapshot),(Snapshot)) 'VerifiedIdle' 1 @{SessionId='private-session'}
+if ($lastProof -cne $firstProof) { throw 'Idle history changed on activation' }
+Assert-Readiness @((Snapshot),(Snapshot)) 'VerifiedIdle' 0 @{SessionId='new-session'}
+if ($lastProof -ceq $firstProof) { throw 'Changed session retained proof' }
+$different = Snapshot
+$different.latest_turn_id='44444444-4444-4444-8444-444444444444'
+Assert-Readiness @($different,$different) 'VerifiedIdle' 0 @{SessionId='private-session'}
+if ($lastProof -ceq $firstProof) { throw 'Changed turn retained proof' }
+Assert-Readiness @((Snapshot 'notLoaded'),$different) 'HistoryChanged' 1 @{SessionId='private-session'}
 Assert-Readiness @((Snapshot 'notLoaded'),(Snapshot 'notLoaded'),(Snapshot),(Snapshot)) 'VerifiedIdle' 1
 Assert-Readiness @((Snapshot),(Snapshot 'active')) 'Busy'
 Assert-Readiness @((Snapshot),(Snapshot 'notLoaded')) 'RuntimeChanged'
