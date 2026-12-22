@@ -29,7 +29,7 @@ assert.throws(()=>planOfficeTask('<Task/>',summary.candidate),/Unexpected Office
 assert.throws(()=>payloadPins({...files,extra:Buffer.from('extra')}),/Unexpected manifest/)
 assert.equal(summary.approved, false)
 assert.equal(summary.enabled, false)
-assert.equal(summary.desktop_binding, 'Unbound')
+assert.equal(summary.desktop_binding, 'LocalDesktopProxyReview')
 assert.equal(summary.candidate, '0.4.17-review')
 assert.equal(summary.baseline_sha256,'94cbf5d1aabf53b22989873326937d2646c4ff7713d087534c650a910b00a082')
 assert.equal(inventory(files),inventory(buildReview().files))
@@ -60,22 +60,29 @@ function ordered(name, ...anchors) {
 }
 ordered(worker,'Assert-LtHoldEvidence', 'UnjournaledAttempt', '$unknownTasks[$r.destination.task_id]=$true',
   '$conflicts=New-PrConflictIndex', '$reason=Test-LtRecord', 'DestinationNotPinned','DestinationOutstanding',
-  'PersistentDestinationHold','Get-PrDispatchReadiness $reason', '$health.claims -ge 1', 'Test-LtTickBudget Plan',
-  '$entry=New-JournalEntry', "Invoke-Manager 'ConditionalClaim'", 'Test-LtTickBudget Adapter', 'Invoke-LtProcess $cfg.powershell_path $argv 60')
+  'PersistentDestinationHold','ValidationBindingRequired','Get-PrWorkerReadiness $cfg', '$health.claims -ge 1', 'Test-LtTickBudget Plan',
+  '$entry=New-JournalEntry', '$attemptProof=Get-PrAttemptReadinessProof', '$journal.entries+=@($entry);Save-Journal',
+  "Invoke-Manager 'ConditionalClaim'", 'Test-LtTickBudget Adapter', 'Invoke-LtProcess $cfg.powershell_path $argv 60')
 assert.ok(!files[worker].toString().includes("New-JournalEntry $r $a.attempt_id 'submission_started'"))
 ordered(extension,'$all=@(Get-ChildItem', '$freshIntegrity=@{}', '$reason=Test-LtRecord', 'New-PrConflictIndex -Records $all', 'if ($reason -cne', "outcome='Pending'")
-ordered(adapter,'$adapterClock=', 'LiveAdapterClaimMismatch','Test-Path -LiteralPath $marker','Get-PrDispatchReadiness ', '-BeforeSubmission',
-  'Assert-LtAdapterHolds','Assert-LtCurrentCli','FinalVerificationFailed','New-LtCanarySubmissionMarker $marker','Invoke-ReviewedQueueSubmission')
+ordered(adapter,'$adapterClock=', 'LiveAdapterClaimMismatch','Test-Path -LiteralPath $marker',
+  '$desktopLink=Get-PrBoundDesktop $cfg $r.destination $proof','Assert-LtAdapterHolds','Assert-LtCurrentCli',
+  'Assert-PrCurrentAttempt $cfg $r $latest $AttemptId','Get-PrDispatchReadiness ', '-BeforeSubmission',
+  'Assert-PrDesktopConnection $desktopLink.binding',"$argv+=@('--remote','unix://')",
+  'FinalVerificationFailed','New-LtCanarySubmissionMarker $marker','Invoke-ReviewedQueueSubmission')
 ordered(manager,'Status updates require','Deferral snapshot or owner changed','$updates +=','StatusUpdated')
 ordered(worker, '$snapshot=@(Invoke-Manager', '$records=@($snapshot | Where-Object',
   'if(Test-PrPrivateHistory $r){continue}', 'New-PrConflictIndex -Records $snapshot',
-  'Get-PrDispatchReadiness $reason', "'-ExpectedProof',$tick.proofs[$r.destination.task_id]")
-ordered(adapter, '[string]$ExpectedProof,','function Get-PrDesktopMetadata', '-BeforeSubmission -ExpectedProof $ExpectedProof',
+  'Get-PrWorkerReadiness $cfg', "'-ExpectedProof',$attemptProof")
+ordered(adapter, '[string]$ExpectedProof,','function Get-PrDesktopMetadata',
   'Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId $PayloadHash $ExpectedWorkerConfigHash',
+  '-BeforeSubmission -ExpectedProof $ExpectedProof -AttemptId $AttemptId -ConfigHash $digest',
   'New-LtCanarySubmissionMarker $marker')
 ordered(manager,'function Select-PrLocalSnapshot', '$items = @(Select-PrLocalSnapshot', 'ConvertTo-Json -InputObject @($items')
 for (const name of [worker,adapter]) {
-  assert.match(files[name].toString(),/function Get-PrBoundDesktop \{ return \$null \}/)
+  ordered(name, 'function Get-PrBoundDesktop(', 'function Get-PrDesktopHost(', 'function Start-PrDesktopProxy ',
+    'function Connect-PrRecipientDesktop(', 'function Invoke-PrLocalThreadLink(')
+  assert.ok(!files[name].toString().includes('--resume'))
 }
 const parse = [
   "$ErrorActionPreference='Stop'",

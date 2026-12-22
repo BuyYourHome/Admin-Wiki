@@ -339,6 +339,8 @@ try {
     $stage = 'local comparison code'
     $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
     $child = "$PSScriptRoot\inspect-dispatcher.cjs"
+    $hostReader = "$PSScriptRoot\DesktopHost.ps1"
+    $hostReaderHash = Get-LocalDigest $hostReader
     $nodeHash = Get-LocalDigest $node
     $childHash = Get-LocalDigest $child
     $stage = 'local scheduler connection'
@@ -350,9 +352,34 @@ try {
     if ((Get-LocalDigest $child) -cne $childHash -or (Get-LocalDigest $node) -cne $nodeHash) { throw 'Changed comparator' }
     $summary = @($snapshot | & $node $child 2>$null)
     $code = $LASTEXITCODE
+    # Only inspect local prerequisites. Never attach a proxy, start a server,
+    # open a room or treat a successful inventory as a verified connection.
+    $stage = 'local Desktop prerequisite'
+    if ((Get-LocalDigest $hostReader) -cne $hostReaderHash) { throw 'Changed host check' }
+    . $hostReader
+    $control = 'DesktopControlUnavailable'
+    $desktopHostEvidence = $heldCli = $null
+    try {
+        $null = Get-PrControlPath
+        $control = 'DesktopHostUnverified'
+        $observedCli = ($snapshot | ConvertFrom-Json).observed
+        $cliPath = "C:\Program Files\WindowsApps\$($observedCli.cli_package)\app\resources\codex.exe"
+        $heldCli = [IO.File]::Open($cliPath,'Open','Read','Read')
+        if ((Get-FileHash -InputStream $heldCli).Hash -ine $observedCli.cli_sha256) { throw 'Changed CLI' }
+        $desktopHostEvidence = Get-PrDesktopHost ([pscustomobject]@{
+            expected_sid=$sid; expected_machine=$machine; cli_path=$cliPath
+            cli_sha256=$observedCli.cli_sha256; cli_package_full_name=$observedCli.cli_package
+        })
+        $control = 'HostMatchedConnectionUntested'
+    } catch {
+        if ($_.Exception.Message -ceq 'Changed CLI') { throw }
+    } finally {
+        try { if ($desktopHostEvidence) { Close-PrDesktopHost $desktopHostEvidence } }
+        finally { if ($heldCli) { $heldCli.Dispose() } }
+    }
     $after = Read-DispatcherSnapshot
     $stage = 'post-check'
-    if ($snapshot -cne $after -or (Get-LocalDigest $child) -cne $childHash -or
+    if ($snapshot -cne $after -or (Get-LocalDigest $hostReader) -cne $hostReaderHash -or (Get-LocalDigest $child) -cne $childHash -or
         (Get-LocalDigest $node) -cne $nodeHash) { throw 'Changed evidence' }
     $stage = 'comparison result'
     if ($summary.Count -ne 1 -or $summary[0] -notmatch '^\s*\{' -or
@@ -377,7 +404,9 @@ try {
     foreach ($key in 'approved','enabled','rollback_enabled','service_restored') {
         if ($report.$key -isnot [bool] -or $report.$key) { throw 'Unsafe result' }
     }
-    Write-Output $summary[0]
+    $report | Add-Member NoteProperty desktop_control $control
+    $report | Add-Member NoteProperty activation_verified $false
+    $report | ConvertTo-Json -Depth 6 -Compress
     exit 0
 } catch {
     # Avoid echoing command arguments, machine paths, private XML or config.

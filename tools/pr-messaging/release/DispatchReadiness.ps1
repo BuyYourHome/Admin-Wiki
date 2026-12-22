@@ -3,7 +3,8 @@
 function Get-PrDispatchReadiness {
     param(
         [string]$Reason, $Record, $Index, [hashtable]$Tick, $Desktop,
-        [scriptblock]$RemainingMilliseconds, [switch]$BeforeSubmission, [string]$ExpectedProof
+        [scriptblock]$RemainingMilliseconds, [switch]$BeforeSubmission, [string]$ExpectedProof,
+        [string]$AttemptId, [string]$ConfigHash
     )
     $task = $Record.destination.task_id
     if (!$BeforeSubmission) {
@@ -36,6 +37,12 @@ function Get-PrDispatchReadiness {
             # and the intervening read/list/read. Runtime can change between
             # observations during activation, never within one observation.
             $channel = $Desktop.exchange
+            if ($Desktop.ContainsKey('binding')) {
+                $channel = {
+                    param($rpc,$timeLeft,$sourceSession)
+                    Invoke-PrDesktopRead $Desktop.binding $rpc $timeLeft $sourceSession
+                }
+            }
             $checks = [Collections.Generic.List[string]]::new()
             $verify = {
                 param($id,$budget,$session)
@@ -64,7 +71,11 @@ function Get-PrDispatchReadiness {
         $arguments.ReserveMilliseconds = 15000
     } else {
         $arguments.Opened = $Tick.opened
-        if ($Desktop.open) { $arguments.Open = $Desktop.open }
+        if ($Desktop.ContainsKey('binding')) {
+            if ($Desktop.binding.allow_open) {
+                $arguments.Open = { param($room) Open-PrPinnedRoom $Desktop.binding $room }
+            }
+        } elseif ($Desktop.open) { $arguments.Open = $Desktop.open }
     }
     $gate = Invoke-PrRecipientReadiness @arguments
     if ($gate.status -cne 'Ready') {
@@ -74,13 +85,19 @@ function Get-PrDispatchReadiness {
     if ($gate.proof -isnot [string] -or $gate.proof -cnotmatch '^[0-9a-f]{64}\z' -or
         ![string]::Equals($boundSession,$Desktop.session_id,[StringComparison]::Ordinal)) { return 'ProofUnavailable' }
     if ($BeforeSubmission) {
-        if (![string]::Equals($ExpectedProof,$gate.proof,[StringComparison]::Ordinal)) { return 'ReadinessProofChanged' }
+        $actual = $gate.proof
+        if ($Desktop.ContainsKey('binding')) {
+            $actual = Get-PrAttemptReadinessProof $gate.proof $Record $AttemptId $ConfigHash
+        }
+        if (![string]::Equals($ExpectedProof,$actual,[StringComparison]::Ordinal)) { return 'ReadinessProofChanged' }
     } else {
         $Tick.proofs[$task] = $gate.proof
     }
     return 'Eligible'
 }
 
-# No session bootstrap is permitted in a review package. A release needs a
-# separately reviewed machine-local binding in both the worker and adapter.
-function Get-PrBoundDesktop { return $null }
+# A missing configuration never starts a proxy or opens a room.
+function Get-PrBoundDesktop($Config,$Target,$CliProof,[switch]$AllowActivation) {
+    if (!$Config -or !$Target -or !$CliProof) { return $null }
+    Connect-PrRecipientDesktop $Config $Target $CliProof -AllowActivation:$AllowActivation
+}

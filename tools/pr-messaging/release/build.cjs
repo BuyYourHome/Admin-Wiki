@@ -36,7 +36,8 @@ function buildReview(machine = 'OFFICEASSIST') {
   const manager = 'manager-bundle/Manage-ProjectRoomMessage.ps1'
   const extensions = 'manager-bundle/low-token/Manager.Extensions.ps1'
   const wrapper = 'low-token/Invoke-LowTokenWorkerHidden.vbs'
-  const gate = ['RecipientObserver.ps1', 'RecipientReadiness.ps1', 'DesktopMetadata.ps1', 'DispatchReadiness.ps1'].map(read).join('\n')
+  const gate = ['RecipientObserver.ps1', 'RecipientReadiness.ps1', 'DesktopMetadata.ps1', 'DispatchReadiness.ps1',
+    'DesktopHost.ps1', 'DesktopProxy.ps1', 'DesktopBinding.ps1'].map(read).join('\n')
   const controls = read('../ProjectRoomDeferrals.psm1')
   const index = section(controls, 'function Get-PrWorkKeys(', 'function Get-PrWorkPlan') + read('MessageSelection.ps1')
   for (const [name, count] of [[worker, 13], [adapter, 2], [extensions, 1]]) {
@@ -53,7 +54,7 @@ function buildReview(machine = 'OFFICEASSIST') {
   let w = files[worker].toString()
   w = once(w, "if($holds.Count -and $conflict -ceq 'SubmissionResultInconclusive'){",
     "if($conflict -ceq 'SubmissionResultInconclusive'){")
-  w = once(w, "'-TimeoutSeconds','10')", "'-TimeoutSeconds','10','-ExpectedProof',$tick.proofs[$r.destination.task_id])")
+  w = once(w, "'-TimeoutSeconds','10')", "'-TimeoutSeconds','10','-ExpectedProof',$attemptProof)")
   // Ask for parents within the same listing. Foreign parents never enter
   // local recovery, candidate selection, or the task's journal.
   const listing = "$records=@(Invoke-Manager 'List' @{DestinationMachine=$env:COMPUTERNAME})"
@@ -84,18 +85,26 @@ function buildReview(machine = 'OFFICEASSIST') {
             }`)
   const begin = '    $nextCheckpoint=0'
   w = once(w, begin, `    $conflicts=New-PrConflictIndex -Records $snapshot
-    $desktop=if($Mode -ceq 'Live'){Get-PrBoundDesktop}
     $tick=@{opened=@{};deferred=@{}}
     $remaining={($cfg.max_tick_seconds * 1000L) - $watch.ElapsedMilliseconds}
 ` + begin)
   const candidates = '        $health.candidates+='
-  w = once(w, candidates, `        if($Mode -ceq 'Live' -and $reason -ceq 'Eligible' -and !$health.claims){
+  w = once(w, candidates, `        # This review binds live pins only. Do not create an unprovable
+        # validation claim for the live adapter.
+        if($Mode -ceq 'Validation' -and $reason -ceq 'Eligible' -and $cfg.adapter_kind -ceq 'CodexQueue'){
+            $reason='ValidationBindingRequired'
+        }
+        if($Mode -ceq 'Live' -and $reason -ceq 'Eligible' -and !$health.claims){
             if($unknownTasks.ContainsKey($r.destination.task_id)){$reason='UnjournaledAttempt'}
-            else{$reason=Get-PrDispatchReadiness $reason $r $conflicts $tick $desktop $remaining}
+            else{$reason=Get-PrWorkerReadiness $cfg $r $conflicts $tick $remaining}
         }
 ` + candidates)
   w = once(w, '# codex queue serializes behind an existing turn. No desktop status connection.',
     '# Eligibility and room evidence were checked before planning.')
+  const journalPlan = '        $journal.entries+=@($entry);Save-Journal'
+  w = once(w, journalPlan, `        $attemptProof=$null
+        if($Mode -ceq 'Live'){$attemptProof=Get-PrAttemptReadinessProof $tick.proofs[$r.destination.task_id] $r $entry.attempt_id $health.config_sha256}
+` + journalPlan)
   files[worker] = Buffer.from(w)
   const locked = '            $reason=Test-LtRecord $r $client $manifests $env:COMPUTERNAME $Mode $MessageId $all $freshIntegrity $destinationHoldIndex'
   files[extensions] = Buffer.from(once(files[extensions].toString(), locked, locked +
@@ -119,11 +128,21 @@ function buildReview(machine = 'OFFICEASSIST') {
   let a = once(files[adapter].toString(), adapterStart,
     '$adapterClock=[Diagnostics.Stopwatch]::StartNew()\n' + gate + '\n' + adapterStart)
   a = once(a, '    [string]$ExpectedWorkerConfigHash\n', '    [string]$ExpectedProof,\n    [string]$ExpectedWorkerConfigHash\n')
+  a = once(a, '    $proof=Open-LtVerifiedCli $cfg', '    $desktopLink=$null\n    $proof=Open-LtVerifiedCli $cfg')
+  a = once(a, '    }finally{$proof.file.Dispose()}', '    }finally{try{Close-PrBoundDesktop $desktopLink}finally{$proof.file.Dispose()}}')
   a = once(a, before, `        $left={55000L - $adapterClock.ElapsedMilliseconds}
-        $finalGate=Get-PrDispatchReadiness 'Eligible' $r $null @{} (Get-PrBoundDesktop) $left -BeforeSubmission -ExpectedProof $ExpectedProof
-        if($finalGate -cne 'Eligible'){throw 'ReadinessLostAfterClaim'}
+        if((& $left) -le 20000){throw 'InsufficientReadinessTime'}
+        $desktopLink=Get-PrBoundDesktop $cfg $r.destination $proof
         Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId $PayloadHash $ExpectedWorkerConfigHash
         Assert-LtCurrentCli $cfg $proof
+        $latest=(& $cfg.manager_path -Action Get -MessageId $MessageId -QueuePath $cfg.queue_path | ConvertFrom-Json)
+        Assert-PrCurrentAttempt $cfg $r $latest $AttemptId
+        $finalGate=Get-PrDispatchReadiness 'Eligible' $latest $null @{} $desktopLink $left -BeforeSubmission -ExpectedProof $ExpectedProof -AttemptId $AttemptId -ConfigHash $digest
+        if($finalGate -cne 'Eligible'){throw 'ReadinessLostAfterClaim'}
+        Assert-PrDesktopConnection $desktopLink.binding
+        # Force the same default control endpoint observed by the proxy. An
+        # explicit target must never fall back to an embedded local server.
+        $argv+=@('--remote','unix://')
         if((Get-FileHash -LiteralPath $LiveConfigPath).Hash -ine $digest -or (& $left) -le 15000){throw 'FinalVerificationFailed'}
 ` + before)
   files[adapter] = Buffer.from(a)
@@ -140,7 +159,7 @@ function buildReview(machine = 'OFFICEASSIST') {
     support[n] = read('../' + n)
   return {files, summary:{machine, candidate:version, baseline_sha256:original, candidate_sha256:candidate, ...payloadPins(files),
     owner_tools_sha256:sha(inventory(support)), files:Object.keys(files).length, guards:5,
-    desktop_binding:'Unbound', enabled:false, approved:false}}
+    desktop_binding:'LocalDesktopProxyReview', enabled:false, approved:false}}
 }
 if (require.main === module) console.log(JSON.stringify(buildReview(process.argv[2]).summary))
 module.exports = { buildReview, inventory }

@@ -13,11 +13,7 @@ function Invoke-PrRecipientReadiness {
     param(
         [Parameter(Mandatory)]$Destination,
         [Parameter(Mandatory)][AllowNull()][scriptblock]$Observe,
-        [scriptblock]$Open = {
-            param($Target)
-            Start-Process -FilePath ('codex://threads/' + $Target.task_id) -WindowStyle Hidden -ErrorAction Stop
-            return $true
-        },
+        [scriptblock]$Open,
         [Parameter(Mandatory)][hashtable]$Opened,
         [Parameter(Mandatory)][scriptblock]$RemainingMilliseconds,
         [Parameter(Mandatory)][ValidateRange(0,2147483647)][int]$ReserveMilliseconds,
@@ -135,7 +131,7 @@ function Invoke-PrRecipientReadiness {
                 continue
             }
             if ($idleSeen) { return Result 'RuntimeChanged' }
-            if ($NoActivation) { return Result 'ActivationRequired' }
+            if ($NoActivation -or !$Open) { return Result 'ActivationRequired' }
             if (!$didOpen) {
                 if ((Get-ReadinessTime) -le $ActivationTimeoutMilliseconds) { return Result 'InsufficientBudget' }
                 # Consume before launch. A throw or unknown result may still have opened the chat.
