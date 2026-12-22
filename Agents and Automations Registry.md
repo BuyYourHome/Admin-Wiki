@@ -90,6 +90,7 @@ Use [[Agent Unit Standard]] for the standard package behind an agent-like operat
 ## PR Messaging Dispatcher
 
 - Retired **Start messaging consolidation when Invoice Entry finishes** on December 22, 2026 after verifying the run ended. The temporary check was deleted. The legacy dispatcher heartbeat remains paused.
+- December 22 release consolidation is documented in `tools\pr-messaging\release\README.md`. The reproducible 0.4.16 baseline and 0.4.17-review source do not change installed workers. WES-VIDEOEDITOR's enabled 0.4.7 task reported `ManagerReleaseMismatch` at 5:46 AM EST. Its last successful health file is historical. The guarded successor still requires verified Desktop access and local deployment review.
 
 - Individual deferrals (2026-12-22) use the existing central status history and the owning room's review in `tools\pr-messaging\ProjectRoomDeferrals.psm1`. Dashboard reads the same attention snapshot. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]]. No new worker, queue or schedule. Source changes do not establish rollout.
 - OFFICEASSIST was last verified with 0.4.16 selected, scheduling disabled and the Invoice Entry and Doc Scan holds intact. Earlier activation descriptions below describe previous deployments.
