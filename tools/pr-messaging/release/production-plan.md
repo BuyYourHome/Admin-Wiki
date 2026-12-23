@@ -10,7 +10,15 @@ Wes approved this scope on December 23, 2026. Start with the two existing OFFICE
 4. **Check during normal turns.** At startup, after completing or deferring one item and before going idle, check for eligible work. Reuse one snapshot and refresh it for changes. A final refresh can catch messages received during the turn. An arrival after that refresh waits for the next legitimate turn. Keep empty polling out of model turns.
 5. **Provide a next check.** Use Email Monitor's existing heartbeat for its own intake and follow-up. Verify the next authorized Invoice Entry opportunity separately. No recurring Invoice Entry trigger is currently verified. Until one exists, report pickup during active turns only. A request waiting without a receipt stays visible and Email Monitor retains its first-alert duty.
 
-Automatic recipient activation, batching, transaction tracking, expansion to other rooms, new queues and new chats remain out of scope. Preserve invoice, payment, workbook, filing, email, callback and approval requirements. Opening a room, writing a receipt and completing an invoice are separate events.
+The deployed procedure covers normal turns. Preserve invoice, payment, workbook, filing, email, callback and approval requirements. Opening a room, writing a receipt and completing an invoice are separate events.
+
+## Permanent automatic pickup development
+
+On December 23, Wes approved [automatic pickup development](notified-pickup.md) for the two existing OFFICEASSIST rooms. Use one machine worker with the shared queue. Keep production scheduling disabled. Do not create a temporary Invoice Entry heartbeat. Batching, transaction tracking, expansion to other rooms, new queues, new chats and release of existing holds remain outside this approval.
+
+OFFICEASSIST reported installing the owner procedures from `e3b90515`. Invoice Entry reported completing three Josh delivery callbacks individually without repeating a send or posting. Its last check found no eligible item. Protected and deferred items still require follow-up. This establishes progress during an active turn. Automatic pickup after the room goes idle remains unverified.
+
+The next dependency is a supported way for the worker to check the actual OFFICEASSIST Desktop session. Resolve that before preparing an operational package. Keep development and deployment separate. Any future cutover must coordinate a quiet window with both rooms, preserve active work and receipt history, and retain explicit approval for production changes.
 
 ## Release sequence and evidence
 
