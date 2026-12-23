@@ -185,7 +185,8 @@ $forward=@{}`)
   const candidate = sha(inventory(files))
   const support = {}
   for (const n of ['Manage-ProjectRoomMessage.ps1','ProjectRoomDeferrals.psm1','Get-ProjectRoomWork.ps1',
-    'Measure-ProjectRoomProgress.ps1','low-token/Common.ps1','Message-Integrity.ps1'])
+    'Measure-ProjectRoomProgress.ps1','low-token/Common.ps1','Message-Integrity.ps1',
+    'RecipientPickup.ps1','RecipientEvidence.ps1'])
     support[n] = read('../' + n)
   return {files, summary:{machine, candidate:version, baseline_sha256:original, candidate_sha256:candidate, ...payloadPins(files),
     owner_tools_sha256:sha(inventory(support)), files:Object.keys(files).length, guards:5,

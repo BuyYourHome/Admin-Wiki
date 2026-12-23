@@ -155,6 +155,24 @@ function Get-PrDeferredAttention {
 
 # Index explicit identities, never full email text or fuzzy subject matches.
 # The owner still checks unstructured references and business dependencies.
+function Get-PrOwnerWorkKeys($r) {
+    # The transport review build uses the unchanged Get-PrWorkKeys below.
+    # Only these owners can treat a missing link with a real ID as display text.
+    $mailId = $false
+    if ($r.destination.machine -ceq 'OFFICEASSIST' -and $r.destination.project_room -cin 'Email Monitor','Invoice Entry') {
+        foreach ($source in @($r.payload) + @($r.references)) {
+            $id = $source.outlook_message_id
+            if ($id -is [string] -and $id.Trim() -and $id.Trim() -inotmatch '^(unavailable|none|unknown|n/a)$') {
+                $mailId = $true
+                break
+            }
+        }
+    }
+    foreach ($key in (Get-PrWorkKeys $r)) {
+        if (!$mailId -or $key -ine 'outlook_link/unavailable') { $key }
+    }
+}
+
 function Get-PrWorkKeys($r) {
     if ($r.dispatch_id) { "dispatch/$($r.dispatch_id)" }
     if ($r.payload_hash) { "hash/$($r.payload_hash)" }
@@ -197,7 +215,7 @@ function Get-PrWorkPlan {
         if (!$r.message_id -or $byId.ContainsKey($r.message_id)) { throw 'Missing or duplicate record identity' }
         $byId[$r.message_id] = $r
         if (Test-PrClosedException $r) { continue }
-        $keys = @(Get-PrWorkKeys $r)
+        $keys = @(Get-PrOwnerWorkKeys $r)
         foreach ($key in $keys) {
             if (!$byKey.ContainsKey($key)) { $byKey[$key] = $r.message_id }
             elseif ($byKey[$key] -ne $r.message_id) { $byKey[$key] = $null }
@@ -315,4 +333,32 @@ function Find-PrWorkReference {
     [pscustomobject]@{review_only=$true; message_id=$found[0].message_id; state=$found[0].state}
 }
 
-Export-ModuleMember -Function Get-PrDeferredAttention, Get-PrWorkPlan, Set-PrWorkDeferral, Find-PrWorkReference, Test-PrClosedException, Get-PrWorkKeys
+function Test-PrPickupParent($Record) {
+    (Test-PrOwnedWork $Record) -and !(Get-PrControl $Record)
+}
+
+# Cache only in this process and invalidate on any file change. Never reuse a
+# caller's objects or treat cached data as authority to write a receipt.
+function Get-PrPickupRecords {
+    param([string]$Root, [hashtable]$Inventory)
+    $next = @{}
+    if ($script:pickupRoot -cne $Root) { $script:pickupCache = @{} }
+    foreach ($id in $Inventory.Keys) {
+        Assert-LtId $id
+        $prior = $script:pickupCache[$id]
+        if (!$prior -or $prior.stamp -cne $Inventory[$id]) {
+            $path = Join-Path (Join-Path $Root 'records') "$id.json"
+            $prior = @{stamp=$Inventory[$id]; text=[IO.File]::ReadAllText($path,[Text.UTF8Encoding]::new($false,$true))}
+        }
+        $record = $prior.text | ConvertFrom-Json -ErrorAction Stop
+        if ($record -isnot [pscustomobject] -or $record.message_id -isnot [string] -or
+            $record.message_id -cne $id) { throw 'Record identity differs from filename' }
+        $next.Add($id,$prior)
+        if ($record.destination.machine -ieq 'OFFICEASSIST' -and
+            $record.destination.project_room -in 'Email Monitor','Invoice Entry') { $record }
+    }
+    $script:pickupCache = $next
+    $script:pickupRoot = $Root
+}
+
+Export-ModuleMember -Function Get-PrDeferredAttention, Get-PrWorkPlan, Set-PrWorkDeferral, Find-PrWorkReference, Test-PrClosedException, Get-PrWorkKeys, Get-PrOwnerWorkKeys, Get-PrPickupRecords, Test-PrPickupParent

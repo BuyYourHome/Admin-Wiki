@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("Initialize", "Send", "Get", "List", "StartAttempt", "MarkAttempt", "Accept", "StartProcessing", "Update", "Complete", "Block", "NeedsWes", "Reject", "SyncSpool", "Health", "AdministrativeRetireSyntheticPair", "AdministrativeCloseSuperseded", "AdministrativeCloseExhaustedAmbiguous", "AdministrativeRetireObsoleteRollback", "AdministrativeCancelAuthorizedStatus", "AdministrativeCancelAcknowledgedStatus", "AdministrativeQuarantineIntegrityFailure", "ReconcileProvenPreSubmissionFailure", "ConditionalClaim", "ReconcileAttempt")]
+    [ValidateSet("Initialize", "Send", "Get", "List", "ReviewPickup", "AcceptPickup", "StartAttempt", "MarkAttempt", "Accept", "StartProcessing", "Update", "Complete", "Block", "NeedsWes", "Reject", "SyncSpool", "Health", "AdministrativeRetireSyntheticPair", "AdministrativeCloseSuperseded", "AdministrativeCloseExhaustedAmbiguous", "AdministrativeCancelAuthorizedStatus", "AdministrativeCancelAcknowledgedStatus", "AdministrativeQuarantineIntegrityFailure", "ReconcileProvenPreSubmissionFailure", "ConditionalClaim", "ReconcileAttempt")]
     [string]$Action,
 
     [string]$QueuePath = "\\WES-VIDEOEDITOR\BYH-PRMessaging$",
@@ -35,7 +35,9 @@ param(
     [string]$ClientConfigPath,[string]$ManifestDirectory,
     [string]$ExpectedHash,[string]$ExpectedVersion,[string]$ExpectedConfigHash,
     [string]$AuthorizationReference,
-    [string]$WorkerConfigPath
+    [string]$WorkerConfigPath,
+    [string[]]$BlockingMessageId = @(),
+    [switch]$EvidenceReviewed
 )
 
 $ErrorActionPreference = "Stop"
@@ -200,6 +202,26 @@ function Write-CentralMessage {
         Write-JsonAtomic -Path $path -Value $Record
         $Record
     }
+}
+
+function Write-Acceptance($Record) {
+    $Record.state = "Accepted"
+    $Record.receipt = [pscustomobject][ordered]@{
+        message_id = $Record.message_id; dispatch_id = $Record.dispatch_id; payload_hash = $Record.payload_hash
+        accepted_at_utc = Get-UtcTimestamp; project_room = $Record.destination.project_room
+        task_id = $Record.destination.task_id; machine = $env:COMPUTERNAME; detail = $Detail
+    }
+    Add-Event -Record $Record -Event "Accepted" -EventDetail $Detail -ProjectRoom $Record.destination.project_room -TaskId $Record.destination.task_id
+}
+
+if ($Action -in 'ReviewPickup','AcceptPickup') {
+    # Receiver intake only. Keep legacy notification handling separate.
+    . "$PSScriptRoot\low-token\Common.ps1"
+    . "$PSScriptRoot\RecipientEvidence.ps1"
+    . "$PSScriptRoot\RecipientPickup.ps1"
+    Import-Module "$PSScriptRoot\ProjectRoomDeferrals.psm1" -Scope Local -ErrorAction Stop
+    Invoke-PrPickup | ConvertTo-Json -Depth 8 -Compress
+    return
 }
 
 if ($Action -eq "Initialize") {
@@ -451,13 +473,7 @@ Invoke-WithQueueLock {
                     $record.attempts = $attempts
                 }
             }
-            $record.state = "Accepted"
-            $record.receipt = [pscustomobject][ordered]@{
-                message_id = $record.message_id; dispatch_id = $record.dispatch_id; payload_hash = $record.payload_hash
-                accepted_at_utc = Get-UtcTimestamp; project_room = $record.destination.project_room
-                task_id = $record.destination.task_id; machine = $env:COMPUTERNAME; detail = $Detail
-            }
-            Add-Event -Record $record -Event "Accepted" -EventDetail $Detail -ProjectRoom $record.destination.project_room -TaskId $record.destination.task_id
+            Write-Acceptance $record
         }
         "StartProcessing" {
             Assert-DestinationActor -Record $record
