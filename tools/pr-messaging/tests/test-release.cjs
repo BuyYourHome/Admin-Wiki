@@ -5,7 +5,7 @@ const {spawnSync} = require('node:child_process')
 const {buildReview, inventory} = require('../release/build.cjs')
 const {loadBaseline} = require('../release/baseline.cjs')
 const review = require('../release/review.json')
-const {reviewConfiguration, payloadPins} = require('../release/profile.cjs')
+const {reviewConfiguration, payloadPins, localQueuePreview} = require('../release/profile.cjs')
 const {planOfficeTask} = require('../release/inspect-dispatcher.cjs')
 const {files, summary} = buildReview()
 const wve = buildReview('WES-VIDEOEDITOR')
@@ -30,6 +30,22 @@ assert.throws(()=>payloadPins({...files,extra:Buffer.from('extra')}),/Unexpected
 assert.equal(summary.approved, false)
 assert.equal(summary.enabled, false)
 assert.equal(summary.desktop_binding, 'LocalDesktopProxyReview')
+assert.equal(summary.local_queue, 'OptInFirstAttemptOnly')
+for (const build of [{files,summary},wve]) {
+  const machine = build.summary.machine
+  const destinations = Object.keys(build.files).filter(n=>n.startsWith('manifests/')).map(n=>{
+    const manifest = JSON.parse(build.files[n].toString().replace(/^\uFEFF/, ''))
+    return {machine:manifest.execution_machine, project_room:manifest.project_room, task_id:manifest.task_id}
+  })
+  const candidate = {expected_machine:machine,destinations}
+  const preview = localQueuePreview(machine,candidate)
+  assert.equal(preview.room,machine === 'OFFICEASSIST' ? 'Email Monitor' : 'Quickbooks')
+  assert.equal(preview.approved,false)
+  assert.equal(preview.selected,false)
+  assert.equal(Object.hasOwn(candidate,'local_queue_task_id'),false)
+  assert.throws(()=>localQueuePreview(machine,{...candidate,local_queue_task_id:'other'}))
+  assert.throws(()=>localQueuePreview(machine,{...candidate,destinations:[]}))
+}
 assert.equal(summary.candidate, '0.4.17-review')
 assert.equal(summary.baseline_sha256,'94cbf5d1aabf53b22989873326937d2646c4ff7713d087534c650a910b00a082')
 assert.equal(inventory(files),inventory(buildReview().files))
@@ -79,6 +95,15 @@ ordered(adapter, '[string]$ExpectedProof,','function Get-PrDesktopMetadata',
   '-BeforeSubmission -ExpectedProof $ExpectedProof -AttemptId $AttemptId -ConfigHash $digest',
   'New-LtCanarySubmissionMarker $marker')
 ordered(manager,'function Select-PrLocalSnapshot', '$items = @(Select-PrLocalSnapshot', 'ConvertTo-Json -InputObject @($items')
+ordered(worker,'function Invoke-PrQueuedActivation(', 'Assert-PrQueuedTarget', 'Assert-PrActivationBindings',
+  "Invoke-Manager 'Get'",'Assert-PrCurrentAttempt','New-LtCanarySubmissionMarker $guard',
+  'Get-PrActivationProof $Config $latest','Invoke-PrLocalThreadLink $Entry.destination_task_id')
+ordered(worker,'$health.candidates+=', 'Invoke-LtProcess $cfg.powershell_path $argv 60',
+  "if($Mode -ceq 'Live' -and !$MessageId -and !$health.claim_attempts", 'Invoke-PrQueuedActivation $cfg')
+ordered(adapter,'$localRoute=Test-PrLocalQueueRoute','if(!$localRoute)', 'Assert-PrCurrentAttempt',
+  'if($localRoute)', 'Assert-PrLocalQueueProof', '$localProof=$ExpectedProof','}else{',
+  '$finalGate=Get-PrDispatchReadiness', 'local_queue_proof=$localProof', 'Invoke-ReviewedQueueSubmission')
+ordered(relay, "if($Action -ceq 'Get')", 'Assert-LtOwner', '& $ManagerPath @forward')
 for (const name of [worker,adapter]) {
   ordered(name, 'function Get-PrBoundDesktop(', 'function Get-PrDesktopHost(', 'function Start-PrDesktopProxy ',
     'function Connect-PrRecipientDesktop(', 'function Invoke-PrLocalThreadLink(')

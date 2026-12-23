@@ -166,6 +166,18 @@ function Get-PrWorkerReadiness($Config,$Record,$Index,$Tick,[scriptblock]$Remain
     if ((& $RemainingMilliseconds) -le 225000) { return 'InsufficientBudget' }
     $verified=$desktopLink=$null
     try {
+        if ($Config.PSObject.Properties['local_queue_task_id'] -and (Test-PrLocalQueueRoute $Config $Record)) {
+            if (!$Tick.ContainsKey('proofs')) { $Tick.proofs=@{} }
+            $Tick.proofs.Remove($task)
+            $null=Get-PrLocalQueueTarget $Config $Record
+            $verified=& { . "$PSScriptRoot\CliReview.ps1"; Open-LtVerifiedCli $Config }
+            $Tick.proofs[$task]=& {
+                . "$PSScriptRoot\CliReview.ps1"
+                Get-PrLocalQueueProof $Config $Record $verified
+            }
+            if ((& $RemainingMilliseconds) -le 225000) { throw 'InsufficientBudget' }
+            return 'Eligible'
+        }
         # Missing listener is a local, pre-claim deferral. Do not start a
         # server or let the CLI choose an unrelated embedded instance.
         try { $null=Get-PrControlPath } catch { throw 'DesktopControlUnavailable' }
@@ -183,7 +195,10 @@ function Get-PrWorkerReadiness($Config,$Record,$Index,$Tick,[scriptblock]$Remain
         return $reason
     } catch {
         $reason=$_.Exception.Message
+        # A record-specific exclusion must not block other work in the room.
+        if ($reason -ceq 'LocalQueueRequiresObservedIdle') { return $reason }
         if ($reason -cnotin 'DesktopControlUnavailable','DesktopHostUnverified','DesktopPinMismatch','DesktopVersionMismatch',
+            'ActivationHostUnverified','ActivationSessionNotLocked','LocalProfileUnverified','LocalQueueRouteInvalid',
             'DesktopProxyUnavailable','DesktopHandshakeFailed','DesktopServerMismatch','DesktopHostChanged','InsufficientBudget') {
             $reason='ObserverUnavailable'
         }

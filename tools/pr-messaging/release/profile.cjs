@@ -50,6 +50,16 @@ function payloadPins(files) {
   }
 }
 
+function localQueuePreview(machine, candidate) {
+  const route = machine === 'OFFICEASSIST' ? '01a03956-fe55-7f62-9c0a-17c18f763320' :
+    machine === 'WES-VIDEOEDITOR' ? '01a05967-9a05-7081-a62e-616b2d8e61fd' : null
+  const room = machine === 'OFFICEASSIST' ? 'Email Monitor' : 'Quickbooks'
+  if (!route || candidate.expected_machine !== machine || Object.hasOwn(candidate,'local_queue_task_id') ||
+      candidate.destinations.filter(d => d.machine === machine && d.project_room === room && d.task_id === route).length !== 1)
+    throw Error('Invalid local queue preview')
+  return { room, approved:false, selected:false,
+    config_sha256:sha(JSON.stringify({...candidate,local_queue_task_id:route})) }
+}
 function reviewConfiguration(machine, previous) {
   const source = host(machine)
   if (!Buffer.isBuffer(previous) || upper(previous) !== source.config_sha256)
@@ -79,7 +89,8 @@ function reviewConfiguration(machine, previous) {
   }
   // No machine paths, XML or configuration bytes go to the review log.
   return { ...summary, predecessor: cfg.release, config_sha256: sha(JSON.stringify(candidate)),
+    local_queue_preview: localQueuePreview(machine, candidate),
     hold_register_sha256: candidate.hold_register_sha256 ?? null,
     task_seconds: 390, worker_seconds: candidate.max_tick_seconds, destinations: manifests.length }
 }
-module.exports = { payloadPins, selectManifests, reviewConfiguration }
+module.exports = { payloadPins, selectManifests, reviewConfiguration, localQueuePreview }

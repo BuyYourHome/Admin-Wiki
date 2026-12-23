@@ -3,13 +3,13 @@
     "machine": "OFFICEASSIST",
     "release": "0.4.16",
     "candidate": "0.4.17-review",
-    "candidate_sha256": "04abfb43fdaa9f289a0d510ae38abfcff25f23ba55b7695e982ac0ebed070181"
+    "candidate_sha256": "fe4ae145f6e83dc577a12ab1176e48e0e356e402daba9d21cd653d67a008c37d"
   },
   "WES-VIDEOEDITOR": {
     "machine": "WES-VIDEOEDITOR",
     "release": "0.4.7",
     "candidate": "0.4.17-review",
-    "candidate_sha256": "aaa21ce92f68160fa56fe9fd0d1b9609295a541dd8f2918dccf600abb823d9f5",
+    "candidate_sha256": "c5b4d71f0e9e086bbbef9cfbc8d5e1d716a944b1826bfdb2452dad6365cbe033",
     "candidate_manager_bundle_sha256": "51badb3985ab9932ecc98806a2c2f09d2b6b2e88fc39203daa6df431341c2a3a"
   }
 }

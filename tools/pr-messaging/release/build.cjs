@@ -37,7 +37,7 @@ function buildReview(machine = 'OFFICEASSIST') {
   const extensions = 'manager-bundle/low-token/Manager.Extensions.ps1'
   const wrapper = 'low-token/Invoke-LowTokenWorkerHidden.vbs'
   const gate = ['RecipientObserver.ps1', 'RecipientReadiness.ps1', 'DesktopMetadata.ps1', 'DispatchReadiness.ps1',
-    'DesktopHost.ps1', 'DesktopProxy.ps1', 'DesktopBinding.ps1'].map(read).join('\n')
+    'DesktopHost.ps1', 'DesktopProxy.ps1', 'DesktopBinding.ps1', 'LocalActivationHost.ps1', 'LocalQueue.ps1'].map(read).join('\n')
   const controls = read('../ProjectRoomDeferrals.psm1')
   const index = section(controls, 'function Get-PrWorkKeys(', 'function Get-PrWorkPlan') + read('MessageSelection.ps1')
   for (const [name, count] of [[worker, 13], [adapter, 2], [extensions, 1]]) {
@@ -61,7 +61,7 @@ function buildReview(machine = 'OFFICEASSIST') {
   if (w.split(listing).length !== 3) throw Error('Unexpected worker listing count')
   w = w.replaceAll(listing, () => listing.replace('$records=', '$snapshot=') +
     '; $records=@($snapshot | Where-Object {$_.destination.machine -ceq $env:COMPUTERNAME})')
-  w = once(w, 'function Save-Journal {', gate + '\nfunction Save-Journal {')
+  w = once(w, 'function Save-Journal {', gate + '\n' + read('QueuedActivation.ps1') + '\nfunction Save-Journal {')
   // Never reconstruct private pilots as production journal writes. Unknown
   // delivery remains a veto on that task until its owner reconciles evidence.
   const reconstruct = section(w, '                # Unknown journal is uncertainty', '\n            }')
@@ -105,7 +105,32 @@ function buildReview(machine = 'OFFICEASSIST') {
   w = once(w, journalPlan, `        $attemptProof=$null
         if($Mode -ceq 'Live'){$attemptProof=Get-PrAttemptReadinessProof $tick.proofs[$r.destination.task_id] $r $entry.attempt_id $health.config_sha256}
 ` + journalPlan)
+  const finish = '    $health.status=if($health.adapter_attempts'
+  w = once(w, finish, `    # Give new work at independent destinations priority. No additional
+    # scans or claims, and never open a room during a scoped invocation.
+    if($Mode -ceq 'Live' -and !$MessageId -and !$health.claim_attempts -and
+        $cfg.PSObject.Properties['local_queue_task_id'] -and !$tick.opened.Count){
+        $checks=@{index=$conflicts;unknown=$unknownTasks;destinations=$destinationHoldIndex
+            holds=$holds;path=$ConfigPath;digest=$health.config_sha256}
+        foreach($pending in $activeJournalEntries){
+            if($pending.phase -cne 'submitted' -or $pending.destination_task_id -cne $cfg.local_queue_task_id){continue}
+            Set-LtPhase 'queued_activation'
+            $reason=Invoke-PrQueuedActivation $cfg $pending $checks $remaining
+            $health.attention+=@{message_id=$pending.message_id;attempt_id=$pending.attempt_id;reason=$reason}
+            break
+        }
+    }
+` + finish)
+  w = once(w, '$callWatch=[Diagnostics.Stopwatch]::StartNew()', `if($Action -ceq 'Get'){$managerBound=15}
+    $callWatch=[Diagnostics.Stopwatch]::StartNew()`)
   files[worker] = Buffer.from(w)
+  let relayText = once(files[relay].toString(), "ValidateSet('List','ConditionalClaim'", "ValidateSet('List','Get','ConditionalClaim'")
+  relayText = once(relayText, '$forward=@{}', String.raw`if($Action -ceq 'Get'){
+    . (Join-Path (Split-Path -Parent $ManagerPath) 'low-token\Manager.Extensions.ps1')
+    Assert-LtOwner
+}
+$forward=@{}`)
+  files[relay] = Buffer.from(relayText)
   const locked = '            $reason=Test-LtRecord $r $client $manifests $env:COMPUTERNAME $Mode $MessageId $all $freshIntegrity $destinationHoldIndex'
   files[extensions] = Buffer.from(once(files[extensions].toString(), locked, locked +
     "\n            if($Mode -ceq 'Live' -and $reason -ceq 'Eligible'){$reason=Get-PrConflictReason $r (New-PrConflictIndex -Records $all)}"))
@@ -132,19 +157,24 @@ function buildReview(machine = 'OFFICEASSIST') {
   a = once(a, '    }finally{$proof.file.Dispose()}', '    }finally{try{Close-PrBoundDesktop $desktopLink}finally{$proof.file.Dispose()}}')
   a = once(a, before, `        $left={55000L - $adapterClock.ElapsedMilliseconds}
         if((& $left) -le 20000){throw 'InsufficientReadinessTime'}
-        $desktopLink=Get-PrBoundDesktop $cfg $r.destination $proof
+        $localRoute=Test-PrLocalQueueRoute $cfg $r
+        if(!$localRoute){$desktopLink=Get-PrBoundDesktop $cfg $r.destination $proof}
         Assert-LtAdapterHolds $cfg $package $MessageId $AttemptId $ThreadId $PayloadHash $ExpectedWorkerConfigHash
         Assert-LtCurrentCli $cfg $proof
         $latest=(& $cfg.manager_path -Action Get -MessageId $MessageId -QueuePath $cfg.queue_path | ConvertFrom-Json)
         Assert-PrCurrentAttempt $cfg $r $latest $AttemptId
-        $finalGate=Get-PrDispatchReadiness 'Eligible' $latest $null @{} $desktopLink $left -BeforeSubmission -ExpectedProof $ExpectedProof -AttemptId $AttemptId -ConfigHash $digest
-        if($finalGate -cne 'Eligible'){throw 'ReadinessLostAfterClaim'}
-        Assert-PrDesktopConnection $desktopLink.binding
-        # Force the same default control endpoint observed by the proxy. An
-        # explicit target must never fall back to an embedded local server.
-        $argv+=@('--remote','unix://')
+        $localProof=$null
+        if($localRoute){
+            Assert-PrLocalQueueProof $cfg $latest $proof $AttemptId $digest $ExpectedProof
+            $localProof=$ExpectedProof
+        }else{
+            $finalGate=Get-PrDispatchReadiness 'Eligible' $latest $null @{} $desktopLink $left -BeforeSubmission -ExpectedProof $ExpectedProof -AttemptId $AttemptId -ConfigHash $digest
+            if($finalGate -cne 'Eligible'){throw 'ReadinessLostAfterClaim'}
+            Assert-PrDesktopConnection $desktopLink.binding
+            $argv+=@('--remote','unix://')
+        }
         if((Get-FileHash -LiteralPath $LiveConfigPath).Hash -ine $digest -or (& $left) -le 15000){throw 'FinalVerificationFailed'}
-` + before)
+` + before.replace('created_at_utc=', 'local_queue_proof=$localProof;created_at_utc='))
   files[adapter] = Buffer.from(a)
   for (const n of [worker,adapter,relay,manager]) {
     const text = files[n].toString()
@@ -159,7 +189,7 @@ function buildReview(machine = 'OFFICEASSIST') {
     support[n] = read('../' + n)
   return {files, summary:{machine, candidate:version, baseline_sha256:original, candidate_sha256:candidate, ...payloadPins(files),
     owner_tools_sha256:sha(inventory(support)), files:Object.keys(files).length, guards:5,
-    desktop_binding:'LocalDesktopProxyReview', enabled:false, approved:false}}
+    desktop_binding:'LocalDesktopProxyReview',local_queue:'OptInFirstAttemptOnly',enabled:false,approved:false}}
 }
 if (require.main === module) console.log(JSON.stringify(buildReview(process.argv[2]).summary))
 module.exports = { buildReview, inventory }

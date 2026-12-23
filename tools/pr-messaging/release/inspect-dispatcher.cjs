@@ -54,6 +54,7 @@ function inspect(input) {
     ...(result.status !== 'Compared' ? {} : {
       source: candidate.predecessor, source_enabled: observed.enabled,
       configuration_sha256: candidate.config_sha256, candidate_sha256: candidate.candidate_sha256,
+      local_queue_preview: candidate.local_queue_preview,
       candidate_manager_bundle_sha256: candidate.manager_bundle_sha256,
       release: candidate.candidate, execution_seconds: candidate.task_seconds,
       enabled: observedPlan.candidate_enabled, xml_sha256: sha(plan.candidate_xml),
