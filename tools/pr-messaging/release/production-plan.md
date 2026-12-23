@@ -1,0 +1,32 @@
+# Email Monitor and Invoice Entry production plan
+
+Wes approved this scope on December 23, 2026. Start with the two existing OFFICEASSIST rooms, one shared queue and one request at a time. Keep the dispatcher disabled during recipient rollout. The separate 0.4.17 review build remains guarded.
+
+## Release scope
+
+1. **Let each room pick up its own work.** Verify the source and destination, local registrations, holds, journal, immutable request, authorization, dependencies and prior effects. Before acceptance, verify the exact version under the central queue lock. Write one receipt before substantive work.
+2. **Protect one exception at a time.** Keep uncertain work, possible duplicates and dependent corrections together. Leave transport holds intact. Preserve the exact record and owner. After acceptance, use the existing deferral history and Dashboard. Show Wes the originating email or document, sender, date, prior actions, risk and specific decision. Continue independent work.
+3. **Keep direct work available.** Finish a healthy operation or reach a safe stopping point before switching. Honor Wes's direct priorities and read-only instructions. Reconcile work on the same invoice, period, source or delivery before taking action. Never create a second copy because Wes asked directly.
+4. **Check during normal turns.** At startup, after completing or deferring one item and before going idle, check for eligible work. Reuse one snapshot and refresh it for changes. A final refresh can catch messages received during the turn. An arrival after that refresh waits for the next legitimate turn. Keep empty polling out of model turns.
+5. **Provide a next check.** Use Email Monitor's existing heartbeat for its own intake and follow-up. Verify the next authorized Invoice Entry opportunity separately. No recurring Invoice Entry trigger is currently verified. Until one exists, report pickup during active turns only. A request waiting without a receipt stays visible and Email Monitor retains its first-alert duty.
+
+Automatic recipient activation, batching, transaction tracking, expansion to other rooms, new queues and new chats remain out of scope. Preserve invoice, payment, workbook, filing, email, callback and approval requirements. Opening a room, writing a receipt and completing an invoice are separate events.
+
+## Release sequence and evidence
+
+| Stage | Required evidence |
+|---|---|
+| Source | Review the shared pickup code and the two owner procedures. Check only the scenarios needed for safe release, including an independent item beside a hold, duplicate protection, a late arrival and a linked result. |
+| Publish | Commit scoped changes, review the pending main history, push the reviewed source and identify the exact revision for OFFICEASSIST. |
+| OFFICEASSIST | In the existing Dispatcher chat, compare the checkout, installed skills, room pins, disabled worker, journal and both hold records. Preserve existing local changes. Update only the reviewed owner procedures and verify the installed copies before use. |
+| First live request | The authorized owner chooses one real independent request. Verify the exact central receipt, one final outcome, any required callback and the actual business evidence. Stop the affected item on uncertainty. Never replay it. |
+| Continued work | Continue one eligible request at a time. Compare the same starting cohort for oldest unreceived age, completed work, verified business actions, decisions, blocked items and unverifiable evidence. Count new arrivals separately. |
+
+If rollout fails, stop using the changed pickup procedure, retain the original record and evidence, and restore only verified previous local skill copies through the owning machine. Do not roll back receipts or external actions. Keep unrelated work available wherever the shared evidence is trustworthy.
+
+## Baseline and decisions
+
+- [Recipient design and source inventory](recipient-pickup.md) explains the difference between recording, receiving and notifying. The older Dispatcher README predates the maintenance pause. Use the [registry](../../../Agents%20and%20Automations%20Registry.md) and current machine evidence for deployment status.
+- [Messaging rules](../../../Project%20Room%20Messaging%20Rule.md) govern holds and deferrals. The [delegation contract](../../../Project%20Room%20Delegation%20Contract.md) governs results. [Email Monitor](../../../skills/email-monitor/SKILL.md) and [Invoice Entry](../../../skills/invoice-entry/SKILL.md) own business work. A result is evidence to reconcile against its parent. It cannot authorize an extra send.
+- OFFICEASSIST last reported disabled 0.4.16, a Capital One claim of unknown outcome and a Doc Scan submission without acceptance. WES-VIDEOEDITOR is paused for maintenance. This release does not require the Desktop socket or restore either notification worker.
+- The initial estimate was 7–12 hours of development. Production readiness depends on verified local deployment, an authorized next-turn mechanism and business evidence. No dispatch, host change or backlog completion follows from publishing code.

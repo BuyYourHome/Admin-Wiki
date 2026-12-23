@@ -1,5 +1,7 @@
 # Dispatcher release source
 
+Current priority is the [Email Monitor and Invoice Entry production plan](production-plan.md). The recipient rollout is independent of the guarded worker experiments below.
+
 Use this directory for the reproducible dispatcher baseline and its guarded successor. Earlier `invoice-pilot` scripts preserve the investigation and historical machine-specific approvals. Never rerun them to rebuild or enable a current release.
 
 ## Verified boundary on December 22, 2026
