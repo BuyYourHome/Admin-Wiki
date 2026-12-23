@@ -2,6 +2,12 @@
 
 Use the [production plan](production-plan.md) for scope. This release lets Email Monitor and Invoice Entry take one eligible request during an existing turn. Keep dispatcher 0.4.16 disabled, both permanent holds intact and the Email Monitor heartbeat unchanged. No worker upgrade, CLI call, room opening, new schedule or synthetic delivery is needed.
 
+## Before publishing to main
+
+Get a fresh, passive report from the existing **PR Messaging Dispatcher - OFFICEASSIST** chat. Without loading or prompting either owner, report the current Eastern time, exact thread IDs, active turns, timing of the next heartbeat, disabled worker status, Git revision and local changes. Check the registered `BuyYourHome-SyncGithub` action, next run, logon trigger and any active sync. No queue access, installation, repair or schedule changes are needed for this report.
+
+The [standard scheduled runner](../../sync-github/Invoke-SafeAdminWikiSync.ps1) runs [full skill synchronization](../../sync-codex-skills.ps1) after a fast-forward unless configured to skip it. A push can therefore cause installation on a later automatic pull. Confirm a quiet interval on all affected machines before publishing. Keep direct work available until then. During that interval verify backups and local work first, publish the reviewed commits, then fast-forward the clean OA checkout to that revision with Git alone. Verify that no sync or owner turn intervened. Never force a pull, replace unrelated skills, or rely on a dirty checkout to prevent deployment.
+
 ## Read-only comparison
 
 Use the existing **PR Messaging Dispatcher - OFFICEASSIST** chat under non-elevated `OfficeAssist\OfficeAssistLogin`. Obtain the reviewed full commit ID from WVE independently of the local checkout. Preserve unrelated work. Apply the published revision to local `main` only when both rooms are between turns. Never replace files during a direct session, heartbeat or invoice operation. If either room is busy or its activity is unknown, wait for a verified quiet interval.
