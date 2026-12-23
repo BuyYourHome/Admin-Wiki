@@ -14,6 +14,8 @@ Automatic recipient activation, batching, transaction tracking, expansion to oth
 
 ## Release sequence and evidence
 
+Wes accepted the priority on December 23. Continue development while individual OFFICEASSIST hold remediation is paused. Keep source preparation separate from production work. Change the owner procedures only in a verified quiet interval for both rooms. Preserve the original Doc Scan and Invoice Entry holds and never duplicate the existing lookup. See the [rollout steps](recipient-rollout.md) and [owner procedure](recipient-operations.md).
+
 | Stage | Required evidence |
 |---|---|
 | Source | Review the shared pickup code and the two owner procedures. Check only the scenarios needed for safe release, including an independent item beside a hold, duplicate protection, a late arrival and a linked result. |
