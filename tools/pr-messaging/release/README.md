@@ -36,6 +36,8 @@ The candidate exists in memory for source review. Four PowerShell entry points s
 
 ### Automatic recipient activation
 
+See [When a Project Room needs a wake-up](recipient-pickup.md) for the distinction between saving a request, picking it up inside a running room, and starting a new turn. The proposed changes to recipient checks are for review only.
+
 The default route uses separate read-only proxies in the worker and queue adapter to reach the same local Codex Desktop server. This review targets Store package `26.1215.8310.0` on an interactive Windows session. It requires an existing Desktop-owned app server with an explicit default [control socket listener](https://learn.chatgpt.com/docs/app-server). The worker verifies the signed CLI, Windows account, app package, parent and server lifetimes, socket ownership and identity. It matches the server's reported process ID before requesting room metadata. It never starts a server or selects a different instance.
 
 1. Check the local pins, unarchived room, history, runtime and pending notifications. An active room is busy even if its counts are unavailable. Defer it before reading more history. If eligible and unloaded, request the [existing thread](https://learn.chatgpt.com/docs/app/commands) once through the pinned Store family. Both activation paths require a positive Windows session lock check immediately before launch. Opening can mark a chat read or change the visible window. The adapter cannot open a room.
