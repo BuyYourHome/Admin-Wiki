@@ -14,7 +14,7 @@ Use [[Agent Unit Standard]] for the standard package behind an agent-like operat
 | LED lighting | Wiki-managed skill plus project room plus dedicated task | Pending messaging registration - not dispatchable | On demand | `skills\led-lighting\SKILL.md`; `Project Rooms\LED lighting\README.md`; task `01a0b696-05a2-7291-a857-084a6f2bc2eb` |
 | Jean Wright / Office Assistant | Wiki-managed skill plus project room plus assistant profile and operating role | Active | On demand and through related automations | `skills\jean-wright\SKILL.md`; `Project Rooms\Jean Wright\README.md`; `C:\Codex\Office Assistant Profile.md`; `AGENTS.md` |
 | Jean Dispatcher | Jean Wright mode plus central Project Room routing rule | Active | On demand when Wes asks Jean to delegate, coordinate, or route specialized work | `Project Room Chat Startup Rule.md`; `Project Rooms\Jean Wright\working\dispatcher-routing-map.md`; `Project Rooms\Jean Wright\working\dispatcher-action-log.md`; `skills\jean-wright\SKILL.md` |
-| PR Messaging Dispatcher | Machine-local deterministic worker plus dedicated dispatcher task per execution computer | Live workers validated on WES-VIDEOEDITOR, OFFICEASSIST, and WESSTUDIO; release 0.4.13 is ready for guarded in-place upgrade | Every 60 seconds, 24/7; empty polls use no model tokens; legacy model heartbeats are fallback-only | `Project Room Messaging Rule.md`; `Project Rooms\PR Messaging Dispatcher\README.md`; `skills\pr-messaging-dispatcher\SKILL.md` |
+| PR Messaging Dispatcher | Machine-local deterministic worker plus dedicated dispatcher task per execution computer | WES-VIDEOEDITOR and WESSTUDIO previously validated. OFFICEASSIST last verified disabled on 0.4.16. | When enabled, every 60 seconds, 24/7. Empty polls use no model tokens. Legacy model heartbeats are fallback-only. | `Project Room Messaging Rule.md`; `Project Rooms\PR Messaging Dispatcher\README.md`; `skills\pr-messaging-dispatcher\SKILL.md` |
 | Jean's Voice | Voice interface task for Jean Wright | Active | On demand while the Codex voice session and host are available | `Project Rooms\Jean Wright\working\jeans-voice-routing-contract.md`; active task `019fbe57-fcd9-7c83-be74-e377c7b9c4d0` |
 | Jean Quo Text Bridge | OfficeAssist signed Quo webhook, instant OpenAI response, and Jean Wright routing bridge | Pending carrier approval | Incoming texts are webhook-driven and receive an immediate answer or routing acknowledgement; routed final states are checked every 15 seconds | `Project Rooms\Jean Wright\working\quo-text-interface.md`; `Project Rooms\Jean Wright\tools\quo-bridge\Invoke-QuoJeanBridge.ps1`; `Project Rooms\Jean Wright\tools\quo-bridge\Start-QuoJeanBridge.ps1` |
 | REI Text Message Watcher | Heartbeat automation | Active | Every 15 minutes during 8:00 AM-9:00 PM Eastern; adaptive 1-minute checks during activity | `C:\Users\wesbr\.codex\automations\morning-weswill-email-summary\automation.toml` |
@@ -88,6 +88,12 @@ Use [[Agent Unit Standard]] for the standard package behind an agent-like operat
 - Setup evidence: `Project Rooms\LED lighting\working\setup-status.md`.
 
 ## PR Messaging Dispatcher
+
+- Retired **Start messaging consolidation when Invoice Entry finishes** on December 22, 2026 after verifying the run ended. The temporary check was deleted. The legacy dispatcher heartbeat remains paused.
+- **WES-VIDEOEDITOR 0.4.7 is disabled for maintenance** as of December 22, 2026 at 8:38:27 AM EST. The task reported `ManagerReleaseMismatch` at 5:46 AM EST. Readback confirmed zero running instances and the exact disabled definition. Automatic dispatch remains off. The 0.4.17-review source in `tools\pr-messaging\release\README.md` still requires verified Desktop access and local deployment review.
+
+- Individual deferrals (2026-12-22) use the existing central status history and the owning room's review in `tools\pr-messaging\ProjectRoomDeferrals.psm1`. Dashboard reads the same attention snapshot. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]]. No new worker, queue or schedule. Source changes do not establish rollout.
+- OFFICEASSIST was last verified with 0.4.16 selected, scheduling disabled and the Invoice Entry and Doc Scan holds intact. Earlier activation descriptions below describe previous deployments.
 
 - Policy update authorized 2026-09-30: verified recipient acceptance releases the destination notification hold for subsequent eligible requests; business processing remains ordered by the destination. Unacknowledged or ambiguous submissions remain held. Worker/atomic-manager implementation and guarded deployment are pending; current `awaiting_completion` blocking must not be reported as corrected merely because the rules are published. See `Project Room Messaging Rule.md`.
 
@@ -1231,6 +1237,8 @@ Important limitations:
 - Use DONT_NOTIFY only when another fresh run owns the lock or no authorized useful design work remains. A failed builder path should cause the run to switch objectives, not end. Notify Wes when live changes were made, meaningful findings remain, new blockers occur, high-risk approval is needed, or QA finds broken pages, generic/off-topic content, public privacy risk, workflow/form risk, SSL/domain issues, or recommended next actions.
 
 ## Dashboard
+
+The read-only Deferred work view under Needs Wes groups exceptions by owning room from the existing attention snapshot. The owner can resolve the displayed reference to the original message. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]].
 
 Type: wiki-managed skill plus project room and local dashboard.
 

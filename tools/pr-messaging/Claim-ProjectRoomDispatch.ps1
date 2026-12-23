@@ -12,6 +12,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "low-token\Common.ps1")
 $runStartedAtUtc = [DateTime]::UtcNow.ToString("o")
 $dispatcherTimeZoneId = "Eastern Standard Time"
 $dispatcherWindowStart = [TimeSpan]::FromHours(7.5)
@@ -136,22 +137,16 @@ Get-ChildItem -LiteralPath $ManifestDirectory -Filter "*.json" -File | ForEach-O
 }
 
 $recordsJson = if ([string]::IsNullOrWhiteSpace($QueuePath)) {
-    (& $ManagerPath -Action List | Out-String)
+    (& $ManagerPath -Action List -ErrorVariable listErrors | Out-String)
 }
 else {
-    (& $ManagerPath -Action List -QueuePath $QueuePath | Out-String)
+    (& $ManagerPath -Action List -QueuePath $QueuePath -ErrorVariable listErrors | Out-String)
 }
-$records = if ([string]::IsNullOrWhiteSpace($recordsJson)) {
-    @()
-}
-else {
-    @($recordsJson | ConvertFrom-Json)
-}
-$targetMatches = if ([string]::IsNullOrWhiteSpace($MessageId)) {
-    @()
-}
-else {
-    @($records | Where-Object { [string]$_.message_id -ceq $MessageId })
+if ($listErrors.Count -or !$recordsJson.Trim().StartsWith('[')) { throw 'Incomplete queue snapshot' }
+$records = $recordsJson | ConvertFrom-Json
+$targetMatches = @()
+if (-not [string]::IsNullOrWhiteSpace($MessageId)) {
+    $targetMatches = @($records | Where-Object { [string]$_.message_id -ceq $MessageId })
 }
 if ($targetMatches.Count -gt 1) {
     throw "Authoritative queue returned duplicate records for MessageId '$MessageId'."
@@ -179,10 +174,36 @@ else {
     }
 }
 
+# A targeted claim still needs the other notifications for that task. Use
+# the same List snapshot and release rules as the worker, including closures.
+$candidateTasks = @{}
+foreach ($candidate in $candidates) { $candidateTasks[[string]$candidate.destination.task_id] = $true }
+$heldTasks = @{}
+$integrity = @{}
+foreach ($item in $records) {
+    $task = [string]$item.destination.task_id
+    if (-not $candidateTasks.ContainsKey($task) -or $heldTasks.ContainsKey($task)) { continue }
+    $incompleteHistory = $item.state -eq "Queued" -and (
+        $item.attempt_count -ne @($item.attempts).Count -or
+        @($item.attempts | Where-Object { -not $_.attempt_id -or -not $_.completed_at_utc }).Count -gt 0
+    )
+    if ($item.state -eq 'Queued' -and !$item.attempt_count -and !$item.attempts -and
+        !$item.result -and !$item.receipt -and !$item.administrative_closure) { continue }
+    # Avoid the expensive legacy encoding fallback when the ordinary serialized hash matches.
+    $id = [string]$item.message_id
+    if (!$id -or $integrity.ContainsKey($id)) { throw 'Invalid or duplicate queue identity' }
+    if ($item.payload_hash -ceq (Get-LtPayloadHash $item)) { $integrity[$id] = $true }
+    if ($incompleteHistory -or (Test-LtDestinationOutstanding $item $integrity)) { $heldTasks[$task] = $true }
+}
+
 $skipCounts = [ordered]@{
     receipt_or_result = 0
     pending_attempt = 0
     attempts_exhausted = 0
+    submission_unresolved = 0
+    administrative_closure = 0
+    destination_outstanding = 0
+    invalid_record = 0
     manifest_missing = 0
     task_id_mismatch = 0
     execution_machine_mismatch = 0
@@ -204,6 +225,22 @@ foreach ($record in $candidates) {
     }
     if ([int]$record.attempt_count -ge [int]$record.max_attempts) {
         $skipCounts.attempts_exhausted++
+        continue
+    }
+    if ($null -ne $record.administrative_closure) {
+        $skipCounts.administrative_closure++
+        continue
+    }
+    if ($record.state -cne "Queued" -or @($attempts | Where-Object { $_.outcome -cne "NotDelivered" }).Count) {
+        $skipCounts.submission_unresolved++
+        continue
+    }
+    if ($heldTasks.ContainsKey([string]$record.destination.task_id)) {
+        $skipCounts.destination_outstanding++
+        continue
+    }
+    if ($record.authoritative -isnot [bool] -or !$record.authoritative -or !(Test-PrMessageHashValid $record)) {
+        $skipCounts.invalid_record++
         continue
     }
 

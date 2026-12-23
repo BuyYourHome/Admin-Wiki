@@ -40,6 +40,18 @@ Out of scope:
 
 ## Current Status
 
+### Deferred work across Project Rooms (2026-12-22)
+
+Open **Needs Wes → Deferred work** and expand an owning room to see its reminders. Each entry shows the reason, priority, scope, age, next step, machine and an opaque reference. Due times use Eastern time when available. System issues and time-sensitive items appear first. Approval requests stay separate and retain their own count. Ask the owning room to verify the source and any prior action before deciding what to do with an item.
+
+**Refresh requests** uses the same central snapshot for decisions and reminders across all rooms. Opening a room reads only that snapshot. The count includes unresolved delivery and blocked results. A pending receipt can still arrive normally. Local dispatcher holds are outside this view. An unavailable report means the count is unknown. A partial report may omit items.
+
+For an individual message with an identified owner, choose **Investigate**, **Review resumption**, **Revisit later**, **Review dismissal** or **Provide instructions**. Read the preview, select **Copy review request** and paste it into the named owning chat on the indicated machine. If the browser blocks clipboard access, manually copy the selected text. Add private instructions only in the owning chat.
+
+The copy includes only the room, machine, opaque reference and fixed review wording. The owner must resolve that reference using `Get-ProjectRoomWork.ps1 -ProjectRoom … -Reference …`, verify prior actions, show Wes the source context and blocker, obtain any required direct confirmation and log the verified instruction once against the original record. Stop if the match is uncertain. Dashboard cannot approve, dismiss, retry, release a hold or submit work. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]].
+
+**Owner audit.** Only for an `Accepted` or `Processing` record with an active deferral, verify Wes's direct instruction in the owning chat. Use `Set-PrWorkDeferral -ProjectRoom <room> -MessageId <id> -ExpectedHash <hash> -ReviewAction <code> -OwnerTurn <guid> -ReviewToken <open token> -EvidenceReviewed` with that instruction's turn GUID and the current record. Use the code that matches the verified instruction (`Investigate`, `ReviewResume`, `RevisitLater`, `ReviewDismissal` or `Instructions`). This records an audit note only and grants no authority.
+
 ### Needs Wes Review Surface (2026-10-10)
 
 The first-screen Needs Wes section groups returned attention records by destination Project Room, including Email Monitor. System/workflow blockers are separate. Review request expands the retained decision and a copyable request for the owning chat to verify current state and ask the exact YES/NO question. It does not record approval, route a message, or send email. Load failures display unknown status rather than an empty queue.

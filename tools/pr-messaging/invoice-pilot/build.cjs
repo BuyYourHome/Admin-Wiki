@@ -14,6 +14,8 @@ function once(s,a,b){
   return s.replace(a,()=>b)
 }
 const version=s=>s.replaceAll('0.4.15','0.4.16-rc1')
+const phase6=process.argv[2]==='--phase6'
+if(process.argv.length!==(phase6?3:2)) throw Error('Unexpected build arguments')
 let c=text(lt('Common'))
 c=once(c,'function Assert-LtJournalDestination($Journal,$Attempt,$Task){',
  'function Assert-LtJournalDestination($Journal,$Attempt,$Task,$Excluded){')
@@ -46,6 +48,21 @@ w=once(w,"if(Test-LtHeld $fresh $r.message_id $entry.attempt_id $r.destination.t
  'Assert-LtAdapterHolds $cfg (Split-Path -Parent $ConfigPath) $r.message_id $entry.attempt_id $r.destination.task_id')
 let a=version(text(lt('Invoke-CodexQueueAdapter')))
 a=once(a,"$ErrorActionPreference='Stop'","$ErrorActionPreference='Stop'\nif(!$LiveConfigPath -or $CanaryConfigPath){throw 'PilotConfigRequired'}")
+if(phase6){
+  const status=JSON.parse(text(fs.readFileSync(path.join(__dirname,'pilot-status.json'))))
+  const policy=text(fs.readFileSync(path.join(__dirname,'Phase6.ps1')))
+  if(!policy.includes("'"+sha(JSON.stringify(status))+"'") || !policy.includes("'"+status.payload.pilot_id+"'"))
+    throw Error('Proposed status drift')
+  c=once(c,'$now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()',
+    'Assert-Phase6Binding $Config\n    Assert-Phase6Disabled\n    $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()')
+  c=once(c,'if($Record.dispatch_id -cne $p.id', 'if((Get-LtPayloadHash $Record) -cne $p.payload -or $Record.dispatch_id -cne $p.id')
+  c+='\n'+policy
+  m=once(m,'Assert-LtCurrentCli $pin $CliProof','Assert-Phase6Cli $pin $CliProof')
+  a=once(a,'    New-LtCanarySubmissionMarker $marker ', '    . "$PSScriptRoot\\CliReview.ps1"\n    $proof=Open-LtVerifiedCli $cfg\n    try{\n    Assert-Phase6Cli $cfg $proof\n    Assert-PilotConfig $cfg $MessageId\n    New-LtCanarySubmissionMarker $marker ')
+  a=once(a,'    $result=Invoke-ReviewedQueueSubmission\n    if($cfg.hold_register_sha256)', '    $result=Invoke-ReviewedQueueSubmission\n    }finally{$proof.file.Dispose()}\n    if($cfg.hold_register_sha256)')
+  a=once(a,a.split('\n').find(line=>line.includes('$argv[4]=$message.Replace(')),
+    '    $argv[4]=$message+" Synthetic status only. Do not process other records or perform business actions."')
+}
 const files={
  'low-token/Common.ps1':ps(c),'low-token/Invoke-LowTokenWorker.ps1':ps(w),
  'low-token/Invoke-CodexQueueAdapter.ps1':ps(a),'low-token/CliReview.ps1':lt('installer/CliReview'),
@@ -54,6 +71,11 @@ const files={
  'Message-Integrity.ps1':src('Message-Integrity.ps1')
 }
 for(const n of ['Process','Canary.Guards','Invoke-ManagerCommand'])files['low-token/'+n+'.ps1']=lt(n)
+if(phase6){
+  const key='manager-bundle/Manage-ProjectRoomMessage.ps1'
+  const start='$ErrorActionPreference = "Stop"'
+  files[key]=ps(once(text(files[key]),start,start+'\n'+text(fs.readFileSync(path.join(__dirname,'ManagerScope.ps1')))))
+}
 // Review media must never run even when copied over a configured installation.
 for(const n of ['low-token/Invoke-LowTokenWorker.ps1','low-token/Invoke-ManagerCommand.ps1',
   'low-token/Invoke-CodexQueueAdapter.ps1','manager-bundle/Manage-ProjectRoomMessage.ps1']){

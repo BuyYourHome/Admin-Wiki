@@ -62,20 +62,32 @@ function Get-NextAction {
 
     switch ($Classification) {
         'automatic-recovery' {
-            return 'The owning dispatcher must reconcile prior delivery evidence; an uncertain submission must not be retried automatically.'
+            return 'The owning dispatcher must reconcile prior delivery evidence. Do not automatically retry an uncertain submission.'
         }
         'wes-decision' { return 'Wes must provide the decision described in this record.' }
-        'system-blocker' { return 'The owning Project Room should retry after the missing dependency is restored.' }
+        'system-blocker' { return 'The owning Project Room must check the dependency and reconcile any uncertain action before continuing.' }
         default { return 'The owning Project Room must resolve or clarify the documented workflow blocker.' }
     }
 }
 
-if (-not (Test-Path -LiteralPath $managerPath)) {
-    throw "Canonical Project Room message manager is missing: $managerPath"
+# Use one List snapshot for both views. List suppresses some directory errors,
+# so check its error stream before treating an empty array as a verified zero.
+try {
+    if (!(Test-Path -LiteralPath (Join-Path $QueuePath 'records') -PathType Container)) { throw 'Missing records directory.' }
+    $recordsJson = (& $managerPath -Action List -QueuePath $QueuePath -ErrorVariable listErrors | Out-String).Trim()
+    if ($listErrors.Count -or !$recordsJson.StartsWith('[')) { throw 'Incomplete snapshot.' }
+    # Windows PowerShell 5.1 emits a single array. Wrapping the pipeline in
+    # @() would pass that array as one nested record.
+    $records = $recordsJson | ConvertFrom-Json
+} catch {
+    # The HTTP handlers include the exception message in their 503 responses.
+    throw 'Project Room attention records are unavailable.'
 }
-
-$recordsJson = (& $managerPath -Action List -QueuePath $QueuePath | Out-String)
-$records = if ([string]::IsNullOrWhiteSpace($recordsJson)) { @() } else { @($recordsJson | ConvertFrom-Json) }
+$deferralsLoaded = $false
+try {
+    Import-Module (Join-Path $RepositoryRoot 'tools\pr-messaging\ProjectRoomDeferrals.psm1') -Scope Local -Function Get-PrDeferredAttention,Test-PrClosedException -ErrorAction Stop
+    $deferralsLoaded = $true
+} catch { $deferralsLoaded = $false }
 $items = [System.Collections.Generic.List[object]]::new()
 $latestTerminalByReference = @{}
 
@@ -132,6 +144,7 @@ foreach ($record in $records) {
 
 foreach ($record in $records) {
     if ($record.state -notin @('Delivery Ambiguous', 'Blocked', 'Needs Wes')) { continue }
+    if ($deferralsLoaded -and $record.administrative_closure -and (Test-PrClosedException $record)) { continue }
     if ($record.state -ne 'Delivery Ambiguous' -and $record.destination.project_room -eq 'Email Monitor' -and $record.destination.machine -eq 'OFFICEASSIST' -and
         $trackedEmailRecords.Contains("$($record.message_id):$($record.payload_hash)")) { continue }
     if ($record.payload.synthetic_test -eq $true -or $record.result.data.synthetic_test -eq $true) { continue }
@@ -179,10 +192,19 @@ foreach ($record in $records) {
 
 $classificationRank = @{ 'wes-decision' = 0; 'approved-awaiting-send' = 1; 'automatic-recovery' = 2; 'system-blocker' = 3; 'workflow-blocker' = 4 }
 $sorted = @($items | Sort-Object @{ Expression = { $classificationRank[$_.classification] } }, @{ Expression = { $_.updatedAt }; Descending = $true })
+# Project all rooms independently of the legacy transaction-room filter.
+# A projection failure must leave the approval and blocker views available.
+try {
+    if (!$deferralsLoaded) { throw 'Deferred status unavailable.' }
+    $deferrals = Get-PrDeferredAttention -Records $records -TrackedEmailRecords $trackedEmailRecords
+} catch {
+    $deferrals = [ordered]@{ status = 'unavailable'; total = $null; items = @() }
+}
 $payload = [ordered]@{
     ok = $true
     generatedAtUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     emailApprovalFeed = $emailApprovalFeed
+    deferrals = $deferrals
     counts = [ordered]@{
         total = $sorted.Count
         wesDecision = @($sorted | Where-Object { $_.classification -eq 'wes-decision' }).Count

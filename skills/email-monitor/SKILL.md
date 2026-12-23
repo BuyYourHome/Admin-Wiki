@@ -13,6 +13,14 @@ For summaries and routing, this skill owns mailbox scanning, cutoff selection, m
 
 Development notes, source inventory, and open questions for this workflow live in `C:\Codex\Wiki Files\Project Rooms\Email Monitor\`.
 
+## OFFICEASSIST intake from Invoice Entry
+
+After the two-room rollout is verified on OFFICEASSIST, use `C:\Codex\Wiki Files\tools\pr-messaging\release\recipient-operations.md` in the existing Email Monitor chat `01a03956-fe55-7f62-9c0a-17c18f763320`. During each authorized operational turn, including the normal heartbeat, review one eligible Invoice Entry request, decision or result at startup, after each completion or deferral, and before going idle. Preserve summary deadlines, mailbox checks and Wes's direct priorities. Respect pauses and read-only limits. Do not start another monitor.
+
+Use the canonical manager's `ReviewPickup`, exact `Get` and guarded `AcceptPickup`. Check the authority, actual Teams package, delivery record, prior effects and any Sent Items evidence before taking action. Verify the receipt before `StartProcessing`. Return the recorded status for duplicate notifications. Set aside a blocked item with its source, owner and next step and continue unrelated work. Never accept for Invoice Entry or use ordinary `Accept` as a fallback.
+
+During this rollout the dispatcher is disabled and both permanent holds remain binding. For this pair the durable request is the handoff. Do not invoke the embedded dispatcher, open a room, make a task-message call, start an attempt or retry a handoff. This takes precedence over direct notification instructions elsewhere in this skill. Quiet periods outside the old dispatcher window do not prevent an active owner from reading its own inbox.
+
 ## Inputs
 
 Before using this skill, have:
@@ -76,7 +84,7 @@ Activation:
 
 - run once per calendar day at the 8:00 AM Eastern heartbeat run, or the first run after 8:00 AM Eastern if the 8:00 AM run was missed;
 - skip a same-day summary when that recipient's summary has already been sent and verified for the calendar day;
-- later same-day heartbeat runs use Email Routing only unless a summary send or verification failure still needs attention.
+- later same-day heartbeat runs continue Email Routing and the owner's Invoice Entry intake check. Revisit a summary only for a send or verification failure.
 
 Cutoff and mailbox scan:
 
@@ -382,10 +390,10 @@ For each routed email:
 - never infer Wes's approval from Jenny, Josh, a vendor, a forwarding sender, or a wake-up task; never insert `authorized_by: Wes` or broaden scope merely to pass validation; if the authoritative evidence does not establish the requested action, preserve the actual sender and narrower instruction or stop with an authorization blocker;
 - resolve Invoice Entry's exact execution machine from its active destination manifest and pass it explicitly as `DestinationMachine` on every central `Send`; a missing, wildcard, inferred, or blank destination machine is a creation blocker and must never be serialized as `null`;
 - use one stable dispatch ID and immutable payload; idempotent creation with the same payload is safe, but the same ID with different content is a blocker;
-- store the source and concise handoff fields in the queue record, then send the existing Invoice Entry task one wake-up message containing the dispatch ID, queue-record path, and these fields in this exact order:
+- store the source and concise handoff fields in the queue record. Include the dispatch ID and keep the queue-record reference. During the disabled rollout leave notification to the existing transport policy. Use these fields in order:
   - `mailbox`: exact mailbox identity;
   - `outlook_message_id`: exact Outlook message id;
-  - `outlook_link`: direct Outlook link when available, otherwise `unavailable`;
+  - `outlook_link`: direct Outlook link when available. If missing, keep the Outlook message ID and omit the link from the structured data. Display `unavailable` in summaries only.
   - `attachments`: absolute saved paths, `none`, or `blocked: <exact blocker>`;
   - `summary`: short factual source summary;
   - `requested_operation`: the specific operation requested by the source;
@@ -395,14 +403,11 @@ Dispatch lifecycle:
 
 1. Treat the durable queue record as the authoritative handoff and task messaging as a best-effort wake-up signal.
    The task that sends or relays the wake-up is not the authorization source. Invoice Entry must retrieve the same-ID central record and evaluate its immutable source, destination, payload hash, and recorded authorization.
-2. Establish that Invoice Entry is idle before `StartAttempt`. If status is unavailable or busy, leave the record `Queued`; do not start a blocking task-message call.
-3. Mark `StartAttempt`, send the wake-up message, and request `accepted: <dispatch_id>` before substantive work.
-4. Verify acceptance independently in both the durable queue record and Invoice Entry history. Tool completion alone is not proof.
-5. If the call times out or ends without proof, mark `Delivery Ambiguous`. Reconcile before retrying.
-6. Retry only when Invoice Entry is idle, the exact dispatch ID is absent from its history, the durable record is not accepted, and fewer than three attempts have occurred. Reuse the same dispatch ID and payload.
-7. If no accepted receipt exists before the routing run ends, send Wes one OfficeAssist email with subject `[Email Monitor] Invoice Entry dispatch not acknowledged - <short source>` and verify it in OfficeAssist Sent Items. Record the verified message ID with `MarkAlertSent`. This first alert is required even when Health Check is already warning or critical; later unchanged checks do not resend it.
-8. Continue queue reconciliation on later Email Monitor runs. On acceptance, record recovery in the routing log and compact state. Do not repeat the failure email unless the incident materially changes or Wes directs another notice.
-9. Mark the source email read only after the durable dispatch is `Accepted`.
+2. Verify central creation. A spooled `Pending Host` request is undelivered. Leave a queued item available for the owner. Only the authorized transport owner can attempt a wake-up under the shared messaging rules. Preserve all attempts and holds.
+3. Verify acceptance on the exact central record against the message and dispatch IDs, immutable hash, Invoice Entry room, thread, machine and acceptance history. Owner pickup can produce a valid receipt with zero notification attempts. Preserve uncertainty and reconcile the original record on conflicting evidence.
+4. If no accepted receipt exists before the routing run ends, send Wes one OfficeAssist email with subject `[Email Monitor] Invoice Entry dispatch not acknowledged - <short source>` and verify it in OfficeAssist Sent Items. Record the verified message ID with `MarkAlertSent`. This first alert is required even when Health Check is already warning or critical. Later unchanged checks do not resend it.
+5. Continue queue reconciliation on later Email Monitor runs. On acceptance, record recovery in the routing log and compact state. Do not repeat the failure email unless the incident materially changes or Wes directs another notice.
+6. Mark the source email read only after verifying the durable acceptance receipt, including when the owner has already progressed beyond `Accepted`.
 
 Do not reproduce Invoice Entry's standing rules, the full email body, quoted thread text, or prior processing history in the task handoff. Keep detailed routing evidence in Email Monitor's own state and logs. Use the same concise field format for Time Card, approval, correction, and paid-receipt routing.
 
@@ -522,7 +527,7 @@ Execution rules:
 
 Use Email Delivery when this project room has an authorized email ready to send, another Email Monitor mode reaches its send step, or another authorized Project Room sends Email Monitor a complete direct delivery handoff. Invoice Entry is an authorized requesting Project Room when its package is supported by Invoice Entry's saved rules and includes a specific authorization basis.
 
-A direct delivery handoff is an immediate trigger. Process it without scanning a mailbox, finding an instruction email, waiting for the Email Monitor heartbeat, or rerunning the originating workflow.
+A direct delivery handoff triggers immediate review without a mailbox scan or a wait for the next heartbeat. For Invoice Entry, reconcile the exact durable record first. A prompt alone never authorizes delivery.
 
 #### Ownership Boundary
 
@@ -660,6 +665,8 @@ For each accepted package:
 The temporary WesWill fallback is standing Wes authorization for Email Monitor delivery continuity only under the exact pre-send connector-unavailable conditions above. It does not change caller-owned recipients, content, attachments, authorization, or restrictions. Preserve the requested OfficeAssist sender in the delivery record and report the actual verified fallback sender.
 
 #### Callback Contract
+
+For an Invoice Entry delivery picked up through the shared queue, record the verified delivery outcome or exact final blocker on that delivery request first. Keep any uncertain send unresolved in the delivery log. Use the Email Monitor handoff builder once for the correlated `result` with its own stable message and dispatch IDs. Set `ParentMessageId` to the delivery message ID. Include one immutable reference with that `message_id` and its exact central `payload_hash`, alongside the actual authorization evidence. Keep the same `delivery_request_id` in the callback body. Preserve the originating package and its separate hash. Reconcile an existing result before any new creation. A return failure never justifies sending the email again. A received result never triggers a result in reply.
 
 After successful delivery, immediately return this result to `callback_task_thread_id`:
 

@@ -1,0 +1,68 @@
+# Timed baseline includes all five scheduler calls. Revised includes three.
+# Use only direct read access. Never enter the expired execution path.
+function Measure-Holds($pass,$revised){
+    $rows=@(Measure-Step "$pass.register" {Read-LtHolds $cfg $pkg})
+    if($rows.Count -ne 2){throw 'Hold count'}
+    if(!$revised){Measure-Step "$pass.task.entry" {Assert-Phase6Disabled}}
+    $records=@(foreach($h in $rows){Measure-Step "$pass.read.$($h.project_room)" {Read-ProbeRecord $h.message_id}})
+    $journal=Measure-Step "$pass.journal" {Read-LtJson "$state\journal.json"}
+    if(!$revised){Measure-Step "$pass.repeatEvidence" {Assert-LtHoldEvidence $cfg $rows $journal $records}}
+    $peer=Measure-Step "$pass.read.pilot" {Read-ProbeRecord $id}
+    Measure-Step "$pass.task.peer" {Assert-Phase6Disabled}
+    Measure-Step "$pass.evidence" {
+        if($revised){Assert-RevisedHoldEvidence $cfg $rows $journal $records}
+        else{Assert-LtHoldEvidence $cfg $rows $journal $records}
+    }
+    Measure-Step "$pass.exclusionChecks" {
+        $entry=if($revised){foreach($item in $journal.entries){if($item.attempt_id -ceq $rows[0].attempt_id){$item}}}
+               else{$journal.entries|Where-Object attempt_id -CEQ $rows[0].attempt_id}
+        if(@($entry).Count -ne 1 -or (Get-LtVersion $entry) -cne $cfg.invoice_pilot.entry -or
+           (Get-LtVersion $records[0]) -cne $cfg.invoice_pilot.record -or
+           (Get-LtSubmissionConflict $state $entry) -ne 'SubmissionResultInconclusive'){throw 'Hold drift'}
+        Assert-LtJournalDestination $journal $attempt $peer.destination.task_id $rows[0].attempt_id
+    }
+}
+function Measure-Path([bool]$revised){
+    $limit=if($revised){60000}else{20000}
+    $times=[ordered]@{}
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    try{
+        Measure-Step 'cli.initialHash' {if((Get-FileHash -LiteralPath $cfg.cli_path).Hash -ine $cfg.cli_sha256){throw 'CLI drift'}}
+        Measure-Step 'package' {if((Get-LtPackageHash $pkg) -cne $cfg.package_sha256){throw 'Package drift'}}
+        Measure-Step 'managerBundle' {Assert-LtManagerBundle $cfg $pkg}
+        Measure-Holds 'first' $revised
+        Measure-Step 'manifest.first' {Read-LtPinnedManifests $cfg $pkg|Out-Null}
+        Measure-Step 'read.pilot' {Read-ProbeRecord $id|Out-Null}
+        $journal=Measure-Step 'journal.load' {Read-LtJson "$state\journal.json"}
+        Measure-Step 'journal.lookup' {
+            $entries=@(if($revised){foreach($item in $journal.entries){if($item.attempt_id -ceq $attempt){$item}}}
+                       else{$journal.entries|Where-Object attempt_id -CEQ $attempt})
+            if($entries.Count -ne 1 -or $entries[0].message_id -cne $id -or $entries[0].phase -cne 'submitted' -or
+               $entries[0].outcome -cne 'SubmissionUncertain' -or !$entries[0].submission_evidence.timed_out -or
+               $entries[0].submission_evidence.queue_acknowledged -or $entries[0].submission_evidence.submission_marker_present){throw 'Journal drift'}
+        }
+        Measure-Step 'manifest.final' {Read-LtPinnedManifests $cfg $pkg|Out-Null}
+        if(!$revised){Measure-Step 'cli.static' {Assert-LtOfficeCliPin $cfg}}
+        Measure-Step 'config.final' {Confirm-LocalFile "$pkg\config.json" $configHash}
+        Measure-Holds 'final' $revised
+        $proof=Measure-Step 'cli.locked' {Open-LtVerifiedCli $cfg}
+        try{
+            Measure-Step 'cli.identity' {Assert-Phase6Cli $cfg $proof}
+            Measure-Step 'task.final' {Assert-Phase6Disabled}
+        }finally{$proof.file.Dispose()}
+        $watch.Stop()
+        [pscustomobject][ordered]@{approximate_ms=$watch.ElapsedMilliseconds;entries=$journal.entries.Count
+            outer_limit_ms=$limit;cli_allowance_ms=10000
+            margin_before_unmeasured_costs_ms=($limit-10000-$watch.ElapsedMilliseconds);ms=$times}
+    }catch{Write-Warning ($times|ConvertTo-Json -Compress);throw}
+}
+function Confirm-ProfileEvidence {
+    Confirm-Quiet
+    Confirm-LocalFile "$state\journal.json" $journalHash
+}
+$baseline=Measure-Path $false
+Confirm-ProfileEvidence
+$revised=Measure-Path $true
+Confirm-ProfileEvidence
+[ordered]@{status='ProfileOnly';baseline=$baseline;revised=$revised
+    difference_ms=($baseline.approximate_ms-$revised.approximate_ms)}|ConvertTo-Json -Depth 5

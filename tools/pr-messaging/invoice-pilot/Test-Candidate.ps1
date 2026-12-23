@@ -35,7 +35,7 @@ function Replace-Once($path,$from,$to){
 [IO.File]::WriteAllText("$pkg\installer\CliReview.ps1",'function Open-LtVerifiedCli { @{file=[IO.MemoryStream]::new()} };function Assert-LtCurrentCli {}',$utf)
 $common="$pkg\Common.ps1"
 $workerFile="$pkg\Invoke-LowTokenWorker.ps1"
-$build=node "$PSScriptRoot\build.cjs" | ConvertFrom-Json
+$build=node "$PSScriptRoot\build.cjs" --phase6 | ConvertFrom-Json
 if($LASTEXITCODE -or !$build.out){throw 'Build failed'}
 $media=$build.out
 Write-Host "Review $media $($build.inventory)"
@@ -63,7 +63,10 @@ Replace-Once $common "'0.4.16-rc1'" "'0.2.0'"
 Replace-Once $common "'01a09d84-a309-7591-a790-e770fcb53dee'" "'22222222-2222-4222-8222-222222222222'"
 Replace-Once $common "'S-1-5-21-2400897705-814644915-876046736-1010'" '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'
 Replace-Once $common "'62d75169b867bfd6d5c61b9e8f209fde972d7b5a6c47ea692f75d2e9cbaf3fea'" '$env:TEST_REGISTER'
-Replace-Once $common "'^test-em-invoice-[0-9a-f]{32}$'" "'^test-synthetic-001$'"
+$status=Read-LtJson "$PSScriptRoot\pilot-status.json"
+Replace-Once "$pkg\tests\Test-LowTokenWorker.ps1" "id='test-synthetic-001'" ("id='"+$status.payload.pilot_id+"'")
+Replace-Once $common 'function Assert-Phase6Disabled {' 'function Assert-Phase6Disabled { return;'
+Replace-Once "$pkg\installer\CliReview.ps1" 'function Assert-LtCurrentCli {}' 'function Assert-LtCurrentCli {};function Assert-Phase6Cli {}'
 Replace-Once $common '& $Config.manager_path -Action Get -MessageId $row.message_id' '& $Config.manager_path -FixtureRoot $Config.fixture_root -Action Get -MessageId $row.message_id'
 Replace-Once $common '& $Config.manager_path -Action Get -MessageId $Id' '& $Config.manager_path -FixtureRoot $Config.fixture_root -Action Get -MessageId $Id'
 $guard='. '''+$common.Replace("'","''")+''''
@@ -83,7 +86,9 @@ foreach($fault in 'None','AfterAdapter'){
     $peer.destination.project_room=$row.project_room
     $peer.source.task_id='01a03956-fe55-7f62-9c0a-17c18f763320'
     $peer.source.project_room='Email Monitor'
-    $peer.payload|Add-Member control 'unrelated'
+    $peer.payload=$status.payload
+    $peer.authorization=$status.authorization
+    $peer.references=@()
     $peer.payload_hash=Get-LtPayloadHash $peer
     SaveRecord $f $peer
     $jp="$($f.state)\journal.json"
@@ -93,16 +98,25 @@ foreach($fault in 'None','AfterAdapter'){
     $cfg=Read-LtJson $f.config
     $held=Read-LtJson "$($f.queue)\records\$($row.message_id).json"
     $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $packageName='OpenAI.Codex_26.1215.5372.0_x64__2p2nqsd0c76g0'
+    $prior=Join-Path $f.state 'last-cli-result.json'
+    Write-LtJson $prior @{message_id='unrelated';attempt_id='prior';thread_id=$f.source}
     $cfg|Add-Member invoice_pilot ([ordered]@{id=$f.id;start=$now-2;end=$now+600;approval='simulation-only'
-      cli=('a'*64);package='fixture';path='fixture';record=(Get-LtVersion $held)
+      cli='EEC68E349BE489DAE916A63C8D63DED1E5ED4467D8938672F48FD8FCD3F47E57';package=$packageName
+      path="C:\Program Files\WindowsApps\$packageName\app\resources\codex.exe";record=(Get-LtVersion $held)
+      previous=(Get-FileHash $prior).Hash;identity=(('AB-'*23)+'AB')
       entry=(Get-LtVersion (Read-LtJson $jp).entries[0]);payload=$peer.payload_hash})
-    $cfg|Add-Member cli_sha256 ('a'*64)
-    $cfg|Add-Member cli_package_full_name 'fixture'
-    $cfg|Add-Member cli_path 'fixture'
+    $cfg|Add-Member cli_sha256 $cfg.invoice_pilot.cli
+    $cfg|Add-Member cli_package_full_name $cfg.invoice_pilot.package
+    $cfg|Add-Member cli_path $cfg.invoice_pilot.path
     Write-LtJson $f.config $cfg
     $cfg=Read-LtJson $f.config
     $env:TEST_REGISTER=$cfg.hold_register_sha256
     $env:TEST_DECISION=Get-LtVersion $cfg.invoice_pilot
+    Assert-Phase6Binding $cfg
+    $drift=Read-LtJson $f.config
+    $drift.invoice_pilot.cli='0'*64
+    try{Assert-Phase6Binding $drift;throw 'CLI drift accepted'}catch{Assert ($_.Exception.Message -eq 'PilotBindingDrift') $_.Exception.Message}
     $expired=Read-LtJson $f.config
     $expired.invoice_pilot.end=$now-1
     $env:TEST_DECISION=Get-LtVersion $expired.invoice_pilot
