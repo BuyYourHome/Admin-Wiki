@@ -86,6 +86,8 @@ function Get-PrDesktopMetadata {
         Assert-MetaEqual $row.projectId $local.project_id
         $tree = $row.sessionId
         $state = $row.status.type
+        # A busy room needs no history walk. This signal can only defer.
+        if ($state -is [string] -and $state -ceq 'active') { throw 'RecipientBusy' }
         if ($tree -isnot [string] -or [string]::IsNullOrWhiteSpace($tree) -or
             $state -isnot [string] -or $state -cnotin 'idle','notLoaded') { throw 'UnknownRoom' }
 
@@ -146,6 +148,7 @@ function Get-PrDesktopMetadata {
             latest_turn_id=$latest; history_complete=$true; history_sha256=$hash
         }
     } catch {
+        if ($_.Exception.Message -ceq 'RecipientBusy') { throw 'RecipientBusy' }
         throw 'DesktopMetadataUnavailable'
     }
 }

@@ -21,6 +21,8 @@ function Get-ProgressBucket($r) {
     if ($r.message_id -like 'test-*' -or $r.payload.synthetic_test -eq $true -or
         $r.result.data.synthetic_test -eq $true) { return 'synthetic' }
     if (!$r.destination.project_room -or !$r.destination.machine -or !$r.destination.task_id -or
+        ($r.attempt_count -isnot [int] -and $r.attempt_count -isnot [long]) -or
+        ($r.max_attempts -isnot [int] -and $r.max_attempts -isnot [long]) -or
         $r.attempts -isnot [array] -or $r.max_attempts -lt 1 -or $r.attempt_count -ne @($r.attempts).Count -or
         $r.attempt_count -gt $r.max_attempts) { throw 'Invalid destination or attempts' }
 
@@ -84,16 +86,26 @@ foreach ($r in $Records) {
     } catch { $unique[$id] = $null }
 }
 $reported = 0
+$queuedWithoutAttempt = 0
+$receiptsWithoutAttempt = 0
 foreach ($r in $unique.Values) {
     try {
         if (!$r) { throw 'Conflicting versions' }
         $bucket = Get-ProgressBucket $r
         $counts[$bucket]++
+        # Only validated business rows contribute. An owner can accept during
+        # startup. An empty central attempt history cannot identify the trigger.
+        if ($bucket -cnotin 'synthetic','closed' -and $r.attempt_count -eq 0) {
+            if ($bucket -ceq 'queued') { $queuedWithoutAttempt++ }
+            elseif ($r.receipt) { $receiptsWithoutAttempt++ }
+        }
         if ($bucket -eq 'completed' -and $r.result.data.business_action_performed -is [bool] -and
             $r.result.data.business_action_performed) { $reported++ }
     } catch { $counts.unverified++ }
 }
-$pending = $counts.queued + $counts.in_flight + $counts.accepted + $counts.processing
+$awaitingReceipt = $counts.queued + $counts.in_flight
+$withReceipt = $counts.accepted + $counts.processing
+$pending = $awaitingReceipt + $withReceipt
 $exceptions = $counts.ambiguous + $counts.exhausted + $counts.blocked + $counts.needs_wes + $counts.wrong_room
 $backlog = $pending + $counts.deferred + $exceptions
 [pscustomobject][ordered]@{
@@ -102,4 +114,11 @@ $backlog = $pending + $counts.deferred + $exceptions
     completed=$counts.completed; completed_reporting_business_action=$reported
     backlog=$backlog; pending=$pending; deferred=$counts.deferred; exceptions=$exceptions
     breakdown=[pscustomobject]$counts
+    # The first pair partitions pending. The remaining fields overlap existing
+    # counts. Receipts span pending, deferred and terminal business records.
+    intake=[pscustomobject][ordered]@{
+        pending_awaiting_receipt=$awaitingReceipt; pending_with_receipt=$withReceipt
+        queued_without_attempt=$queuedWithoutAttempt
+        receipts_without_recorded_attempt=$receiptsWithoutAttempt
+    }
 }

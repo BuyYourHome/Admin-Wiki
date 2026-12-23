@@ -36,6 +36,20 @@ namespace Byh.PrMessaging {
     } finally { [Threading.Monitor]::Exit([AppDomain]::CurrentDomain) }
 }
 
+function Test-PrActivationSessionLocked {
+    Initialize-PrSessionReader
+    $current=[Diagnostics.Process]::GetCurrentProcess()
+    try { return [Byh.PrMessaging.LockedSession017]::Locked($current.SessionId) }
+    finally { $current.Dispose() }
+}
+
+function Assert-PrActivationSession {
+    # Require an explicit affirmative reading. A failed or partial WTS query
+    # cannot authorize a visible app launch on the operator's workstation.
+    $locked=Test-PrActivationSessionLocked
+    if ($locked -isnot [bool] -or !$locked) { throw 'ActivationSessionNotLocked' }
+}
+
 function Test-PrLocalServer([string[]]$Tokens,[string]$CliPath) {
     if ($Tokens.Count -lt 2 -or $Tokens[0] -ine $CliPath -or $Tokens[1] -cne 'app-server') { return $false }
     foreach ($arg in $Tokens) {

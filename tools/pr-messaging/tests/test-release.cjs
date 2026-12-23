@@ -106,7 +106,9 @@ ordered(adapter,'$localRoute=Test-PrLocalQueueRoute','if(!$localRoute)', 'Assert
 ordered(relay, "if($Action -ceq 'Get')", 'Assert-LtOwner', '& $ManagerPath @forward')
 for (const name of [worker,adapter]) {
   ordered(name, 'function Get-PrBoundDesktop(', 'function Get-PrDesktopHost(', 'function Start-PrDesktopProxy ',
-    'function Connect-PrRecipientDesktop(', 'function Invoke-PrLocalThreadLink(')
+    'function Connect-PrRecipientDesktop(', 'function Invoke-PrLocalThreadLink(',
+    'Assert-PrActivationSession\n    $operation=[Windows.System.Launcher]::LaunchUriAsync(')
+  assert.equal(files[name].toString().split('::LaunchUriAsync(').length,2)
   assert.ok(!files[name].toString().includes('--resume'))
 }
 const parse = [

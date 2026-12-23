@@ -77,6 +77,14 @@ if ($lastProof -ceq $firstProof) { throw 'Changed turn retained proof' }
 Assert-Readiness @((Snapshot 'notLoaded'),$different) 'HistoryChanged' 1 @{SessionId='private-session'}
 Assert-Readiness @((Snapshot 'notLoaded'),(Snapshot 'notLoaded'),(Snapshot),(Snapshot)) 'VerifiedIdle' 1
 Assert-Readiness @((Snapshot),(Snapshot 'active')) 'Busy'
+$partial=Snapshot 'active'
+$partial.active_turns=$null
+$partial.pending_count=$null
+Assert-Readiness @($partial) 'Busy'
+foreach ($runtime in 'idle','notLoaded') {
+    $partial.runtime=$runtime
+    Assert-Readiness @($partial) 'IncompleteObservation'
+}
 Assert-Readiness @((Snapshot),(Snapshot 'notLoaded')) 'RuntimeChanged'
 Assert-Readiness @((Snapshot 'unknown')) 'UnknownRuntime'
 Assert-Readiness @((Snapshot 'notLoaded'),(Snapshot 'active')) 'Busy' 1
@@ -91,6 +99,7 @@ Assert-Readiness @() 'InsufficientBudget' 0 @{RemainingMilliseconds={[double]::P
 Assert-Readiness @((Snapshot 'notLoaded')) 'InsufficientBudget' 0 @{RemainingMilliseconds={226000}}
 Assert-Readiness @((Snapshot 'notLoaded')) 'InsufficientBudget' 1 @{Open={$fixture.opens++; $fixture.budget=100; $true}}
 Assert-Readiness @((Snapshot 'notLoaded')) 'ActivationUnconfirmed' 1 @{Open={$fixture.opens++; 'true'}}
+Assert-Readiness @((Snapshot 'notLoaded')) 'ActivationSessionNotLocked' 1 @{Open={$fixture.opens++; throw 'ActivationSessionNotLocked'}}
 $once = @{}
 Assert-Readiness @((Snapshot 'notLoaded')) 'ActivationUnconfirmed' 1 @{Opened=$once; Open={$fixture.opens++; throw 'private launch error'}}
 Assert-Readiness @() 'ActivationAlreadyAttempted' 0 @{Opened=$once}

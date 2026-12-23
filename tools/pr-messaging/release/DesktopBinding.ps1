@@ -150,6 +150,9 @@ function Invoke-PrLocalThreadLink([string]$ThreadId) {
     })
     if ($convert.Count -ne 1) { throw 'LauncherUnavailable' }
     $method=$convert[0].MakeGenericMethod([bool])
+    # The two routes share this last check. The session can unlock while
+    # Desktop or the manager is being checked, or during WinRT setup.
+    Assert-PrActivationSession
     $operation=[Windows.System.Launcher]::LaunchUriAsync([uri]('codex://threads/'+$ThreadId),$options)
     $result=$method.Invoke($null,@($operation))
     if (!$result.Wait(3000)) { throw 'ActivationUnconfirmed' }
@@ -180,7 +183,14 @@ function Get-PrWorkerReadiness($Config,$Record,$Index,$Tick,[scriptblock]$Remain
         }
         # Missing listener is a local, pre-claim deferral. Do not start a
         # server or let the CLI choose an unrelated embedded instance.
-        try { $null=Get-PrControlPath } catch { throw 'DesktopControlUnavailable' }
+        # A missing Desktop endpoint is shared by observed routes on this
+        # host. Remember only failure for this pass. Never cache readiness,
+        # switch transports, or suppress a separately pinned local route.
+        if ($Tick.ContainsKey('controlUnavailable')) { throw 'DesktopControlUnavailable' }
+        try { $null=Get-PrControlPath } catch {
+            $Tick.controlUnavailable=$true
+            throw 'DesktopControlUnavailable'
+        }
         # Don't propagate CliReview's strict mode to legacy record selection.
         $verified=& { . "$PSScriptRoot\CliReview.ps1"; Open-LtVerifiedCli $Config }
         $desktopLink=& {

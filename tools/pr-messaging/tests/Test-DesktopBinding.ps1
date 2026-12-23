@@ -217,6 +217,11 @@ foreach ($startMode in 'idle','notLoaded') {
     Assert-Clean
 }
 Reset-Fixture
+$model.runtime='active'
+Assert-Fixture ((Test-Worker -Activate) -ceq 'Busy' -and !$model.opens -and $model.reads -eq 1 -and
+    !$pass.proofs.Count -and $pass.deferred[$targetId] -ceq 'Busy') 'active room defers before history or pending reads'
+Assert-Clean
+Reset-Fixture
 $model.runtime='notLoaded'
 Assert-Fixture ((Test-Worker) -ceq 'ActivationRequired' -and !$model.opens) 'default cannot open'
 Assert-Clean
@@ -285,7 +290,8 @@ Assert-BlockedConnection 'DesktopHandshakeFailed'
 $model.scenario='wrongServer'
 Assert-BlockedConnection 'DesktopServerMismatch'
 Reset-Fixture
-function Get-PrControlPath { throw 'FixtureMissing' }
+$script:controlProbes=0
+function Get-PrControlPath { $script:controlProbes++; throw 'FixtureMissing' }
 foreach ($badId in $null,'','bad/dispatch') {
     $bad=$fixtureRecord.PSObject.Copy()
     $bad.dispatch_id=$badId
@@ -295,6 +301,16 @@ foreach ($badId in $null,'','bad/dispatch') {
 $reason=Get-PrWorkerReadiness $cfg $fixtureRecord $fixtureIndex $pass { 340000 }
 Assert-Fixture ($reason -ceq 'DesktopControlUnavailable' -and $pass.deferred[$targetId] -ceq $reason -and
     !$model.started -and !$model.opens) 'unavailable endpoint before planning'
+$other=$fixtureRecord.PSObject.Copy()
+$other.destination=$fixtureRecord.destination.PSObject.Copy()
+$other.destination.task_id='99999999-9999-4999-8999-999999999999'
+$other.message_id='fixture-unrelated'
+$fixtureIndex.byId[$other.message_id]=$other
+$reason=Get-PrWorkerReadiness $cfg $other $fixtureIndex $pass { 340000 }
+Assert-Fixture ($reason -ceq 'DesktopControlUnavailable' -and $controlProbes -eq 1 -and !$model.opens) 'one failed control lookup per tick'
+Reset-Fixture
+$reason=Get-PrWorkerReadiness $cfg $fixtureRecord $fixtureIndex $pass { 340000 }
+Assert-Fixture ($reason -ceq 'DesktopControlUnavailable' -and $controlProbes -eq 2) 'fresh check on next tick'
 
 function Get-PrMessageHashEvidence($Record) { [pscustomobject]@{valid=($Record.payload_hash -ceq ('b'*64))} }
 $owner=[pscustomobject]@{owner='fixture';generation='1'}

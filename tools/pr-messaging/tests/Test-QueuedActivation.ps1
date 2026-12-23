@@ -88,10 +88,10 @@ foreach ($pair in @(@('OFFICEASSIST',$em),@('WES-VIDEOEDITOR',$qb))) {
 }
 $pre=& { Set-StrictMode -Version 2; Get-PrLocalQueueProof $cfg $record $null }
 $proof=Get-PrAttemptReadinessProof $pre $record $attempt $digest
-$pass=@{opened=@{};deferred=@{}}
+$pass=@{opened=@{};deferred=@{};controlUnavailable=$true}
 $source.project_room='Email Monitor'
 $decision=Get-PrWorkerReadiness $cfg $record @{byId=@{$id=$record};conflicts=@{}} $pass {300000}
-Confirm-Fixture ($decision -ceq 'LocalQueueRequiresObservedIdle' -and !$pass.deferred.Count) 'defer outgoing EM only'
+Confirm-Fixture ($decision -ceq 'LocalQueueRequiresObservedIdle' -and !$pass.deferred.Count) 'independent route policy still evaluated after missing control'
 $source.project_room='Fixture'
 foreach ($case in @(@('source','project_room','Email Monitor'),@('source','task_id',$em),
     @('record','parent_message_id','parent'),@('record','attempt_count',1),@('record','receipt',$true))) {

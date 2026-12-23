@@ -119,8 +119,9 @@ Test-ObservationCase 'idle' 'VerifiedIdle'
 Test-ObservationCase 'needsOpen' 'VerifiedIdle'
 Test-ObservationCase 'changedOutside' 'HistoryChanged'
 foreach ($caseName in 'pending','pendingUnloaded','cursor') { Test-ObservationCase $caseName 'PendingOrUnknown' }
-foreach ($caseName in 'lostSession','otherMachine','otherRoom','otherProject','archived','archiveUnknown','busy','incompleteHistory',
-    'changedHistory','expired','badId','badThread','otherPath','rpcArchived','rpcProject','active','activeAfter','runtimeChanged',
+foreach ($caseName in 'busy','active','activeAfter') { Test-ObservationCase $caseName 'Busy' }
+foreach ($caseName in 'lostSession','otherMachine','otherRoom','otherProject','archived','archiveUnknown','incompleteHistory',
+    'changedHistory','expired','badId','badThread','otherPath','rpcArchived','rpcProject','runtimeChanged',
     'unknown','missing','serverRequest','failedSession','missingCursor','missingData','badData','rpcError','denied','duplicate') {
     Test-ObservationCase $caseName
 }

@@ -18,10 +18,10 @@ Run `node tools/pr-messaging/release/build.cjs OFFICEASSIST` or `node tools/pr-m
 | Inventory | SHA-256 |
 |---|---|
 | Selected 0.4.16 payload | `94cbf5d1aabf53b22989873326937d2646c4ff7713d087534c650a910b00a082` |
-| OFFICEASSIST 0.4.17-review | `fe4ae145f6e83dc577a12ab1176e48e0e356e402daba9d21cd653d67a008c37d` |
-| WES-VIDEOEDITOR 0.4.17-review | `c5b4d71f0e9e086bbbef9cfbc8d5e1d716a944b1826bfdb2452dad6365cbe033` |
+| OFFICEASSIST 0.4.17-review | `5319e98d97f77dd9182cb74fd0615d81e25fbd6395de3b7716885a9bd493ec71` |
+| WES-VIDEOEDITOR 0.4.17-review | `6be26c50254ea63877a83c3c5f84db90e89bb5b4b4c4d3bf65ebf3aaa685fd72` |
 | Shared isolated manager bundle | `51badb3985ab9932ecc98806a2c2f09d2b6b2e88fc39203daa6df431341c2a3a` |
-| Owner review and measurement tools | `8dec7c9ff82d147bcf2d3f6b059c832dc0a8d10fcc9be005797d308b560688e0` |
+| Owner review and measurement tools | `0d6e5bc779a4d954a15d6849606d3f2d577677b0b401766daecb9bcd2db566ef` |
 
 The candidate exists in memory for source review. Four PowerShell entry points stop before doing work. The VBScript wrapper exits immediately. No runnable installer, owner credential or operational permission is included. Keep those guards intact. A bound build needs a new fingerprint and separate authorization.
 
@@ -38,11 +38,13 @@ The candidate exists in memory for source review. Four PowerShell entry points s
 
 The default route uses separate read-only proxies in the worker and queue adapter to reach the same local Codex Desktop server. This review targets Store package `26.1215.8310.0` on an interactive Windows session. It requires an existing Desktop-owned app server with an explicit default [control socket listener](https://learn.chatgpt.com/docs/app-server). The worker verifies the signed CLI, Windows account, app package, parent and server lifetimes, socket ownership and identity. It matches the server's reported process ID before requesting room metadata. It never starts a server or selects a different instance.
 
-1. Check the local pins, unarchived room, history, runtime and pending notifications. If eligible and unloaded, request the [existing thread](https://learn.chatgpt.com/docs/app/commands) once through the pinned Store family. Opening can mark a chat read or change the visible window. The adapter cannot open a room.
+1. Check the local pins, unarchived room, history, runtime and pending notifications. An active room is busy even if its counts are unavailable. Defer it before reading more history. If eligible and unloaded, request the [existing thread](https://learn.chatgpt.com/docs/app/commands) once through the pinned Store family. Both activation paths require a positive Windows session lock check immediately before launch. Opening can mark a chat read or change the visible window. The adapter cannot open a room.
 2. Require two idle observations with unchanged history and no pending notifications. A failed or uncertain opening consumes this room's one opportunity for the pass. Defer it and continue evaluating other eligible rooms. There is no extra message queue.
 3. Bind the observation to the server, room, message, dispatch ID, payload, configuration and new attempt. The adapter checks the journal, fresh central claim and room again before publishing the submission marker. A change blocks submission. The adapter targets the same default endpoint with `--remote unix://`. This is a separate CLI connection, so observation and submission are not atomic. Reconcile uncertainty through the original attempt and require a durable receipt. [Queue exit status](https://learn.chatgpt.com/docs/cli/reference#codex-queue) cannot confirm a wake-up.
 
-On December 23, 2026 WVE ran Store build `26.1218.5643.0` without an explicit control listener. That build differs from the reviewed pin. No new pin or service change is approved. The guarded successor has passed offline checks only.
+If the local control path is unavailable, remember the failure for the rest of the pass. Continue evaluating independent work, including any separately selected local route. Look again on the next pass. Never reuse a positive readiness observation or change routes because a check failed.
+
+On December 23, 2026 WVE reported Store build `26.1218.5643.0` and OFFICEASSIST reported `26.1215.9514.0`. Both differ from the reviewed pin. Neither host showed an explicit control listener. At 10:19 AM EST the OFFICEASSIST interactive client reported Invoice Entry active. That observation cannot tell the worker how many notifications are pending or authorize a later submission. No new pin or service change is approved. The guarded successor has passed offline checks only.
 
 ### Optional local queue and one-time activation
 
@@ -68,6 +70,8 @@ This path adds no polling schedule or second message queue. A session that stays
    Read `desktop_control` separately. `DesktopControlUnavailable` or `DesktopHostUnverified` blocks the default route. Even `HostMatchedConnectionUntested` only confirms local prerequisites. The local queue preview is a configuration comparison only. Inspection always reports `activation_verified=false` and does not start a proxy or contact a room.
 3. Before a future authorized switch, reconcile mismatches by exact attempt and verify the local Desktop binding. Retain the owner, one nonoverlapping task, disabled predecessor evidence, both holds and all journals. Install side by side while disabled. Compare registered task XML, descriptor, limit, action, package, pins and evidence after selection. An uncertain write requires readback before another action. Scheduling and business processing need separate clearance.
 4. Measure one supplied snapshot with `Measure-ProjectRoomProgress.ps1 -Records $records`. Report verified Completed messages separately from explicit business actions, pending work, deferred items, terminal exceptions and unknown evidence. Keep the cohort and cutoff constant for comparisons. An incomplete view cannot establish that the queue is clear.
+
+The report's `intake` section splits pending work into messages awaiting a receipt and messages already accepted or processing. Deferred items remain separate. The zero-attempt counts overlap the other totals. A verified receipt can exist without a recorded attempt, including after recipient startup review. It prevents a new notification for that record. A zero-attempt queued record can still have an unresolved local journal entry. Check holds and local evidence before any claim. Neither count establishes Desktop readiness.
 
 ## Focused offline checks
 

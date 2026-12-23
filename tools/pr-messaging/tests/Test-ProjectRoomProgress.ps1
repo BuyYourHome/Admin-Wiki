@@ -41,6 +41,8 @@ function Add-ProgressControl($Record, $Detail) {
 
 $empty = & $measure -Records @()
 Assert-Progress ($empty.status -ceq 'available' -and !$empty.verified -and !$empty.backlog) 'empty supplied array'
+Assert-Progress ($empty.intake.pending_awaiting_receipt -eq 0 -and $empty.intake.pending_with_receipt -eq 0 -and
+    $empty.intake.queued_without_attempt -eq 0 -and $empty.intake.receipts_without_recorded_attempt -eq 0) 'empty intake'
 $rejected = $false
 try { & $measure -Records $null | Out-Null } catch { $rejected = $_.Exception.Message -like 'A snapshot is required*' }
 Assert-Progress $rejected 'snapshot absence distinct from a verified empty count'
@@ -83,11 +85,30 @@ Assert-Progress ($report.status -ceq 'available' -and $report.verified -eq 12 -a
     $report.completed -eq 2 -and $report.completed_reporting_business_action -eq 1) 'verified completions and distinct action reports'
 Assert-Progress ($report.backlog -eq 10 -and $report.pending -eq 4 -and $report.deferred -eq 1 -and
     $report.exceptions -eq 5) 'exclusive counts'
+Assert-Progress ($report.intake.pending_awaiting_receipt -eq 2 -and $report.intake.pending_with_receipt -eq 2 -and
+    $report.intake.queued_without_attempt -eq 1 -and $report.intake.receipts_without_recorded_attempt -eq 6) 'intake and terminal receipts'
 foreach ($key in 'queued','accepted','in_flight','processing','ambiguous','exhausted','wrong_room','blocked','needs_wes','closed','duplicate_rows') {
     Assert-Progress ($report.breakdown.$key -eq 1) $key
 }
 Assert-Progress ($report.breakdown.synthetic -eq 2 -and ($report | ConvertTo-Json -Depth 10) -notmatch
     'private|dispatcher-task|@|[a-f0-9]{32}') 'non-test counts and privacy'
+
+$acceptedLater = New-ProgressRecord 'received-later' Accepted NotDelivered
+$acceptedLater.attempt_count = [long]1
+$newlyDeferred = New-ProgressRecord 'newly-deferred' Accepted
+Add-ProgressControl $newlyDeferred "PR-DEFER/1 Approval - $token"
+$queuedAgain = New-ProgressRecord 'returned-to-queue' Queued NotDelivered
+$queuedAgain.max_attempts = [long]2
+$unattempted = New-ProgressRecord 'no-attempt' Queued
+$cohort = & $measure -Records @($acceptedLater,$newlyDeferred,$newlyDeferred,$queuedAgain,$unattempted,$unattempted)
+Assert-Progress ($cohort.status -ceq 'available' -and $cohort.intake.pending_awaiting_receipt -eq 2 -and
+    $cohort.intake.pending_with_receipt -eq 1 -and $cohort.intake.queued_without_attempt -eq 1 -and
+    $cohort.intake.receipts_without_recorded_attempt -eq 1 -and $cohort.pending -eq 3 -and $cohort.deferred -eq 1) 'deferred, repeated and earlier attempts'
+$unattempted.attempt_count = $false
+$newlyDeferred.attempt_count = '0'
+$invalidCounts = & $measure -Records @($unattempted,$newlyDeferred)
+Assert-Progress ($invalidCounts.breakdown.unverified -eq 2 -and !$invalidCounts.intake.queued_without_attempt -and
+    !$invalidCounts.intake.receipts_without_recorded_attempt) 'malformed counts cannot establish zero attempts'
 
 $conflict = New-ProgressRecord 'private-001' Accepted
 $badReceipt = New-ProgressRecord 'invalid-receipt' Completed
@@ -104,6 +125,8 @@ $badRows = @($action,$conflict,$completed,$badReceipt,$badResult,$badPayload,$sp
 $partial = & $measure -Records $badRows
 Assert-Progress ($partial.status -ceq 'partial' -and $partial.verified -eq 1 -and $partial.completed -eq 1 -and
     $partial.breakdown.unverified -eq 8 -and $partial.breakdown.duplicate_rows -eq 1) 'missing row, invalid evidence and conflicting versions excluded'
+Assert-Progress ($partial.intake.pending_with_receipt -eq 0 -and $partial.intake.pending_awaiting_receipt -eq 0 -and
+    $partial.intake.queued_without_attempt -eq 0 -and $partial.intake.receipts_without_recorded_attempt -eq 1) 'intake excludes corrupt or conflicting records'
 [array]::Reverse($badRows)
 Assert-Progress ((& $measure -Records $badRows | ConvertTo-Json) -ceq ($partial | ConvertTo-Json)) 'order independence'
-'PASS offline progress counts, integrity, duplicates, deferral controls, closure, privacy and snapshot preservation.'
+'PASS offline progress and intake counts, integrity, duplicates, deferral controls, closure, privacy and snapshot preservation.'

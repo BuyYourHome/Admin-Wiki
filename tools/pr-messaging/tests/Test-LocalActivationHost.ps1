@@ -9,6 +9,13 @@ foreach ($case in @(@(0,1,0,0,0),@(2,0,2,0,0),@(2,1,3,0,0),@(2,1,2,4,0),@(2,1,2,
         throw 'Unknown, disconnected, wrong or unlocked session accepted'
     }
 }
+function Test-PrActivationSessionLocked { $script:lockSample }
+$script:lockSample=$true
+if (@(Assert-PrActivationSession).Count) { throw 'Lock check returned data' }
+foreach ($script:lockSample in $false,$null,1,'true',@($true,$true)) {
+    try { Assert-PrActivationSession; throw 'Unlocked or ambiguous lock allowed' }
+    catch { if ($_.Exception.Message -cne 'ActivationSessionNotLocked') { throw } }
+}
 $cli='C:\Fixture\codex.exe'
 if (!(Test-PrLocalServer @($cli,'app-server') $cli) -or
     !(Test-PrLocalServer @($cli,'app-server','--analytics-default-enabled') $cli)) { throw 'Local host rejected' }

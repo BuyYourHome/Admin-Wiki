@@ -130,7 +130,8 @@ function Test-MetadataCase([string]$Case) {
         try {
             $summary = Get-PrDesktopMetadata -Destination $fixturePin -SessionId $sampleSession -Exchange $wireFixture -TimeoutMilliseconds $limitMs
         } catch {
-            if ($_.Exception.Message -cne 'DesktopMetadataUnavailable') { throw }
+            $expectedError = if ($Case -ceq 'active') { 'RecipientBusy' } else { 'DesktopMetadataUnavailable' }
+            if ($_.Exception.Message -cne $expectedError) { throw }
             $unexpected=$true
         }
         if ($Case -in 'empty','history') {

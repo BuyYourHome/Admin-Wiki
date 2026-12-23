@@ -38,6 +38,9 @@ function Get-PrRecipientObservation {
         if ($room -isnot [pscustomobject] -or $room -is [array]) { throw 'RoomMissing' }
         Assert-ObservedString $room.session_id $SessionId
         foreach ($field in $subject.Keys) { Assert-ObservedString $room.$field $subject[$field] }
+        if (($room.active_turns -is [int] -or $room.active_turns -is [long]) -and $room.active_turns -gt 0) {
+            throw 'RecipientBusy'
+        }
         if ($room.archived -isnot [bool] -or $room.archived -or
             $room.history_complete -isnot [bool] -or !$room.history_complete) { throw 'RoomUnverified' }
         foreach ($field in 'active_turns','completed_turns','total_turns') {
@@ -79,6 +82,7 @@ function Get-PrRecipientObservation {
         if ($thread.PSObject.Properties['projectId']) { Assert-ObservedString $thread.projectId $subject.project_id }
         if ($thread.PSObject.Properties['archived'] -and ($thread.archived -isnot [bool] -or $thread.archived)) { throw 'Archived' }
         $runtime = $thread.status.type
+        if ($runtime -is [string] -and $runtime -ceq 'active') { throw 'RecipientBusy' }
         if ($runtime -isnot [string] -or $runtime -cnotin 'idle','notLoaded') { throw 'NotReady' }
         return $runtime
     }
@@ -112,6 +116,7 @@ function Get-PrRecipientObservation {
         }
     } catch {
         # Never propagate callback errors or raw Desktop/queue content to evidence.
+        if ($_.Exception.Message -ceq 'RecipientBusy') { throw 'RecipientBusy' }
         throw 'RecipientObservationUnavailable'
     }
 }

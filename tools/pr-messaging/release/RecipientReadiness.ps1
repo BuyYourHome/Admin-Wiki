@@ -96,12 +96,15 @@ function Invoke-PrRecipientReadiness {
                 }
             }
             if ($sample.archived -isnot [bool] -or $sample.archived) { return Result 'ArchivedOrUnknown' }
+            # A positive busy signal alone vetoes activation. A report of
+            # idle or unloaded still requires every other field below.
+            if ($sample.runtime -is [string] -and $sample.runtime -ceq 'active') { return Result 'Busy' }
             foreach ($key in 'active_turns','completed_turns','total_turns','pending_count') {
                 if (($sample.$key -isnot [int] -and $sample.$key -isnot [long]) -or $sample.$key -lt 0) {
                     return Result 'IncompleteObservation'
                 }
             }
-            if ($sample.active_turns -or $sample.runtime -ceq 'active') { return Result 'Busy' }
+            if ($sample.active_turns) { return Result 'Busy' }
             if ($sample.runtime -isnot [string] -or $sample.runtime -cnotin 'idle','notLoaded') { return Result 'UnknownRuntime' }
             if ($sample.pending_complete -isnot [bool] -or !$sample.pending_complete -or $sample.pending_count) {
                 return Result 'PendingOrUnknown'
@@ -151,5 +154,13 @@ function Invoke-PrRecipientReadiness {
             $null = & $Delay $PollMilliseconds
             $waited += $PollMilliseconds
         }
-    } catch { return Result $failure }
+    } catch {
+        if ($failure -ceq 'ObservationUnavailable' -and $_.Exception.Message -ceq 'RecipientBusy') {
+            return Result 'Busy'
+        }
+        if ($failure -ceq 'ActivationUnconfirmed' -and $_.Exception.Message -ceq 'ActivationSessionNotLocked') {
+            return Result 'ActivationSessionNotLocked'
+        }
+        return Result $failure
+    }
 }
