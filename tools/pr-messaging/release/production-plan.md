@@ -26,7 +26,11 @@ At 11:10:29 AM EST the OFFICEASSIST Dispatcher confirmed the same Store build `2
 
 **Keep the [existing owner procedure](recipient-operations.md) available.** Email Monitor retains its intake and alert duties. Invoice Entry can review independent requests during normal operational turns. A new arrival after its last check has no guaranteed pickup time. Keep protected records and their dependencies out of selection. Preserve both holds and avoid replay.
 
-An [existing-chat schedule](https://learn.chatgpt.com/docs/automations) for Invoice Entry would require a separate decision by Wes because it adds model turns even on empty checks. Before any such change, account for the owner's other startup duties, direct work, outstanding obligations and duplicate protections. No schedule is approved here. Any future cutover must coordinate a quiet window with both rooms, preserve active work and receipt history, and retain explicit approval for production changes.
+### Invoice Entry schedule alternative
+
+On December 24 Wes authorized development only of [scheduled owner pickup](invoice-entry-schedule.md) in the existing OFFICEASSIST Invoice Entry chat. The proposed daily window is 7:45 AM through 11:00 PM Eastern at 15-minute intervals. There are 62 possible starts, including empty checks. The proposed turn uses the installed owner procedure for Email Monitor work. It leaves the dispatcher disabled and requires no live Desktop connection from a worker.
+
+Scheduling remains unapproved. Preserve normal pickup and Email Monitor's existing heartbeat. Before cutover, confirm the local chat, exact times, unattended access and handling of busy turns. Require separate approval and a quiet interval for both rooms. Preserve active work and receipt history.
 
 ## Release sequence and evidence
 
@@ -46,5 +50,5 @@ If rollout fails, stop using the changed pickup procedure, retain the original r
 
 - [Recipient design and source inventory](recipient-pickup.md) explains the difference between recording, receiving and notifying. The older Dispatcher README predates the maintenance pause. Use the [registry](../../../Agents%20and%20Automations%20Registry.md) and current machine evidence for deployment status.
 - [Messaging rules](../../../Project%20Room%20Messaging%20Rule.md) govern holds and deferrals. The [delegation contract](../../../Project%20Room%20Delegation%20Contract.md) governs results. [Email Monitor](../../../skills/email-monitor/SKILL.md) and [Invoice Entry](../../../skills/invoice-entry/SKILL.md) own business work. A result is evidence to reconcile against its parent. It cannot authorize an extra send.
-- OFFICEASSIST last reported disabled 0.4.16, a Capital One claim of unknown outcome and a Doc Scan submission without acceptance. WES-VIDEOEDITOR is paused for maintenance. This release does not require the Desktop socket or restore either notification worker.
+- OFFICEASSIST last reported disabled 0.4.16, a Capital One claim of unknown outcome and a Doc Scan submission without acceptance. WES-VIDEOEDITOR is paused for maintenance. Owner pickup does not require the Desktop socket or restore either notification worker.
 - The initial estimate was 7–12 hours of development. Production readiness depends on verified local deployment, an authorized next-turn mechanism and business evidence. No dispatch, host change or backlog completion follows from publishing code.
