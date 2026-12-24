@@ -53,7 +53,17 @@ OFFICEASSIST reported that the existing Invoice Entry chat ran the 3:52 PM EST d
 - **Work.** One queued item qualified for review and two were protected. The aggregate counts do not identify the protected records or their causes. They exclude previously accepted and processing work. No business action occurred. On the next normal turn, review the current queue and original evidence before accepting anything.
 - **Cleanup.** The heartbeat still displayed `ACTIVE` after the command. The owner paused it, verified the pause and deleted it. Automatic expiry remains unknown. No additional expiry trial is needed to evaluate recurring pickup.
 
-For the remaining busy-turn question, use available OFFICEASSIST timing metadata from an existing Email Monitor heartbeat that fell during a naturally busy turn. Compare the due time, busy interval and actual starts through the following slot. Distinguish a skipped check from a delayed start, overlap or replay. Do not inspect message contents, force a collision or create a new check. If timing evidence is missing, keep the behavior unknown. Evidence from another room can inform the decision but cannot establish Invoice Entry's settings.
+## Protecting direct and scheduled work
+
+On December 24, OFFICEASSIST confirmed that `officeassist-morning-email-summary-and-instruction-monitor` was active in the expected Email Monitor thread, with 62 daily opportunities from 7:45 AM through 11 PM Eastern. The report contained no actual starts or finishes around a busy interval. The scheduler could skip, delay, overlap or replay a check. Leave those behaviors unknown and close the configuration review.
+
+**Design decision for development.** A missed check may wait until the next regular opportunity. The request stays in the shared queue. Never create a second request or a backlog of catch-up work. Keep ordinary Invoice Entry activity available while recurring deployment is off.
+
+- Direct and scheduled work must use the same protection before accepting or resuming an item and through any external action. The manager's short receipt lock ends before invoice work begins. Never hold the shared queue lock across that work.
+- If a scheduled check finds the owner busy, cannot establish exclusivity, or cannot establish that its scheduled time is still current and unused, it should exit without taking work. Direct instructions have priority at the next safe stopping point. A payment, posting or send already underway must be reconciled before another turn can repeat it.
+- Release exclusive ownership after a verified outcome or a saved checkpoint. A wait for approval or a linked result leaves the item pending and frees the room for unrelated work. After an interruption, reconcile the affected item against its original records before resuming it. Elapsed time alone never authorizes replay.
+
+These are proposed safeguards. The existing prompt and schedule comparison cannot enforce them. Before enabling recurring pickup, establish how the owner can enforce them across both kinds of turns. Do not repeat the Email Monitor settings check or induce a collision.
 
 ## Before any deployment
 

@@ -32,7 +32,9 @@ On December 24 Wes authorized development only of [scheduled owner pickup](invoi
 
 **Unattended read verified.** On December 24, OFFICEASSIST reported one supervised, scheduled Invoice Entry read from 3:53:44 to 3:54:17 PM EST. The manager returned one queued candidate for review and two protected items. No request was accepted or processed. The owner paused and deleted the diagnostic. See the [scope and limits of the result](invoice-entry-schedule.md#scheduled-read-on-december-24-2026).
 
-Recurring pickup remains off. Use normal owner turns for a fresh review of independent work. Before cutover, confirm the proposed local times, how the scheduler handles busy turns and whether it replays missed starts. Obtain separate approval and a quiet interval for both rooms. Keep Email Monitor's existing heartbeat, active work and receipt history intact.
+**Schedule review closed.** OFFICEASSIST verified Email Monitor's existing 62 daily slots. Its report contained no busy interval or run history. Skip, overlap and catch-up behavior remain unknown. Do not repeat this configuration check or infer Invoice Entry behavior from Email Monitor.
+
+Recurring pickup remains off. Use normal owner turns for a fresh review of independent work. The next development step is [protecting direct and scheduled work](invoice-entry-schedule.md#protecting-direct-and-scheduled-work). Before cutover, verify the actual Invoice Entry schedule and protection against overlap and replay. Obtain separate approval and a quiet interval for both rooms. Keep Email Monitor's existing heartbeat, active work and receipt history intact.
 
 ## Release sequence and evidence
 
