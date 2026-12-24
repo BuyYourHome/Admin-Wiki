@@ -18,7 +18,15 @@ On December 23, Wes approved [automatic pickup development](notified-pickup.md) 
 
 OFFICEASSIST reported installing the owner procedures from `e3b90515`. Invoice Entry reported completing three Josh delivery callbacks individually without repeating a send or posting. Its last check found no eligible item. Protected and deferred items still require follow-up. This establishes progress during an active turn. Automatic pickup after the room goes idle remains unverified.
 
-The next dependency is a supported way for the worker to check the actual OFFICEASSIST Desktop session. Resolve that before preparing an operational package. Keep development and deployment separate. Any future cutover must coordinate a quiet window with both rooms, preserve active work and receipt history, and retain explicit approval for production changes.
+### Desktop decision on December 24, 2026
+
+At 11:10:29 AM EST the OFFICEASSIST Dispatcher confirmed the same Store build `26.1215.9514.0`, no explicit listener, no default control socket and no `CODEX_HOME` override. The [local check](notified-pickup.md#local-connection-check) ended at the unchanged prerequisite. The ZIP stayed unopened. Neither the inspector nor the CLI ran. The live notification count remains unknown. The schema comparison on WES-VIDEOEDITOR applies only to that machine.
+
+**Pause the unattended notification path here.** Resume when there is evidence of a supported connection to the existing OFFICEASSIST Desktop or a relevant change in its build or configuration. Do not repeat the unchanged check, submit a test notification, start a separate server or prepare an operational package. The worker must still establish the exact live session, destination identity, idle state and complete pending count before a claim. The Capital One hold and the open journal entry independently block automatic notification to Invoice Entry.
+
+**Keep the [existing owner procedure](recipient-operations.md) available.** Email Monitor retains its intake and alert duties. Invoice Entry can review independent requests during normal operational turns. A new arrival after its last check has no guaranteed pickup time. Keep protected records and their dependencies out of selection. Preserve both holds and avoid replay.
+
+An [existing-chat schedule](https://learn.chatgpt.com/docs/automations) for Invoice Entry would require a separate decision by Wes because it adds model turns even on empty checks. Before any such change, account for the owner's other startup duties, direct work, outstanding obligations and duplicate protections. No schedule is approved here. Any future cutover must coordinate a quiet window with both rooms, preserve active work and receipt history, and retain explicit approval for production changes.
 
 ## Release sequence and evidence
 
