@@ -6,10 +6,71 @@
 . "$PSScriptRoot\..\RecipientPickup.ps1"
 Import-Module "$PSScriptRoot\..\ProjectRoomDeferrals.psm1" -Scope Local -ErrorAction Stop
 
+# These two sources have different owners. One is an observation of the
+# executing turn. The other is deployment policy. Neither comes from a prompt,
+# an argument to Invoke-IeOwner, a guessed time, or a previous automation.
+function Read-IeDesktopTurn { return $null }
+function Get-IeScheduleBinding {
+    [pscustomobject]@{automation_id=$null; timing='OriginalDue'}
+}
+
+function ConvertFrom-IeInvocationTime($Stamp) {
+    if ($Stamp -isnot [string] -or
+        $Stamp -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|[+-]\d\d:\d\d)\z') {
+        throw 'Expected an offset-qualified event time'
+    }
+    [DateTimeOffset]::ParseExact($Stamp,[string[]]@('yyyy-MM-ddTHH:mm:ssK','yyyy-MM-ddTHH:mm:ss.FFFFFFFK'),
+        [cultureinfo]::InvariantCulture,[Globalization.DateTimeStyles]::None).ToUniversalTime()
+}
+
 function Get-IeTurnOrigin {
-    # Replace only with an approved host binding for the actual current turn.
-    # Absence is different from an affirmative direct invocation.
-    return $null
+    # Internal projection of a supported observation, not a wire-format
+    # assumption. The provider must establish exactly one CURRENT initiating
+    # event on this machine. It must not scan the text of user instructions.
+    $turn = Read-IeDesktopTurn
+    if ($turn -isnot [pscustomobject] -or $turn -is [array] -or
+        $turn.status -isnot [string] -or $turn.status -cne 'inProgress' -or
+        $turn.project -isnot [string] -or $turn.project -cne '3750c6a8-356e-41b1-b3af-3bdcec5543c3' -or
+        $turn.thread -isnot [string] -or $turn.thread -cne (Get-PrPickupRooms)['Invoice Entry'] -or
+        $turn.thread -cne $env:CODEX_THREAD_ID -or $turn.turn -isnot [string] -or
+        $turn.turn -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z' -or
+        $turn.turn -ceq [guid]::Empty.ToString() -or $turn.event -isnot [string]) {
+        throw 'Unverified Invoice Entry turn. No queue access.'
+    }
+    if ($turn.event -ceq 'userMessage') {
+        if ($null -ne $turn.automation_id -or $null -ne $turn.due_utc -or $null -ne $turn.current_time_iso) {
+            throw 'Ambiguous direct turn'
+        }
+        return [pscustomobject]@{mode='Direct';turn=$turn.turn;thread=$turn.thread}
+    }
+    if ($turn.event -cne 'automation_run') { throw 'Unrecognized initiating event' }
+    $binding = Get-IeScheduleBinding
+    if ($binding -isnot [pscustomobject] -or $binding -is [array] -or
+        $binding.timing -isnot [string] -or $binding.timing -cnotin 'OriginalDue','InvocationWindow' -or
+        $binding.automation_id -isnot [string] -or $binding.automation_id -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\z' -or
+        $binding.automation_id -ieq '9634fdf9-5f18-4e79-9156-a5f2f5531b97' -or
+        $turn.automation_id -isnot [string] -or $turn.automation_id -cne $binding.automation_id) {
+        throw 'Unbound or unexpected Invoice Entry schedule'
+    }
+    $decision = [ordered]@{mode='Scheduled';turn=$turn.turn;thread=$turn.thread;slot_utc=$null;invoked=$null}
+    if ($binding.timing -ceq 'OriginalDue') {
+        if ($turn.due_utc -is [string]) { $decision.slot_utc=$turn.due_utc }
+    } else {
+        # The timestamp is the original event's actual invocation. It binds
+        # one window forever, even when this PowerShell call runs much later.
+        if ($null -eq $turn.current_time_iso) { return [pscustomobject]$decision }
+        $invoked = ConvertFrom-IeInvocationTime $turn.current_time_iso
+        $quarter = [TimeSpan]::FromMinutes(15).Ticks
+        $start = [DateTimeOffset]::new(($invoked.UtcTicks - ($invoked.UtcTicks % $quarter)),[TimeSpan]::Zero)
+        $decision.slot_utc = $start.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture)
+        $decision.invoked = $invoked
+        if ($null -ne $turn.due_utc -and ($turn.due_utc -isnot [string] -or $turn.due_utc -cne $decision.slot_utc)) {
+            throw 'Conflicting occurrence evidence'
+        }
+    }
+    # Bind all subsequent operations to the original event and approved rule.
+    $decision.event_binding = Get-IeDigest "$($turn.turn)/$($turn.automation_id)/$($binding.timing)/$($decision.slot_utc)/$($decision.invoked.UtcTicks)"
+    [pscustomobject]$decision
 }
 
 function Get-IeOwnerDirectory {
@@ -215,21 +276,17 @@ function Invoke-IeOwner {
     )
     $ErrorActionPreference = 'Stop'
     $origin = Get-IeTurnOrigin
-    if (!$origin -or $origin.mode -cnotin 'Direct','Scheduled' -or
-        $origin.project -cne '3750c6a8-356e-41b1-b3af-3bdcec5543c3' -or
-        $origin.turn -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z' -or
-        $origin.thread -cne (Get-PrPickupRooms)['Invoice Entry'] -or $origin.thread -cne $env:CODEX_THREAD_ID) {
-        throw 'Unverified Invoice Entry turn. No queue access.'
-    }
     if ($origin.mode -ceq 'Scheduled') {
         if ($DirectKeys.Count) { throw 'Scheduled work cannot start a direct request' }
-        if (!$origin.due_utc) { return [pscustomobject]@{status='SkipSlot'} }
-    } elseif ($origin.due_utc) { throw 'Unexpected time on a direct turn' }
+        if (!$origin.slot_utc) { return [pscustomobject]@{status='SkipSlot'} }
+    }
     if ($Action -ceq 'Review' -and $Token) { throw 'Finish or cancel the original review first' }
     if ($Action -cne 'Review' -and !$Token) { throw 'Expected original token' }
     if ($Action -ceq 'Begin' -and !$EvidenceReviewed) { throw 'Missing owner review' }
     Assert-PrPickupOwner 'Invoice Entry' $origin.thread $env:COMPUTERNAME
-    $guard = @{Directory=(Get-IeOwnerDirectory); Mode=$origin.mode; DueUtc=$origin.due_utc; TurnId=$origin.turn}
+    $guard = @{Directory=(Get-IeOwnerDirectory); Mode=$origin.mode; SlotUtc=$origin.slot_utc; TurnId=$origin.turn}
+    if ($origin.mode -ceq 'Scheduled') { $guard.EventBinding=$origin.event_binding }
+    if ($null -ne $origin.invoked) { $guard.Invoked=$origin.invoked }
     if ($Action -cin 'Checkpoint','Isolate','Cancel') {
         $phase = if ($Action -eq 'Cancel') { 'Review' } else { 'InFlight' }
         $end = if ($Action -eq 'Cancel') { 'Checkpoint' } else { $Action }

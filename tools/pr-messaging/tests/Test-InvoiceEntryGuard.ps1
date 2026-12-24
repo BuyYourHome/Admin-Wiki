@@ -16,7 +16,7 @@ function Assert-IeReject([scriptblock]$TryIt,[string]$Pattern) {
     throw "Expected rejection $Pattern"
 }
 function Start-IeFixture($Due,$Keys) {
-    Invoke-IeGuard $dir -Action Enter -Mode Scheduled -DueUtc $Due -WorkKeys $Keys
+    Invoke-IeGuard $dir -Action Enter -Mode Scheduled -SlotUtc $Due -WorkKeys $Keys
 }
 function Start-IeDirectFixture($Keys) {
     Invoke-IeGuard $dir -Action Enter -Mode Direct -WorkKeys $Keys

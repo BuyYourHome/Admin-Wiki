@@ -69,14 +69,14 @@ try {
         $processing.receipt.accepted_at_utc -ceq $saved.receipt.accepted_at_utc) 'one acceptance and one processing transition'
 
     $script:clock = [DateTimeOffset]'2027-01-04T15:00:01Z'
-    $scheduled = @{Mode='Scheduled'; DueUtc='2027-01-04T15:00:00Z'}
+    $scheduled = @{Mode='Scheduled'; SlotUtc='2027-01-04T15:00:00Z'}
     Assert-Case ((Invoke-IeGuard @work -Action Enter -Mode Direct).status -ceq 'Busy' -and
         (Invoke-IeGuard @work -Action Enter @scheduled).status -ceq 'Busy') 'work stays exclusive after queue lock release'
     Assert-Case ((Invoke-IeGuard -Directory $guard -Action Checkpoint -Token $owner.token -Evidence $digest).status -ceq 'Released' -and
         (Invoke-IeGuard @work -Action Enter @scheduled).status -ceq 'SkipSlot') 'checkpoint releases owner without replaying missed slot'
 
     $script:clock = [DateTimeOffset]'2027-01-04T15:15:01Z'
-    $scheduled.DueUtc = '2027-01-04T15:15:00Z'
+    $scheduled.SlotUtc = '2027-01-04T15:15:00Z'
     $resume = & $manager @local @binding -Action Get | ConvertFrom-Json
     Assert-Case ((Test-LtAcceptedNotification $resume) -and (Get-LtVersion $resume) -ceq $digest -and
         (Read-Plan).candidates -eq 0) 'validated existing receipt, no fresh pickup'
@@ -120,12 +120,16 @@ try {
     $script:fixtureStarts = 0
     $script:loseReply = $false
     $script:direct = [pscustomobject]@{
-        mode='Direct';thread=$rooms[$ie];project='3750c6a8-356e-41b1-b3af-3bdcec5543c3';turn=[guid]::NewGuid().ToString()
+        event='userMessage';status='inProgress';thread=$rooms[$ie]
+        project='3750c6a8-356e-41b1-b3af-3bdcec5543c3';turn=[guid]::NewGuid().ToString()
     }
+    $script:policyFixture = [pscustomobject]@{automation_id='offline-ie'; timing='OriginalDue'}
     $script:timer = [pscustomobject]@{
-        mode='Scheduled';thread=$rooms[$ie];project=$direct.project;turn=[guid]::NewGuid().ToString();due_utc=$null
+        event='automation_run';status='inProgress';thread=$rooms[$ie];project=$direct.project
+        turn=[guid]::NewGuid().ToString();due_utc=$null;automation_id='offline-ie';current_time_iso=$null
     }
-    function Get-IeTurnOrigin { $script:originFixture }
+    function Read-IeDesktopTurn { $script:originFixture }
+    function Get-IeScheduleBinding { $script:policyFixture }
     function Get-IeOwnerDirectory { $script:fixtureGuard }
     function Assert-IeOwnerFiles($Directory) {
         if ($Directory -cne $script:fixtureGuard) { throw 'Fixture directory changed' }
@@ -193,6 +197,7 @@ try {
     Assert-Case ((Invoke-IeOwner Begin -Token $two.token -EvidenceReviewed -DirectKeys 'mail/direct').status -ceq 'InFlight' -and !$fixtureAccepts) 'direct work bound without new receipt'
     $script:originFixture = $timer
     $timer.due_utc='2027-01-04T15:45:00Z'
+    $timer.turn = [guid]::NewGuid().ToString()
     $script:clock = [DateTimeOffset]'2027-01-04T15:45:02Z'
     $count = $fixtureReads
     Assert-Case ((Invoke-IeOwner Review).status -ceq 'Busy' -and $count -eq $fixtureReads) 'busy scheduled turn does not read queue'
@@ -207,11 +212,13 @@ try {
 
     $script:originFixture = $timer
     $timer.due_utc='2027-01-04T16:00:00Z'
+    $timer.turn = [guid]::NewGuid().ToString()
     $script:clock = [DateTimeOffset]'2027-01-04T16:00:01Z'
     $idle = Invoke-IeOwner Review -BlockingMessageId 'next-independent'
     $count = $fixtureReads
     Assert-Case ($idle.status -ceq 'NoSelection' -and (Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $count -eq $fixtureReads) 'empty review consumes slot'
     $timer.due_utc='2027-01-04T16:15:00Z'
+    $timer.turn = [guid]::NewGuid().ToString()
     $script:clock = [DateTimeOffset]'2027-01-04T16:15:01Z'
     $resume = Invoke-IeOwner Review
     $resumed = Invoke-IeOwner Begin -Token $resume.token -EvidenceReviewed
@@ -248,6 +255,7 @@ try {
     $null = New-Request 'eligible-after-wait' 'independent-mail'
     $script:originFixture = $timer
     $timer.due_utc='2027-01-04T16:30:00Z'
+    $timer.turn = [guid]::NewGuid().ToString()
     $script:clock = [DateTimeOffset]'2027-01-04T16:30:01Z'
     $first = Invoke-IeOwner Review
     $second = Invoke-IeOwner Skip -Token $first.token -BlockingMessageId $first.message_id -Evidence $first.version
@@ -255,6 +263,69 @@ try {
         $fixtureAccepts -eq 2) 'skip one pending decision and review another request in the same slot'
     Assert-Stopped { Invoke-IeOwner Begin -Token $second.token -EvidenceReviewed } 'Different work'
     $null = Invoke-IeOwner Cancel -Token $second.token -Evidence $second.version
+
+    # Simulated Desktop observations. The two timing policies are exclusive.
+    $count = $fixtureReads
+    $timer.due_utc = $null
+    $timer.current_time_iso = '2027-01-04T11:45:20.008-05:00'
+    $timer.turn = [guid]::NewGuid().ToString()
+    $script:clock = [DateTimeOffset]'2027-01-04T16:46:00Z'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot') 'original due policy never infers a time from invocation'
+    $policyFixture.timing='InvocationWindow'
+    $timer.status = 'completed'
+    Assert-Stopped { Invoke-IeOwner Review } 'Unverified Invoice Entry turn'
+    $timer.status = 'inProgress'
+    $timer.event = 'userMessage'
+    Assert-Stopped { Invoke-IeOwner Review } 'Ambiguous direct turn'
+    $timer.event = 'automation_run'
+    $timer.automation_id = 'unrelated'
+    Assert-Stopped { Invoke-IeOwner Review } 'Unbound or unexpected'
+    $timer.automation_id = $policyFixture.automation_id = '9634fdf9-5f18-4e79-9156-a5f2f5531b97'
+    Assert-Stopped { Invoke-IeOwner Review } 'Unbound or unexpected'
+    $timer.automation_id = $policyFixture.automation_id = 'offline-ie'
+    $timer.due_utc = '2027-01-04T16:30:00Z'
+    Assert-Stopped { Invoke-IeOwner Review } 'Conflicting occurrence evidence'
+    $timer.due_utc = $null
+    $timer.current_time_iso = '2027-01-04T16:45:20'
+    Assert-Stopped { Invoke-IeOwner Review } 'offset-qualified'
+    foreach ($stamp in $null,'2027-01-04T16:47:00Z','2027-01-04T16:30:01Z') {
+        $timer.current_time_iso = $stamp
+        Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $count -eq $fixtureReads) 'missing, future or old invocation skipped before reads'
+    }
+    $timer.current_time_iso = '2027-01-04T11:45:20.008-05:00'
+    $slot = Invoke-IeOwner Review
+    Assert-Case ($slot.status -ceq 'Review' -and $fixtureReads -eq $count+1) 'one new review for current Eastern invocation'
+    $timer.current_time_iso = '2027-01-04T11:45:21.008-05:00'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $slot.token -EvidenceReviewed } 'Wrong heartbeat event'
+    $timer.current_time_iso = '2027-01-04T16:45:20.008Z'
+    $null = Invoke-IeOwner Cancel -Token $slot.token -Evidence $slot.version
+    $lastTurn = $timer.turn
+    $timer.turn = [guid]::NewGuid().ToString()
+    $timer.current_time_iso = '2027-01-04T16:46:00Z'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $fixtureReads -eq $count+1) 'different event cannot reuse a consumed window'
+    $timer.current_time_iso = '2027-01-04T17:00:03Z'
+    $timer.turn = $lastTurn
+    $script:clock = [DateTimeOffset]'2027-01-04T17:00:10Z'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $fixtureReads -eq $count+1) 'same turn cannot acquire the next window with a changed event time'
+    $timer.turn = [guid]::NewGuid().ToString()
+    $script:clock = [DateTimeOffset]'2027-01-04T17:05:00Z'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $fixtureReads -eq $count+1) 'late admission refused five minutes into a new window'
+    $timer.current_time_iso = '2027-01-04T17:15:00Z'
+    $script:clock = [DateTimeOffset]'2027-01-04T17:19:59Z'
+    $window = Invoke-IeOwner Review
+    $script:clock = [DateTimeOffset]'2027-01-04T17:30:00Z'
+    Assert-Case ($window.status -ceq 'Review' -and (Invoke-IeOwner Begin -Token $window.token -EvidenceReviewed).status -ceq 'Yielded' -and
+        $fixtureAccepts -eq 2 -and $fixtureStarts -eq 2) 'expired review yields without writing or rolling into another window'
+    $timer.current_time_iso = '2027-01-05T04:00:02Z'
+    $timer.turn = [guid]::NewGuid().ToString()
+    $script:clock = [DateTimeOffset]'2027-01-05T04:01:00Z'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot') 'closing window retains one-minute cutoff'
+    $timer.current_time_iso = '2027-07-04T07:45:00.000-04:00'
+    $timer.turn = [guid]::NewGuid().ToString()
+    $script:clock = [DateTimeOffset]'2027-07-04T11:45:01Z'
+    $summer = Invoke-IeOwner Review
+    Assert-Case ($summer.status -ceq 'Review') 'summer window uses Eastern daylight time'
+    $null = Invoke-IeOwner Cancel -Token $summer.token -Evidence $summer.version
 } finally {
     $env:COMPUTERNAME = $oldMachine
     $env:CODEX_THREAD_ID = $oldThread

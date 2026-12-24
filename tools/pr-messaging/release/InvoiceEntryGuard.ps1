@@ -62,14 +62,16 @@ function Read-IeState($Directory) {
         throw 'Damaged guard state'
     }
     $state = $data.Substring(65) | ConvertFrom-Json -ErrorAction Stop
-    if ($state.schema -cne 'OA/Invoice Entry/1' -or $state.protected -isnot [array] -or
+    if ($state.schema -cne 'OA/Invoice Entry/2' -or $state.protected -isnot [array] -or
         $state.through -isnot [long] -or $state.through -lt 0 -or
+        $state.PSObject.Properties.Name -cnotcontains 'last_scheduled_turn' -or
+        ($null -ne $state.last_scheduled_turn -and $state.last_scheduled_turn -cnotmatch '^[A-F0-9]{64}\z') -or
         $state.PSObject.Properties.Name -cnotcontains 'owner') { throw 'Unexpected guard state' }
     $owner = $state.owner
     if ($null -ne $owner -and ($owner -isnot [pscustomobject] -or $owner.mode -cnotin 'Direct','Scheduled' -or
         $owner.phase -cnotin 'Scanning','Review','InFlight' -or $owner.token_hash -cnotmatch '^[0-9A-F]{64}\z' -or
-        $owner.yield_requested -isnot [bool] -or $owner.due_ticks -notmatch '^\d+\z' -or
-        ($owner.mode -ceq 'Scheduled' -and [long]$owner.due_ticks -le 0))) { throw 'Invalid active owner' }
+        $owner.yield_requested -isnot [bool] -or $owner.slot_ticks -notmatch '^\d+\z' -or
+        ($owner.mode -ceq 'Scheduled' -and [long]$owner.slot_ticks -le 0))) { throw 'Invalid active owner' }
     foreach ($item in (@($state.protected) + @($owner))) {
         if ($null -eq $item) { continue }
         if ($item.reference -cnotmatch '^[a-f0-9]{32}\z' -or $item.keys -isnot [array] -or !$item.keys.Count -or
@@ -89,41 +91,41 @@ function Initialize-IeGuard {
     $gate = [IO.File]::Open("$Directory\owner.lock",'CreateNew','ReadWrite','None')
     try {
         Write-IeState $Directory ([ordered]@{
-            schema='OA/Invoice Entry/1'; through=(Get-IeUtcNow).UtcTicks
-            owner=$null; protected=@(); last_checkpoint=$null
+            schema='OA/Invoice Entry/2'; through=(Get-IeUtcNow).UtcTicks
+            owner=$null; protected=@(); last_checkpoint=$null; last_scheduled_turn=$null
         }) -First
     } finally { $gate.Dispose() }
 }
 
-function Test-IeCurrentSlot([string]$DueUtc,[DateTimeOffset]$Now) {
-    # The original scheduler timestamp is mandatory. Never infer it from now.
-    if ($DueUtc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z\z') { return $false }
-    try { $due = [DateTimeOffset]::ParseExact($DueUtc,'yyyy-MM-ddTHH:mm:ssK',[cultureinfo]::InvariantCulture) }
+function Test-IeCurrentSlot([string]$SlotUtc,[DateTimeOffset]$Now) {
+    # Validate the supplied window, never select a window from this process's clock.
+    if ($SlotUtc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z\z') { return $false }
+    try { $slot = [DateTimeOffset]::ParseExact($SlotUtc,'yyyy-MM-ddTHH:mm:ssK',[cultureinfo]::InvariantCulture) }
     catch { return $false }
-    $local = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId($due,'Eastern Standard Time')
+    $local = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId($slot,'Eastern Standard Time')
     $minute = $local.Hour * 60 + $local.Minute
     $minute -ge 465 -and $minute -le 1380 -and $minute % 15 -eq 0 -and
-        $Now -ge $due -and $Now -lt $due.AddMinutes(15) -and
-        ($minute -ne 1380 -or $Now -lt $due.AddMinutes(1))
+        $Now -ge $slot -and $Now -lt $slot.AddMinutes(15) -and
+        ($minute -ne 1380 -or $Now -lt $slot.AddMinutes(1))
 }
 
 function Test-IeReviewCurrent($Owner,$Now) {
     if ($Owner.mode -eq 'Direct') { return $true }
-    $due = [DateTimeOffset]::new([long]$Owner.due_ticks,[TimeSpan]::Zero)
-    !$Owner.yield_requested -and (Test-IeCurrentSlot $due.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture) $Now)
+    $slot = [DateTimeOffset]::new([long]$Owner.slot_ticks,[TimeSpan]::Zero)
+    !$Owner.yield_requested -and (Test-IeCurrentSlot $slot.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture) $Now)
 }
 
-function New-IeReservation($State,$Mode,$DueTicks) {
+function New-IeReservation($State,$Mode,$SlotTicks) {
     $token = [guid]::NewGuid().ToString('N')
     $State.owner = [pscustomobject]@{
         reference=[guid]::NewGuid().ToString('N'); token_hash=(Get-IeDigest $token)
-        mode=$Mode; phase='Scanning'; due_ticks=$DueTicks; yield_requested=$false
+        mode=$Mode; phase='Scanning'; slot_ticks=$SlotTicks; yield_requested=$false
         keys=@(Get-IeDigest "scan/$token")
     }
     [pscustomobject]@{status='Reserved';token=$token;reference=$State.owner.reference}
 }
 
-function Enter-IeItem($State,$Mode,$DueTicks,$Keys) {
+function Enter-IeItem($State,$Mode,$SlotTicks,$Keys) {
     foreach ($item in $State.protected) {
         foreach ($key in $Keys) {
             if ($key -cin $item.keys) { return [pscustomobject]@{status='Protected';reference=$item.reference} }
@@ -132,7 +134,7 @@ function Enter-IeItem($State,$Mode,$DueTicks,$Keys) {
     $newToken = [guid]::NewGuid().ToString('N')
     $State.owner = [pscustomobject]@{
         reference=[guid]::NewGuid().ToString('N'); token_hash=(Get-IeDigest $newToken)
-        mode=$Mode; keys=$Keys; phase='Review'; due_ticks=$DueTicks; yield_requested=$false
+        mode=$Mode; keys=$Keys; phase='Review'; slot_ticks=$SlotTicks; yield_requested=$false
     }
     [pscustomobject]@{status='Acquired';token=$newToken;reference=$State.owner.reference}
 }
@@ -195,11 +197,13 @@ function Invoke-IeGuard {
         [Parameter(Mandatory)][string]$Directory,
         [Parameter(Mandatory)][ValidateSet('Reserve','Bind','Check','Enter','Begin','Checkpoint','Next','Continue','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
         [ValidateSet('Direct','Scheduled')][string]$Mode,
-        [string]$DueUtc,
+        [string]$SlotUtc,
+        [Nullable[DateTimeOffset]]$Invoked,
         [string[]]$WorkKeys,
         [string]$Token,
         [string]$Evidence,
         [string]$TurnId,
+        [string]$EventBinding,
         [ValidateSet('Scanning','Review','InFlight')][string]$ExpectedPhase,
         [string]$Reference,
         [switch]$StoppedVerified
@@ -231,12 +235,18 @@ function Invoke-IeGuard {
             }
         }
         if ($Action -in 'Enter','Reserve') {
-            if ($Mode -cnotin 'Direct','Scheduled' -or ($Mode -eq 'Direct' -and $DueUtc)) { throw 'Expected direct or scheduled entry' }
+            if ($Mode -cnotin 'Direct','Scheduled' -or ($Mode -eq 'Direct' -and ($SlotUtc -or $null -ne $Invoked))) { throw 'Expected direct or scheduled entry' }
             $ticks = 0
             if ($Mode -eq 'Scheduled') {
-                if (!(Test-IeCurrentSlot $DueUtc $now)) { return [pscustomobject]@{status='SkipSlot'} }
-                $ticks = [DateTimeOffset]::Parse($DueUtc,[cultureinfo]::InvariantCulture).UtcTicks
-                if ($ticks -le $state.through) {
+                if (!(Test-IeCurrentSlot $SlotUtc $now)) { return [pscustomobject]@{status='SkipSlot'} }
+                $ticks = [DateTimeOffset]::Parse($SlotUtc,[cultureinfo]::InvariantCulture).UtcTicks
+                if ($ticks -le $state.through -or ($TurnId -and $state.last_scheduled_turn -ceq (Get-IeDigest $TurnId))) {
+                    return [pscustomobject]@{status='SkipSlot'}
+                }
+                # Optional invocation-window policy. Check under the lock,
+                # only for new admission. A later checkpoint must still work.
+                if ($null -ne $Invoked -and ($Invoked -gt $now -or $Invoked.UtcTicks -lt $ticks -or
+                    $now.UtcTicks -ge ($ticks + [TimeSpan]::FromMinutes(5).Ticks))) {
                     return [pscustomobject]@{status='SkipSlot'}
                 }
             }
@@ -247,6 +257,10 @@ function Invoke-IeGuard {
                     Write-IeState $Directory $state
                 }
                 return [pscustomobject]@{status='Busy'}
+            }
+            if ($Mode -ceq 'Scheduled' -and $TurnId) {
+                if ($EventBinding -cnotmatch '^[A-F0-9]{64}\z') { throw 'Missing heartbeat identity' }
+                $state.last_scheduled_turn = Get-IeDigest $TurnId
             }
             if ($Action -eq 'Reserve') {
                 # No queue read until this turn owns a slot. A reservation can
@@ -269,11 +283,14 @@ function Invoke-IeGuard {
             } elseif (!$Token -or (Get-IeDigest $Token) -cne $active.token_hash) { throw 'Wrong owner token' }
             if (($active.turn_hash -or $TurnId) -and !($Action -eq 'Isolate' -and $StoppedVerified)) {
                 if (!$TurnId -or $active.turn_hash -cne (Get-IeDigest $TurnId)) { throw 'Wrong owner turn' }
+                if ($active.mode -ceq 'Scheduled' -and (!$EventBinding -or $active.event_binding -cne $EventBinding)) {
+                    throw 'Wrong heartbeat event'
+                }
             }
             if ($ExpectedPhase -and $ExpectedPhase -cne $active.phase) { throw 'Unexpected owner phase' }
             if ($Mode -and $Mode -cne $active.mode) { throw 'Wrong turn type' }
-            if ($Mode -ceq 'Scheduled' -and (!$DueUtc -or
-                $DueUtc -cne [DateTimeOffset]::new([long]$active.due_ticks,[TimeSpan]::Zero).ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture))) {
+            if ($Mode -ceq 'Scheduled' -and (!$SlotUtc -or
+                $SlotUtc -cne [DateTimeOffset]::new([long]$active.slot_ticks,[TimeSpan]::Zero).ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture))) {
                 throw 'Wrong scheduled opportunity'
             }
             if ($Action -in 'Bind','Check') {
@@ -290,7 +307,7 @@ function Invoke-IeGuard {
                     if (@($keys | Where-Object { $_ -cin $active.previous_keys }).Count) {
                         $reply = [pscustomobject]@{status='RelatedWork'}
                     } else {
-                        $reply = Enter-IeItem $state $active.mode $active.due_ticks $keys
+                        $reply = Enter-IeItem $state $active.mode $active.slot_ticks $keys
                     }
                 }
             } elseif ($Action -eq 'Begin') {
@@ -317,13 +334,13 @@ function Invoke-IeGuard {
                     $reply = [pscustomobject]@{status='Isolated';reference=$active.reference}
                 } elseif ($Action -eq 'Continue' -and (Test-IeReviewCurrent $active $now)) {
                     if ($active.phase -ceq 'Scanning') { throw 'Already scanning' }
-                    $reply = New-IeReservation $state $active.mode $active.due_ticks
+                    $reply = New-IeReservation $state $active.mode $active.slot_ticks
                     Add-Member -InputObject $state.owner -NotePropertyName previous_keys -NotePropertyValue $active.keys
                 } elseif ($Action -eq 'Next' -and (Test-IeReviewCurrent $active $now)) {
                     # Same opportunity, new item and new token. Never transfer an old decision.
                     $keys = @(Get-IeGuardKeys $WorkKeys)
                     if (@($keys | Where-Object { $_ -cin $active.keys }).Count) { throw 'Next item must be independent' }
-                    $reply = Enter-IeItem $state $active.mode $active.due_ticks $keys
+                    $reply = Enter-IeItem $state $active.mode $active.slot_ticks $keys
                 } else {
                     $reply = [pscustomobject]@{status='Released'}
                 }
@@ -331,6 +348,9 @@ function Invoke-IeGuard {
         }
         if ($TurnId -and $state.owner -and $reply.status -cin 'Reserved','Acquired') {
             Add-Member -InputObject $state.owner -NotePropertyName turn_hash -NotePropertyValue (Get-IeDigest $TurnId)
+            if ($Mode -ceq 'Scheduled') {
+                Add-Member -InputObject $state.owner -NotePropertyName event_binding -NotePropertyValue $EventBinding
+            }
         }
         # Closing an owner also consumes every slot it occupied, including skipped starts.
         $state.through = [Math]::Max($state.through,$now.UtcTicks)
