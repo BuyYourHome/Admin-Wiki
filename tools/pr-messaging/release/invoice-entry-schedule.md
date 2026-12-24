@@ -1,6 +1,6 @@
 # Invoice Entry scheduled pickup on OFFICEASSIST
 
-**Development only, December 24, 2026.** Wes approved preparation. Deployment requires a separate decision. No heartbeat has been created, enabled or changed by this work.
+**Development only, December 24, 2026.** Wes approved preparation and one supervised read. The diagnostic has ended. No recurring Invoice Entry schedule is active. Deployment requires a separate decision.
 
 ## Proposed schedule
 
@@ -44,6 +44,16 @@ End quietly on an empty or unchanged check. Report verified progress briefly. Fo
 - **Review scope.** Follow the [owner procedure](recipient-operations.md) for each request. An empty review plus unchanged waits or protected items needs no routine message. [Accepted work selection](../Get-ProjectRoomWork.ps1) filters by destination. Verify the source and receipt again. Supply unrelated and waiting IDs as `-BlockingMessageId` for this turn only. If queue evidence cannot be trusted, stop the check. A single verified exception leaves independent work eligible.
 - **Time and cost.** The last valid start is the 11:00 PM minute. Do not truncate an action in progress. A later arrival can wait until the next morning or an earlier direct session. A 15-minute cadence does not guarantee a receipt within 15 minutes. Concurrent Email Monitor intake can arrive just after a check. Do not add another poll or create a new queue.
 - **Business authority.** Keep the owner's source review, approval, duplicate, accounting, payment, filing and email rules. Existing approval must still match the exact item. Preserve a receipt even when later work requires a decision. Never equate an empty pickup, receipt or queued child with completed business work.
+
+## Scheduled read on December 24, 2026
+
+OFFICEASSIST reported that the existing Invoice Entry chat ran the 3:52 PM EST diagnostic unattended. The command ran from 3:53:44 to 3:54:17 PM EST and exited 0. The 33 seconds measure the command only. The start time of the chat turn and its prior load state were not reported.
+
+- **Execution.** The normal OfficeAssistLogin account used 64-bit Windows PowerShell 5.1 with `RemoteSigned` confined to the review process. The default policy checks passed before and after. The deployed [manager](../RecipientPickup.ps1) completed one `ReviewPickup`. This verifies unattended read access only.
+- **Work.** One queued item qualified for review and two were protected. The aggregate counts do not identify the protected records or their causes. They exclude previously accepted and processing work. No business action occurred. On the next normal turn, review the current queue and original evidence before accepting anything.
+- **Cleanup.** The heartbeat still displayed `ACTIVE` after the command. The owner paused it, verified the pause and deleted it. Automatic expiry remains unknown. No additional expiry trial is needed to evaluate recurring pickup.
+
+For the remaining busy-turn question, use available OFFICEASSIST timing metadata from an existing Email Monitor heartbeat that fell during a naturally busy turn. Compare the due time, busy interval and actual starts through the following slot. Distinguish a skipped check from a delayed start, overlap or replay. Do not inspect message contents, force a collision or create a new check. If timing evidence is missing, keep the behavior unknown. Evidence from another room can inform the decision but cannot establish Invoice Entry's settings.
 
 ## Before any deployment
 

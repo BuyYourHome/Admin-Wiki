@@ -30,7 +30,9 @@ At 11:10:29 AM EST the OFFICEASSIST Dispatcher confirmed the same Store build `2
 
 On December 24 Wes authorized development only of [scheduled owner pickup](invoice-entry-schedule.md) in the existing OFFICEASSIST Invoice Entry chat. The proposed daily window is 7:45 AM through 11:00 PM Eastern at 15-minute intervals. There are 62 possible starts, including empty checks. The proposed turn uses the installed owner procedure for Email Monitor work. It leaves the dispatcher disabled and requires no live Desktop connection from a worker.
 
-Scheduling remains unapproved. Preserve normal pickup and Email Monitor's existing heartbeat. Before cutover, confirm the local chat, exact times, unattended access and handling of busy turns. Require separate approval and a quiet interval for both rooms. Preserve active work and receipt history.
+**Unattended read verified.** On December 24, OFFICEASSIST reported one supervised, scheduled Invoice Entry read from 3:53:44 to 3:54:17 PM EST. The manager returned one queued candidate for review and two protected items. No request was accepted or processed. The owner paused and deleted the diagnostic. See the [scope and limits of the result](invoice-entry-schedule.md#scheduled-read-on-december-24-2026).
+
+Recurring pickup remains off. Use normal owner turns for a fresh review of independent work. Before cutover, confirm the proposed local times, how the scheduler handles busy turns and whether it replays missed starts. Obtain separate approval and a quiet interval for both rooms. Keep Email Monitor's existing heartbeat, active work and receipt history intact.
 
 ## Release sequence and evidence
 
