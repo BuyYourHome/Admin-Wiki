@@ -1,0 +1,185 @@
+#requires -Version 5.1
+# Build this file with build-desktop-check.cjs. Local metadata only.
+# No connection, service launch, room access, task mutation or production approval.
+[CmdletBinding()]
+param([switch]$WveComparison)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+@@LOCAL@@
+
+@@STORE@@
+
+@@HOST@@
+
+function Assert-TaskStopped {
+    if (!$office) { return }
+    $task = $scheduler.GetFolder('\').GetTask('BYH PR Messaging Worker - OFFICEASSIST')
+    if ($task.Enabled -ne $false -or $task.GetInstances(0).Count -ne 0) { throw 'Task activity' }
+}
+
+function Get-DesktopObservation($Config) {
+    # Inspect all local Codex server candidates without logging their arguments.
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    if ($session -le 0) { throw 'Interactive session required' }
+    Initialize-PrHostReader
+    $processes = @(Get-CimInstance Win32_Process -Filter "Name='codex.exe' AND SessionId=$session" -OperationTimeoutSec 5)
+    $candidates = 0
+    $explicit = 0
+    $listeners = 0
+    $unreadable = 0
+    foreach ($row in $processes) {
+        if (!$row.CommandLine -or !$row.ExecutablePath) { $unreadable++; continue }
+        $tokens = [Byh.PrMessaging.DesktopHost017]::Split($row.CommandLine)
+        # Desktop can place -c overrides before app-server. A token anywhere
+        # makes this a candidate only. Keep the worker listener check exact.
+        if ($tokens -cnotcontains 'app-server') { continue }
+        $candidates++
+        if ($tokens -cmatch '^--listen(?:=|$)') { $explicit++ }
+        if ($row.ExecutablePath -ieq $Config.cli_path -and (Test-PrDesktopListener $tokens $Config.cli_path)) { $listeners++ }
+    }
+    $control = 'Unknown'
+    $binding = 'Unchecked'
+    $evidence = $null
+    $sessionKey = $null
+    try {
+        foreach ($scope in 'Process','User','Machine') {
+            if ([Environment]::GetEnvironmentVariable('CODEX_HOME',$scope)) { throw 'Profile override' }
+        }
+        $profileRoot = [Environment]::GetFolderPath('UserProfile')
+        foreach ($part in '.codex','.codex\app-server-control') {
+            if (([IO.File]::GetAttributes("$profileRoot\$part") -band 0x410) -ne 0x10) { throw 'Invalid directory' }
+        }
+        $null = [IO.File]::GetAttributes("$profileRoot\.codex\app-server-control\app-server-control.sock")
+        $control = 'PresentUnverified'
+        $null = Get-PrControlPath
+        $binding = 'DesktopHostUnverified'
+        if ($candidates -eq 1 -and $listeners -eq 1 -and !$unreadable) {
+            $evidence = Get-PrDesktopHost $Config
+            $sessionKey = $evidence.session_id
+            $binding = 'HostMatchedConnectionUntested'
+        }
+    } catch [IO.DirectoryNotFoundException] { $control = 'Absent' }
+      catch [IO.FileNotFoundException] { $control = 'Absent' }
+      catch { if ($_.Exception.Message -ceq 'Profile override') { $control = 'ProfileOverride' } }
+    finally { if ($evidence) { Close-PrDesktopHost $evidence } }
+    [pscustomobject][ordered]@{
+        server_candidates=$candidates; explicit_listen_arguments=$explicit
+        matching_listeners=$listeners; unreadable=$unreadable
+        default_socket=$control; host_check=$binding; host_fingerprint=$sessionKey
+    }
+}
+
+function Read-OfflineContract([string]$CliPath) {
+    # Run only the Store CLI's schema generator. Isolate its home and working
+    # directory from the Desktop profile and preserve the output for review.
+    $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+    $null = Test-LocalPath $node
+    if ($node -cnotmatch '^C:\\Program Files\\WindowsApps\\OpenAI\.CodexPrimaryRuntime\.[a-zA-Z0-9._-]+_x64__3k8sg7r9htsxt\\dependencies\\node\\bin\\node\.exe\z' -or
+        $env:NODE_OPTIONS -or $env:NODE_PATH) { throw 'Node runtime' }
+    $nodeHandle = [IO.File]::Open($node,'Open','Read','Read')
+    try {
+        Assert-OpenAIFile $node
+        $base = [Environment]::GetFolderPath('LocalApplicationData')
+        $null = Test-LocalPath $base
+        $work = [IO.Path]::Combine($base,'BYH-Desktop-Schema-' + [guid]::NewGuid().ToString('N'))
+        if (Test-LocalPath $work -AllowMissing) { throw 'Existing directory' }
+        $null = [IO.Directory]::CreateDirectory("$work\home")
+        $null = Test-LocalPath "$work\home"
+        $out = "$work\schema"
+        $psi = [Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = $CliPath
+        $psi.Arguments = 'app-server generate-json-schema --experimental --out "' + $out + '"'
+        $psi.WorkingDirectory = $work
+        $psi.EnvironmentVariables['CODEX_HOME'] = "$work\home"
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $child = [Diagnostics.Process]::Start($psi)
+        try {
+            if (!$child.WaitForExit(60000)) { $child.Kill(); throw 'Schema export timeout' }
+            if ($child.ExitCode -ne 0) { throw 'Schema export failed' }
+        } finally { $child.Dispose() }
+        $bundle = "$out\codex_app_server_protocol.schemas.json"
+        $null = Test-LocalPath $bundle
+        $digest = (Get-FileHash -LiteralPath $bundle).Hash
+        $program = @'
+@@SCHEMA@@
+if (require.main !== module) main()
+'@
+        $lines = @($program | & $node - --contract $bundle)
+        $code = $LASTEXITCODE
+        if ($lines.Count -ne 1) { throw 'Schema readback' }
+        if ((Get-FileHash -LiteralPath $bundle).Hash -cne $digest) { throw 'Bundle changed' }
+        $result = $lines[0] | ConvertFrom-Json
+        if ($result.scope -cne 'OfflineDesktopSchema' -or $result.authority -cne 'None' -or
+            $result.approved -ne $false -or $result.methods.Count -ne 7 -or $result.responses.Count -ne 6 -or
+            $code -notin 0,1 -or (($code -eq 0) -ne ($result.status -ceq 'ShapesDeclared'))) { throw 'Unknown contract' }
+        [pscustomobject]@{status=$result.status; sha256=$digest; directory=[IO.Path]::GetFileName($work); report=$result}
+    } finally { $nodeHandle.Dispose() }
+}
+
+function Assert-OpenAIFile([string]$Path) {
+    $sig = Get-AuthenticodeSignature -LiteralPath $Path
+    if ([string]$sig.Status -cne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'OpenAI OpCo, LLC') {
+        throw 'Publisher'
+    }
+}
+
+$machine = [Environment]::MachineName
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$office = $machine -ceq 'OFFICEASSIST'
+$stage = 'machine and operator'
+$held = $null
+try {
+    if ($PSVersionTable.PSVersion.ToString(2) -cne '5.1' -or ![Environment]::Is64BitProcess -or
+        [Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Context' }
+    if ($office) {
+        if ($WveComparison -or $identity.Name -ine 'OfficeAssist\OfficeAssistLogin' -or
+            $identity.User.Value -cne 'S-1-5-21-2400897705-814644915-876046736-1010' -or
+            $env:CODEX_THREAD_ID -cne '01a09d84-a309-7591-a790-e770fcb53dee') { throw 'Dispatcher identity' }
+        $stage = 'disabled OFFICEASSIST task'
+        $scheduler = New-Object -ComObject Schedule.Service
+        $scheduler.Connect()
+        Assert-TaskStopped
+    } elseif (!$WveComparison -or $machine -cne 'WES-VIDEOEDITOR') { throw 'Host' }
+    $stage = 'registered Store executable'
+    $before = Read-StoreCli
+    if (!$before.valid) { throw 'Invalid signature' }
+    $path = "C:\Program Files\WindowsApps\$($before.package)\app\resources\codex.exe"
+    $held = [IO.File]::Open($path,'Open','Read','Read')
+    Assert-OpenAIFile $path
+    if ((Get-FileHash -InputStream $held).Hash -cne $before.digest -or
+        ($office -and (Get-LtFileIdentity $held) -cne $before.identity)) { throw 'Changed binary' }
+    $config = [pscustomobject]@{
+        expected_machine=$machine; expected_sid=$identity.User.Value; cli_path=$path
+        cli_sha256=$before.digest; cli_package_full_name=$before.package
+    }
+    $stage = 'local Desktop prerequisites'
+    $initial = Get-DesktopObservation $config
+    $schema = [pscustomobject]@{status='SkippedNoVerifiedHost'}
+    if ($WveComparison -or $initial.host_check -ceq 'HostMatchedConnectionUntested') {
+        $stage = 'isolated offline export'
+        $schema = Read-OfflineContract $path
+    }
+    $stage = 'stable registration, host and task'
+    $final = Get-DesktopObservation $config
+    $after = Read-StoreCli
+    Assert-TaskStopped
+    if (($before | ConvertTo-Json -Compress) -cne ($after | ConvertTo-Json -Compress) -or
+        ($initial | ConvertTo-Json -Compress) -cne ($final | ConvertTo-Json -Compress)) { throw 'Change during observation' }
+    $decision = if ($final.host_check -cne 'HostMatchedConnectionUntested') { 'NoVerifiedDesktopEndpoint' }
+        elseif ($schema.status -cne 'ShapesDeclared') { 'ReviewProtocolMismatch' }
+        else { 'EligibleForSeparateConnectionReview' }
+    $eastern = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow,'Eastern Standard Time')
+    [pscustomobject][ordered]@{
+        machine=$machine; eastern=$eastern.ToString('o'); assessment=$decision; executable=$before
+        desktop=$final; schema=$schema; approved=$false; live_connection=$false
+        pending_notifications='Unknown'; readiness_verified=$false; authority='None'
+    } | ConvertTo-Json -Depth 10 -Compress
+} catch {
+    [Console]::Error.WriteLine("Inspection blocked at $stage (line $($_.InvocationInfo.ScriptLineNumber)).")
+    exit 1
+} finally {
+    if ($held) { $held.Dispose() }
+    $identity.Dispose()
+}

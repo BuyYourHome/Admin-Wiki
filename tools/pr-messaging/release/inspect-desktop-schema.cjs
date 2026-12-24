@@ -1,6 +1,6 @@
 'use strict'
-// Offline only. Compare the exported client request shapes to DesktopProxy.ps1.
-// This cannot establish response fields, a live endpoint, or permission to use it.
+// Offline comparison only. A declaration cannot prove what a running server
+// actually returns, its identity, or permission to connect to it.
 const fs = require('node:fs')
 const path = require('node:path')
 const id = '1'.repeat(32)
@@ -137,9 +137,7 @@ function load(input) {
   })
 }
 
-function inspect(input) {
-  let request, notification
-  try { [request,notification = request] = load(input) } catch { /* Unknown input */ }
+function requests([request, notification = request]) {
   const methods = Object.entries(samples).map(([method, variants]) => {
     try {
       const [status,field] = assess(method === 'initialized' ? notification : request, method, variants)
@@ -151,9 +149,89 @@ function inspect(input) {
     same_session_verified:false, readiness_verified:false, authority:'None' }
 }
 
-if (require.main === module) {
-  const report = inspect(process.argv.length === 3 ? process.argv[2] : undefined)
-  console.log(JSON.stringify(report))
-  if (report.status !== ok) process.exitCode = 1
+function inspect(input) {
+  try { return requests(load(input)) } catch { return requests([]) }
 }
-module.exports = { inspect }
+
+// Only project the fields used by DesktopBinding, DesktopMetadata and
+// RecipientObserver. The queue probe uses the length and cursor, never a body.
+const room = {
+  id:[threadId], cwd:['C:\\Workspace'], projectId:[threadId],
+  status:[{type:'idle'}, {type:'notLoaded'}]
+}
+const page = { nextCursor:[null,'next'] }
+const responses = {
+  InitializeResponse: { platformFamily:['windows'], platformOs:['windows'], codexHome:['C:\\Profile'] },
+  ServerDiagnosticsResponse: { 'process.id':[123] },
+  ThreadListResponse: { ...page, ...prefix('data[].',{...room,sessionId:[threadId]}) },
+  ThreadReadResponse: prefix('thread.',room),
+  ThreadTurnsListResponse: { ...page, ...prefix('data[].',{
+    id:[threadId], status:['completed','failed','interrupted'], completedAt:[123],
+    itemsView:['notLoaded'], items:[[]]
+  }) },
+  ThreadQueueListResponse: { ...page, data:[[]] }
+}
+function prefix(key, fields) {
+  return Object.fromEntries(Object.entries(fields).map(([name,value]) => [key + name,value]))
+}
+const containerKeys = new Set(['$schema','title','description','type','properties','required',
+  'additionalProperties','items','minItems','maxItems','default'])
+function response(root, name, fields) {
+  const definitions = root.definitions || root.$defs
+  const parent = name === 'InitializeResponse' ? definitions : definitions?.v2
+  if (!record(parent)) return {name,status:unknown}
+  if (!Object.hasOwn(parent,name)) return {name,status:missing}
+  const optional = new Set()
+  const nullable = new Set()
+  for (const [path, values] of Object.entries(fields)) {
+    const field = name + '.' + path
+    try {
+      let node = resolve(root,parent[name])
+      let current = ''
+      for (const part of path.split('.')) {
+        const many = part.endsWith('[]')
+        const key = many ? part.slice(0,-2) : part
+        current += (current ? '.' : '') + part
+        if (Object.keys(node).some(k=>!containerKeys.has(k)) || !record(node.properties) ||
+            (node.required !== undefined && !Array.isArray(node.required))) return {name,status:unknown,field}
+        if (node.type !== 'object') return {name,status:incompatible,field}
+        if (!Object.hasOwn(node.properties,key)) return {name,status:missing,field}
+        if (!node.required?.includes(key)) optional.add(current)
+        node = resolve(root,node.properties[key])
+        if (many) {
+          if (Object.keys(node).some(k=>!containerKeys.has(k))) return {name,status:unknown,field}
+          if (node.type !== 'array' || node.maxItems === 0) return {name,status:incompatible,field}
+          node = resolve(root,node.items)
+        }
+      }
+      for (const sample of values) {
+        const [status] = check(root,node,sample,field)
+        if (status !== ok) return {name,status,field}
+      }
+      if (check(root,node,null,field)[0] === ok) nullable.add(path)
+    } catch { return {name,status:unknown,field} }
+  }
+  return {name,status:'FieldsDeclared',optional:[...optional],nullable:[...nullable]}
+}
+
+function inspectContract(input) {
+  let schemas = []
+  try { schemas = load(input) } catch { /* Unknown input */ }
+  const report = requests(schemas)
+  // Only the combined protocol bundle provides the response namespace.
+  const replies = Object.entries(responses).map(([name,fields]) =>
+    schemas.length === 1 ? response(schemas[0],name,fields) : {name,status:unknown})
+  const status = [missing,incompatible,unknown].find(s =>
+    report.status === s || replies.some(r=>r.status === s)) || 'ShapesDeclared'
+  return {...report,scope:'OfflineDesktopSchema',status,request_status:report.status,responses:replies}
+}
+
+function main() {
+  const contract = process.argv[2] === '--contract'
+  const report = contract ? inspectContract(process.argv.length === 4 ? process.argv[3] : undefined)
+    : inspect(process.argv.length === 3 ? process.argv[2] : undefined)
+  console.log(JSON.stringify(report))
+  if (report.status !== (contract ? 'ShapesDeclared' : ok)) process.exitCode = 1
+}
+if (require.main === module) main()
+module.exports = { inspect, inspectContract }
