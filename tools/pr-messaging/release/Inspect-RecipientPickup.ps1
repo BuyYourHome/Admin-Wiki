@@ -67,6 +67,9 @@ $skills = @('email-monitor','invoice-entry')
 $files = @(
     'tools/pr-messaging/release/Inspect-RecipientPickup.ps1'
     'tools/pr-messaging/release/recipient-operations.md'
+    'tools/pr-messaging/release/InvoiceEntryGuard.ps1'
+    'tools/pr-messaging/release/InvoiceEntryOwner.ps1'
+    'tools/pr-messaging/release/invoice-entry-schedule.md'
     'skills/invoice-entry/scripts/Get-InvoiceEntryQueueDrain.ps1'
     'skills/invoice-entry/scripts/Test-InvoiceEntryRunClosure.ps1'
     'tools/pr-messaging/Manage-ProjectRoomMessage.ps1'

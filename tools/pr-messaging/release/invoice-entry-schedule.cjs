@@ -43,7 +43,8 @@ function readPrompt() {
   if (blocks.length !== 1) throw Error('Expected one prompt')
   const prompt = blocks[0][1]
   for (const key of [host,owner,source,'recipient-operations.md','ReviewPickup','AcceptPickup','StartProcessing',
-    'Capital One','Doc Scan','Get-ProjectRoomWork.ps1']) {
+    'Capital One','Doc Scan','Get-PrWorkPlan','InvoiceEntryOwner.ps1','Invoke-IeOwner',
+    'original UTC due time','before queue access','SkipSlot','InFlight','Isolate']) {
     if (!prompt.includes(key)) throw Error('Incomplete prompt: '+key)
   }
   return prompt
@@ -53,6 +54,7 @@ function preview() {
   verifyRoute()
   return {
     review_only:true, approved:false, registered:false, authority:'None',
+    live_turn_source:'Unverified', pickup_enabled:false,
     machine:host, project, owner_thread:owner, source_thread:source, kind:'heartbeat',
     time_zone:zone, recurrence:'daily', interval_minutes:interval, daily_starts:starts.length,
     local_times:[...starts], prompt_sha256:sha(readPrompt())

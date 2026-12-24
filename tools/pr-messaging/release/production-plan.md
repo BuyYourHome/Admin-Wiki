@@ -34,9 +34,12 @@ On December 24 Wes authorized development only of [scheduled owner pickup](invoi
 
 **Schedule review closed.** OFFICEASSIST verified Email Monitor's existing 62 daily slots. Its report contained no busy interval or run history. Skip, overlap and catch-up behavior remain unknown. Do not repeat this configuration check or infer Invoice Entry behavior from Email Monitor.
 
-**Shared protection implemented in development.** The [Invoice Entry guard](invoice-entry-schedule.md#protecting-direct-and-scheduled-work) passed offline checks with independent Windows PowerShell processes and a disposable queue. It holds ownership beyond the acceptance lock and excludes individual uncertain items. Live owner procedures do not call it yet.
+**Direct and scheduled entry integrated in development.** [InvoiceEntryOwner.ps1](InvoiceEntryOwner.ps1) reserves the same local state before queue access for both paths, verifies the reviewed selection again before starting work and retains ownership through the checkpoint. The offline fixture confirmed direct priority, individual exclusions and recovery of a saved receipt after a lost reply without another acceptance. A Windows PowerShell 5.1 correction makes the absence of a parent explicit in the shared pickup plan. The [revised prompt and operating instructions](invoice-entry-schedule.md#protecting-direct-and-scheduled-work) remain development material.
 
-Recurring pickup remains off. Use normal owner turns for a fresh review of independent work. Next, bind both direct and scheduled paths to the same protected local state and verify the scheduler supplies a trusted original due time. Keep the scheduled path closed if that information is unavailable. Verify the actual Invoice Entry schedule and protection against overlap and replay before cutover. Obtain separate approval and a quiet interval for both rooms. Keep Email Monitor's existing heartbeat, active work and receipt history intact.
+**Next evidence needed from OFFICEASSIST.** Use existing supported run history only. Check whether it supplies a trusted direct or scheduled origin, actual turn and project, matching schedule identity and original due time to the running owner. The previous read proves access only. A displayed schedule, prompt or turn start cannot establish the binding. No new trial, room activation, private database, queue read or repeat Email Monitor settings check. If unavailable, leave scheduled pickup off and use normal owner turns.
+
+The live source for this identity is unverified. Neither production procedure imports the guard. Require verified owner integration, safe handling of concurrent writes, and separate deployment approval in a quiet interval before enabling anything. Keep Email Monitor's heartbeat, the disabled dispatcher, both holds and existing receipt history intact.
+
 
 ## Release sequence and evidence
 

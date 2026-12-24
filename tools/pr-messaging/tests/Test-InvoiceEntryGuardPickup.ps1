@@ -15,7 +15,7 @@ foreach ($source in $manager,"$PSScriptRoot\Test-RecipientPickup.ps1") {
     if ($errors.Count) { throw "Cannot load fixture functions from $source" }
     foreach ($node in $ast.EndBlock.Statements) {
         if ($node -is [Management.Automation.Language.FunctionDefinitionAst] -and
-            ($source -eq $manager -or $node.Name -in 'Read-Plan','Receive-One','Assert-Case','New-Request')) {
+            ($source -eq $manager -or $node.Name -in 'Read-Plan','Receive-One','Assert-Case','Assert-Stopped','New-Request')) {
             . ([scriptblock]::Create($node.Extent.Text))
         }
     }
@@ -105,6 +105,156 @@ try {
     $final = & $manager @local @binding -Action Get | ConvertFrom-Json
     Assert-Case ($other.status -ceq 'Acquired' -and (Get-LtVersion $final) -ceq $digest -and
         !$final.attempt_count -and !$final.result) 'unrelated work available and original record unchanged'
+
+    $null = Invoke-IeGuard $guard Checkpoint -Token $other.token -Evidence $digest
+    # Exercise the development owner path. All manager calls stay inside the
+    # fixture. The normal host binding rejects both modes until implemented.
+    . "$toolRoot\release\InvoiceEntryOwner.ps1"
+    function Get-IeUtcNow { $script:clock }
+    Assert-Stopped { Invoke-IeOwner Review } 'Unverified Invoice Entry turn'
+    $script:fixtureGuard = $guard
+    $script:fixtureEvidence = $evidence
+    $script:fixtureQueue = $local
+    $script:fixtureReads = 0
+    $script:fixtureAccepts = 0
+    $script:fixtureStarts = 0
+    $script:loseReply = $false
+    $script:direct = [pscustomobject]@{
+        mode='Direct';thread=$rooms[$ie];project='3750c6a8-356e-41b1-b3af-3bdcec5543c3';turn=[guid]::NewGuid().ToString()
+    }
+    $script:timer = [pscustomobject]@{
+        mode='Scheduled';thread=$rooms[$ie];project=$direct.project;turn=[guid]::NewGuid().ToString();due_utc=$null
+    }
+    function Get-IeTurnOrigin { $script:originFixture }
+    function Get-IeOwnerDirectory { $script:fixtureGuard }
+    function Assert-IeOwnerFiles($Directory) {
+        if ($Directory -cne $script:fixtureGuard) { throw 'Fixture directory changed' }
+    }
+    function Get-PrRecipientEvidence { $script:fixtureEvidence }
+    function Read-IeInventory {
+        $script:fixtureReads++
+        Get-PrPickupRecords -Root $QueuePath -Inventory (Read-PrPickupInventory)
+    }
+    function Invoke-IeManager($Action,$Arguments) {
+        $evidence = $script:fixtureEvidence
+        $localQueue = $script:fixtureQueue
+        if ($Action -eq 'ReviewPickup') { return Read-Plan $ie $Arguments.BlockingMessageId }
+        if ($Action -eq 'AcceptPickup') {
+            $script:fixtureAccepts++
+            $view = Read-Plan $ie $Arguments.BlockingMessageId
+            if (!$Arguments.EvidenceReviewed -or $view.next_for_review.message_id -cne $Arguments.MessageId -or
+                $view.next_for_review.version -cne $Arguments.ExpectedVersion -or $Arguments.ExpectedConfigHash -cne $view.evidence) {
+                throw 'Mismatched fixture binding'
+            }
+            # Feed the actual owner binding through the same parameter types
+            # and lock as the canonical action. Do not reconstruct from $view.
+            $ActorProjectRoom=$ie
+            $ActorTaskId=$rooms[$ie]
+            $MessageId=$Arguments.MessageId
+            $DispatchId=$Arguments.DispatchId
+            $ExpectedHash=$Arguments.ExpectedHash
+            $ExpectedVersion=$Arguments.ExpectedVersion
+            $ExpectedConfigHash=$Arguments.ExpectedConfigHash
+            [string]$ExpectedRecordVersion=$Arguments.ExpectedRecordVersion
+            $EvidenceReviewed=$Arguments.EvidenceReviewed
+            $beforeWrite=Read-PrPickupInventory
+            $received = Invoke-WithQueueLock { Confirm-PrPickup $view $beforeWrite }
+            if ($script:loseReply) { throw 'Lost reply after receipt' }
+            return $received
+        }
+        if ($Action -eq 'StartProcessing') {
+            if (!$Arguments.RequireReviewedStart) { throw 'Missing processing version guard' }
+            $script:fixtureStarts++
+        }
+        if ($Action -notin 'Get','StartProcessing') { throw 'Unexpected fixture action' }
+        & $manager @localQueue -Action $Action @Arguments -ActorProjectRoom $ie -ActorTaskId $rooms[$ie] | ConvertFrom-Json
+    }
+    $script:originFixture = $timer
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot') 'no due time, no fallback to direct'
+    $script:clock = [DateTimeOffset]'2027-01-04T15:30:01Z'
+    $timer.due_utc='2027-01-04T15:15:00Z'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and !$fixtureReads) 'skip late turn before queue access'
+    $timer.due_utc='2027-01-04T15:30:00Z'
+    Assert-Stopped { Invoke-IeOwner Review -DirectKeys 'mail/one' } 'cannot start a direct'
+    $one = Invoke-IeOwner Review
+    Assert-Case ($one.status -ceq 'Review' -and $one.message_id -ceq 'next-independent') 'scheduled review excludes isolated aliases'
+    $count = $fixtureReads
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $count -eq $fixtureReads) 'no duplicate scan'
+    $script:originFixture = $direct
+    Assert-Case ((Invoke-IeOwner Review -DirectKeys 'mail/direct').status -ceq 'Busy' -and $count -eq $fixtureReads) 'direct priority without second scan'
+    $script:originFixture = $timer
+    Assert-Case ((Invoke-IeOwner Begin -Token $one.token -EvidenceReviewed).status -ceq 'Yielded' -and !$fixtureAccepts) 'yield before acceptance'
+
+    $script:originFixture = $direct
+    Assert-Case ((Invoke-IeOwner Review -DirectKeys 'mail/unrelated').status -ceq 'ReviewExisting') 'direct route identifies prior work'
+    $two = Invoke-IeOwner Review -DirectKeys 'mail/direct'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $two.token -DirectKeys 'mail/direct' } 'Missing owner review'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $two.token -EvidenceReviewed -DirectKeys 'mail/changed' } 'Different work'
+    Assert-Case ((Invoke-IeOwner Begin -Token $two.token -EvidenceReviewed -DirectKeys 'mail/direct').status -ceq 'InFlight' -and !$fixtureAccepts) 'direct work bound without new receipt'
+    $script:originFixture = $timer
+    $timer.due_utc='2027-01-04T15:45:00Z'
+    $script:clock = [DateTimeOffset]'2027-01-04T15:45:02Z'
+    $count = $fixtureReads
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'Busy' -and $count -eq $fixtureReads) 'busy scheduled turn does not read queue'
+    Assert-Stopped { Invoke-IeOwner Checkpoint -Token $two.token -Evidence $digest } 'Wrong owner turn'
+    $script:originFixture = $direct
+    $three = Invoke-IeOwner Continue -Token $two.token -Evidence $digest
+    Assert-Case ($three.status -ceq 'Review' -and $three.kind -ceq 'Queued') 'fresh selection after checkpoint'
+    $queued = Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed
+    Assert-Case ($queued.status -ceq 'InFlight' -and $fixtureAccepts -eq 1 -and $fixtureStarts -eq 1) 'queued item accepted and started once'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed } 'Unexpected review phase'
+    Assert-Case ((Invoke-IeOwner Checkpoint -Token $three.token -Evidence $queued.version).status -ceq 'Released') 'release after verified processing'
+
+    $script:originFixture = $timer
+    $timer.due_utc='2027-01-04T16:00:00Z'
+    $script:clock = [DateTimeOffset]'2027-01-04T16:00:01Z'
+    $idle = Invoke-IeOwner Review -BlockingMessageId 'next-independent'
+    $count = $fixtureReads
+    Assert-Case ($idle.status -ceq 'NoSelection' -and (Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $count -eq $fixtureReads) 'empty review consumes slot'
+    $timer.due_utc='2027-01-04T16:15:00Z'
+    $script:clock = [DateTimeOffset]'2027-01-04T16:15:01Z'
+    $resume = Invoke-IeOwner Review
+    $resumed = Invoke-IeOwner Begin -Token $resume.token -EvidenceReviewed
+    Assert-Case ($resumed.kind -ceq 'Processing' -and $resumed.version -ceq $queued.version -and $fixtureAccepts -eq 1 -and $fixtureStarts -eq 1) 'resume without repeating acceptance or processing'
+    $null = Invoke-IeOwner Checkpoint -Token $resume.token -Evidence $resumed.version
+    $null = New-Request 'reply-lost' 'last-one'
+    $script:originFixture = $direct
+    $risk = Invoke-IeOwner Review
+    $script:loseReply = $true
+    Assert-Stopped { Invoke-IeOwner Begin -Token $risk.token -EvidenceReviewed } 'Lost reply after receipt'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'Busy' -and $fixtureAccepts -eq 2 -and $fixtureStarts -eq 1) 'uncertainty retains ownership without replay'
+    $confirmed = Invoke-IeManager Get @{MessageId='reply-lost'}
+    Assert-Case ($confirmed.state -ceq 'Accepted' -and (Test-LtAcceptedNotification $confirmed)) 'original receipt recovered by exact read'
+    Assert-Stopped {
+        & $manager @local -Action StartProcessing -RequireReviewedStart -MessageId $confirmed.message_id -ActorProjectRoom $ie -ActorTaskId $rooms[$ie] -ExpectedHash $confirmed.payload_hash -ExpectedVersion ('0'*64)
+    } 'Processing snapshot or owner changed'
+    Assert-Case ((Get-LtVersion (Invoke-IeManager Get @{MessageId='reply-lost'})) -ceq (Get-LtVersion $confirmed)) 'stale start refused under lock without writing'
+    $null = Invoke-IeOwner Checkpoint -Token $risk.token -Evidence (Get-LtVersion $confirmed)
+    $prior = Invoke-IeOwner Review -BlockingMessageId 'next-independent'
+    $again = Invoke-IeOwner Begin -Token $prior.token -BlockingMessageId 'next-independent' -EvidenceReviewed
+    Assert-Case ($again.kind -ceq 'Accepted' -and $fixtureAccepts -eq 2 -and $fixtureStarts -eq 2) 'accepted item only needs processing'
+    $null = Invoke-IeOwner Isolate -Token $prior.token -Evidence $again.version
+    $nextReview = Invoke-IeOwner Review
+    Assert-Case ($nextReview.message_id -ceq 'next-independent') 'independent work remains available after isolation'
+    $null = Invoke-IeOwner Cancel -Token $nextReview.token -Evidence $digest
+    $directA = Invoke-IeOwner Review -DirectKeys 'mail/alpha'
+    $null = Invoke-IeOwner Begin -Token $directA.token -DirectKeys 'mail/alpha' -EvidenceReviewed
+    $null = Invoke-IeOwner Isolate -Token $directA.token -Evidence $digest
+    Assert-Case ((Invoke-IeOwner Review -DirectKeys 'mail/alpha').status -ceq 'Protected') 'protect affected direct request'
+    $directB = Invoke-IeOwner Review -DirectKeys 'mail/bravo'
+    Assert-Case ($directB.status -ceq 'Review') 'direct isolation leaves independent direct request eligible'
+    $null = Invoke-IeOwner Cancel -Token $directB.token -Evidence $digest
+    $null = New-Request 'pending-owner-decision' 'awaiting-review'
+    $null = New-Request 'eligible-after-wait' 'independent-mail'
+    $script:originFixture = $timer
+    $timer.due_utc='2027-01-04T16:30:00Z'
+    $script:clock = [DateTimeOffset]'2027-01-04T16:30:01Z'
+    $first = Invoke-IeOwner Review
+    $second = Invoke-IeOwner Skip -Token $first.token -BlockingMessageId $first.message_id -Evidence $first.version
+    Assert-Case ($first.kind -ceq 'Queued' -and $second.kind -ceq 'Queued' -and $second.message_id -cne $first.message_id -and
+        $fixtureAccepts -eq 2) 'skip one pending decision and review another request in the same slot'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $second.token -EvidenceReviewed } 'Different work'
+    $null = Invoke-IeOwner Cancel -Token $second.token -Evidence $second.version
 } finally {
     $env:COMPUTERNAME = $oldMachine
     $env:CODEX_THREAD_ID = $oldThread

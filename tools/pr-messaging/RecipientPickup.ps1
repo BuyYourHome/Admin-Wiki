@@ -204,7 +204,9 @@ function Get-PrPickupPlan {
         $eligible.Add([pscustomobject]@{
             message_id=$r.message_id; dispatch_id=$r.dispatch_id; message_type=$r.message_type
             payload_hash=$r.payload_hash; version=(Get-LtVersion $r); created_at_utc=$r.created_at_utc
-            parent_message_id=$r.parent_message_id; parent_version=if ($parent) { Get-LtVersion $parent }
+            # In 5.1 a missing else produces AutomationNull, which can differ
+            # from an empty [string] parameter despite identical JSON.
+            parent_message_id=$r.parent_message_id; parent_version=if ($parent) { Get-LtVersion $parent } else { $null }
         })
     }
     $order = @($eligible | Sort-Object @{Expression={ [DateTimeOffset]$_.created_at_utc }},message_id)

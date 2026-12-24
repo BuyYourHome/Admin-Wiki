@@ -67,7 +67,7 @@ function Read-IeState($Directory) {
         $state.PSObject.Properties.Name -cnotcontains 'owner') { throw 'Unexpected guard state' }
     $owner = $state.owner
     if ($null -ne $owner -and ($owner -isnot [pscustomobject] -or $owner.mode -cnotin 'Direct','Scheduled' -or
-        $owner.phase -cnotin 'Review','InFlight' -or $owner.token_hash -cnotmatch '^[0-9A-F]{64}\z' -or
+        $owner.phase -cnotin 'Scanning','Review','InFlight' -or $owner.token_hash -cnotmatch '^[0-9A-F]{64}\z' -or
         $owner.yield_requested -isnot [bool] -or $owner.due_ticks -notmatch '^\d+\z' -or
         ($owner.mode -ceq 'Scheduled' -and [long]$owner.due_ticks -le 0))) { throw 'Invalid active owner' }
     foreach ($item in (@($state.protected) + @($owner))) {
@@ -113,6 +113,16 @@ function Test-IeReviewCurrent($Owner,$Now) {
     !$Owner.yield_requested -and (Test-IeCurrentSlot $due.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture) $Now)
 }
 
+function New-IeReservation($State,$Mode,$DueTicks) {
+    $token = [guid]::NewGuid().ToString('N')
+    $State.owner = [pscustomobject]@{
+        reference=[guid]::NewGuid().ToString('N'); token_hash=(Get-IeDigest $token)
+        mode=$Mode; phase='Scanning'; due_ticks=$DueTicks; yield_requested=$false
+        keys=@(Get-IeDigest "scan/$token")
+    }
+    [pscustomobject]@{status='Reserved';token=$token;reference=$State.owner.reference}
+}
+
 function Enter-IeItem($State,$Mode,$DueTicks,$Keys) {
     foreach ($item in $State.protected) {
         foreach ($key in $Keys) {
@@ -141,6 +151,15 @@ function Get-IeRecordKeys($Record) {
         if ($part.packet_id) { "packet/$($part.packet_id)" }
         if ($part.delivery_request_id) { "delivery/$($part.delivery_request_id)" }
         if ($part.parent_message_id) { "message/$($part.parent_message_id)" }
+        # Pickup distinguishes a return from a new request. An uncertain effect
+        # must still block either route for its original invoice or source.
+        if ($Record.message_type -ceq 'result') {
+            foreach ($id in $part.source_message_ids) { if ($id) { "mail/$id" } }
+            $vendor = ([string]$part.vendor).Trim()
+            if ($part.invoice_no) { "invoice/$vendor/$($part.invoice_no)" }
+            if ($part.invoice_id) { "invoice-id/$($part.invoice_id)" }
+            if ($vendor -and $part.invoice_period) { "period/$vendor/$($part.invoice_period)" }
+        }
     }
 }
 
@@ -174,12 +193,14 @@ function Invoke-IeGuard {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$Directory,
-        [Parameter(Mandatory)][ValidateSet('Enter','Begin','Checkpoint','Next','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('Reserve','Bind','Check','Enter','Begin','Checkpoint','Next','Continue','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
         [ValidateSet('Direct','Scheduled')][string]$Mode,
         [string]$DueUtc,
         [string[]]$WorkKeys,
         [string]$Token,
         [string]$Evidence,
+        [string]$TurnId,
+        [ValidateSet('Scanning','Review','InFlight')][string]$ExpectedPhase,
         [string]$Reference,
         [switch]$StoppedVerified
     )
@@ -195,6 +216,7 @@ function Invoke-IeGuard {
         throw
     }
     try {
+        if ($TurnId) { Assert-IeOwnerFiles $Directory }
         $state = Read-IeState $Directory
         $active = $state.owner
         $now = Get-IeUtcNow
@@ -208,7 +230,7 @@ function Invoke-IeGuard {
                 protected=@($state.protected | ForEach-Object { $_.reference })
             }
         }
-        if ($Action -eq 'Enter') {
+        if ($Action -in 'Enter','Reserve') {
             if ($Mode -cnotin 'Direct','Scheduled' -or ($Mode -eq 'Direct' -and $DueUtc)) { throw 'Expected direct or scheduled entry' }
             $ticks = 0
             if ($Mode -eq 'Scheduled') {
@@ -218,7 +240,7 @@ function Invoke-IeGuard {
                     return [pscustomobject]@{status='SkipSlot'}
                 }
             }
-            $keys = @(Get-IeGuardKeys $WorkKeys)
+            if ($Action -eq 'Enter') { $keys = @(Get-IeGuardKeys $WorkKeys) }
             if ($active) {
                 if ($Mode -eq 'Direct' -and $active.mode -eq 'Scheduled' -and !$active.yield_requested) {
                     $active.yield_requested=$true
@@ -226,7 +248,11 @@ function Invoke-IeGuard {
                 }
                 return [pscustomobject]@{status='Busy'}
             }
-            $reply = Enter-IeItem $state $Mode $ticks $keys
+            if ($Action -eq 'Reserve') {
+                # No queue read until this turn owns a slot. A reservation can
+                # never begin an effect, even with its own token.
+                $reply = New-IeReservation $state $Mode $ticks
+            } else { $reply = Enter-IeItem $state $Mode $ticks $keys }
         } elseif ($Action -eq 'Resolve') {
             if ($active) { return [pscustomobject]@{status='Busy'} }
             $match = @($state.protected | Where-Object { $_.reference -ceq $Reference })
@@ -241,7 +267,33 @@ function Invoke-IeGuard {
                 # Recovery requires separate evidence that the old actor can no longer act.
                 if ($active.reference -cne $Reference) { throw 'Wrong interrupted owner' }
             } elseif (!$Token -or (Get-IeDigest $Token) -cne $active.token_hash) { throw 'Wrong owner token' }
-            if ($Action -eq 'Begin') {
+            if (($active.turn_hash -or $TurnId) -and !($Action -eq 'Isolate' -and $StoppedVerified)) {
+                if (!$TurnId -or $active.turn_hash -cne (Get-IeDigest $TurnId)) { throw 'Wrong owner turn' }
+            }
+            if ($ExpectedPhase -and $ExpectedPhase -cne $active.phase) { throw 'Unexpected owner phase' }
+            if ($Mode -and $Mode -cne $active.mode) { throw 'Wrong turn type' }
+            if ($Mode -ceq 'Scheduled' -and (!$DueUtc -or
+                $DueUtc -cne [DateTimeOffset]::new([long]$active.due_ticks,[TimeSpan]::Zero).ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture))) {
+                throw 'Wrong scheduled opportunity'
+            }
+            if ($Action -in 'Bind','Check') {
+                $phase = if ($Action -eq 'Bind') { 'Scanning' } else { 'Review' }
+                if ($active.phase -cne $phase) { throw 'Unexpected review phase' }
+                if (!(Test-IeReviewCurrent $active $now)) {
+                    $state.owner=$null
+                    $reply = [pscustomobject]@{status='Yielded'}
+                } elseif ($Action -eq 'Check') {
+                    return [pscustomobject]@{status='Current'}
+                } else {
+                    $state.owner=$null
+                    $keys = @(Get-IeGuardKeys $WorkKeys)
+                    if (@($keys | Where-Object { $_ -cin $active.previous_keys }).Count) {
+                        $reply = [pscustomobject]@{status='RelatedWork'}
+                    } else {
+                        $reply = Enter-IeItem $state $active.mode $active.due_ticks $keys
+                    }
+                }
+            } elseif ($Action -eq 'Begin') {
                 $keys = @(Get-IeGuardKeys $WorkKeys)
                 if (($keys -join ',') -cne ($active.keys -join ',') -or $active.phase -cne 'Review') {
                     throw 'Different work or action already started'
@@ -263,6 +315,10 @@ function Invoke-IeGuard {
                         reference=$active.reference; keys=$active.keys; evidence=$Evidence
                     }
                     $reply = [pscustomobject]@{status='Isolated';reference=$active.reference}
+                } elseif ($Action -eq 'Continue' -and (Test-IeReviewCurrent $active $now)) {
+                    if ($active.phase -ceq 'Scanning') { throw 'Already scanning' }
+                    $reply = New-IeReservation $state $active.mode $active.due_ticks
+                    Add-Member -InputObject $state.owner -NotePropertyName previous_keys -NotePropertyValue $active.keys
                 } elseif ($Action -eq 'Next' -and (Test-IeReviewCurrent $active $now)) {
                     # Same opportunity, new item and new token. Never transfer an old decision.
                     $keys = @(Get-IeGuardKeys $WorkKeys)
@@ -272,6 +328,9 @@ function Invoke-IeGuard {
                     $reply = [pscustomobject]@{status='Released'}
                 }
             }
+        }
+        if ($TurnId -and $state.owner -and $reply.status -cin 'Reserved','Acquired') {
+            Add-Member -InputObject $state.owner -NotePropertyName turn_hash -NotePropertyValue (Get-IeDigest $TurnId)
         }
         # Closing an owner also consumes every slot it occupied, including skipped starts.
         $state.through = [Math]::Max($state.through,$now.UtcTicks)

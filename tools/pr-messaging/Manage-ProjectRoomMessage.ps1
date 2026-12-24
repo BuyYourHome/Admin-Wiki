@@ -37,7 +37,8 @@ param(
     [string]$AuthorizationReference,
     [string]$WorkerConfigPath,
     [string[]]$BlockingMessageId = @(),
-    [switch]$EvidenceReviewed
+    [switch]$EvidenceReviewed,
+    [switch]$RequireReviewedStart
 )
 
 $ErrorActionPreference = "Stop"
@@ -477,6 +478,19 @@ Invoke-WithQueueLock {
         }
         "StartProcessing" {
             Assert-DestinationActor -Record $record
+            # Opt-in owner transition. Compare the reviewed Accepted record
+            # here, under the same lock as the write, including any deferral.
+            if ($RequireReviewedStart) {
+                if (!$ActorTaskId -or !$ActorProjectRoom -or !$env:COMPUTERNAME -or
+                    $ActorTaskId -cne $env:CODEX_THREAD_ID -or $ActorTaskId -cne $record.destination.task_id -or
+                    $ActorProjectRoom -cne $record.destination.project_room -or $env:COMPUTERNAME -cne $record.destination.machine -or
+                    $record.state -cne 'Accepted' -or $record.message_id -cne $MessageId -or
+                    $ExpectedHash -cnotmatch '^[0-9a-f]{64}\z' -or $record.payload_hash -cne $ExpectedHash -or
+                    $ExpectedVersion -cnotmatch '^[0-9a-f]{64}\z' -or
+                    $ExpectedVersion -cne (Get-Sha256 ($record | ConvertTo-Json -Depth 30 -Compress))) {
+                    throw 'Processing snapshot or owner changed. Reconcile the original receipt.'
+                }
+            }
             if ($record.state -eq "Processing") { $record | ConvertTo-Json -Depth 30; return }
             if ($record.state -ne "Accepted") { throw "Message must be Accepted before Processing." }
             $record.state = "Processing"
