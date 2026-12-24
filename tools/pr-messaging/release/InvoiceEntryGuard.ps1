@@ -1,0 +1,281 @@
+# Development library. No entry point, scheduler, manager, queue or external actions.
+# The caller supplies a dedicated local directory and independently verified work keys.
+# A short file lock serializes transitions. The durable owner survives shell exits.
+
+function Get-IeUtcNow { [DateTimeOffset]::UtcNow }
+
+function Get-IeDigest([string]$Value) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Value))).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+
+function Get-IeGuardKeys([string[]]$WorkKeys) {
+    if (!$WorkKeys.Count) { throw 'Missing owner work keys' }
+    $keys = foreach ($key in $WorkKeys) {
+        if (!$key -or $key.Trim() -notmatch '^[a-z][a-z0-9_-]*/\S' -or $key -match '[\r\n]' -or
+            $key.Trim() -match '^[^/]+/(unknown|unavailable|n/a|none)$') {
+            throw 'Invalid owner work key'
+        }
+        Get-IeDigest $key.Trim().ToLowerInvariant()
+    }
+    $keys | Sort-Object -Unique
+}
+
+function Assert-IeDirectory([string]$Directory) {
+    if ($Directory -notmatch '^[a-z]:\\' -or [IO.Path]::GetFullPath($Directory) -cne $Directory -or
+        $Directory.Substring(3).Contains(':') -or [IO.DriveInfo]::new($Directory.Substring(0,3)).DriveType -ne 'Fixed') {
+        throw 'Expected a fixed local guard directory'
+    }
+    for ($p = [IO.DirectoryInfo]::new($Directory); $p; $p = $p.Parent) {
+        if (!$p.Exists -or ($p.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Missing or linked guard directory' }
+    }
+}
+
+function Assert-IeFile($Path) {
+    if ([IO.File]::GetAttributes($Path) -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) {
+        throw 'Unexpected guard path'
+    }
+}
+
+function Write-IeState($Directory,$State,[switch]$First) {
+    $payload = ConvertTo-Json -InputObject $State -Depth 8 -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes((Get-IeDigest $payload) + ':' + $payload)
+    $path = "$Directory\owner.state"
+    $stage = "$Directory\$([guid]::NewGuid().ToString('N')).tmp"
+    $handle = [IO.File]::Open($stage,'CreateNew','Write','None')
+    try { $handle.Write($bytes,0,$bytes.Length); $handle.Flush($true) }
+    finally { $handle.Dispose() }
+    if ($First) { [IO.File]::Move($stage,$path) }
+    else {
+        $backup = "$Directory\owner.previous"
+        if ([IO.File]::Exists($backup)) { Assert-IeFile $backup }
+        [IO.File]::Replace($stage,$path,$backup)
+    }
+    if ([IO.File]::ReadAllText($path) -cne [Text.Encoding]::UTF8.GetString($bytes)) { throw 'Guard readback failed' }
+}
+
+function Read-IeState($Directory) {
+    Assert-IeFile "$Directory\owner.state"
+    $data = [IO.File]::ReadAllText("$Directory\owner.state",[Text.UTF8Encoding]::new($false,$true))
+    if ($data.Length -lt 67 -or $data[64] -ne ':' -or (Get-IeDigest $data.Substring(65)) -cne $data.Substring(0,64)) {
+        throw 'Damaged guard state'
+    }
+    $state = $data.Substring(65) | ConvertFrom-Json -ErrorAction Stop
+    if ($state.schema -cne 'OA/Invoice Entry/1' -or $state.protected -isnot [array] -or
+        $state.through -isnot [long] -or $state.through -lt 0 -or
+        $state.PSObject.Properties.Name -cnotcontains 'owner') { throw 'Unexpected guard state' }
+    $owner = $state.owner
+    if ($null -ne $owner -and ($owner -isnot [pscustomobject] -or $owner.mode -cnotin 'Direct','Scheduled' -or
+        $owner.phase -cnotin 'Review','InFlight' -or $owner.token_hash -cnotmatch '^[0-9A-F]{64}\z' -or
+        $owner.yield_requested -isnot [bool] -or $owner.due_ticks -notmatch '^\d+\z' -or
+        ($owner.mode -ceq 'Scheduled' -and [long]$owner.due_ticks -le 0))) { throw 'Invalid active owner' }
+    foreach ($item in (@($state.protected) + @($owner))) {
+        if ($null -eq $item) { continue }
+        if ($item.reference -cnotmatch '^[a-f0-9]{32}\z' -or $item.keys -isnot [array] -or !$item.keys.Count -or
+            @($item.keys -cnotmatch '^[0-9A-F]{64}\z').Count) { throw 'Invalid guard binding' }
+    }
+    foreach ($item in $state.protected) {
+        if (!$item -or $item.evidence -notmatch '^[a-f0-9]{64}\z') { throw 'Invalid isolated work' }
+    }
+    $state
+}
+
+function Initialize-IeGuard {
+    param([Parameter(Mandatory)][string]$Directory)
+    $ErrorActionPreference = 'Stop'
+    Assert-IeDirectory $Directory
+    if ([IO.Directory]::GetFileSystemEntries($Directory).Length) { throw 'Guard directory must be empty' }
+    $gate = [IO.File]::Open("$Directory\owner.lock",'CreateNew','ReadWrite','None')
+    try {
+        Write-IeState $Directory ([ordered]@{
+            schema='OA/Invoice Entry/1'; through=(Get-IeUtcNow).UtcTicks
+            owner=$null; protected=@(); last_checkpoint=$null
+        }) -First
+    } finally { $gate.Dispose() }
+}
+
+function Test-IeCurrentSlot([string]$DueUtc,[DateTimeOffset]$Now) {
+    # The original scheduler timestamp is mandatory. Never infer it from now.
+    if ($DueUtc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z\z') { return $false }
+    try { $due = [DateTimeOffset]::ParseExact($DueUtc,'yyyy-MM-ddTHH:mm:ssK',[cultureinfo]::InvariantCulture) }
+    catch { return $false }
+    $local = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId($due,'Eastern Standard Time')
+    $minute = $local.Hour * 60 + $local.Minute
+    $minute -ge 465 -and $minute -le 1380 -and $minute % 15 -eq 0 -and
+        $Now -ge $due -and $Now -lt $due.AddMinutes(15) -and
+        ($minute -ne 1380 -or $Now -lt $due.AddMinutes(1))
+}
+
+function Test-IeReviewCurrent($Owner,$Now) {
+    if ($Owner.mode -eq 'Direct') { return $true }
+    $due = [DateTimeOffset]::new([long]$Owner.due_ticks,[TimeSpan]::Zero)
+    !$Owner.yield_requested -and (Test-IeCurrentSlot $due.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture) $Now)
+}
+
+function Enter-IeItem($State,$Mode,$DueTicks,$Keys) {
+    foreach ($item in $State.protected) {
+        foreach ($key in $Keys) {
+            if ($key -cin $item.keys) { return [pscustomobject]@{status='Protected';reference=$item.reference} }
+        }
+    }
+    $newToken = [guid]::NewGuid().ToString('N')
+    $State.owner = [pscustomobject]@{
+        reference=[guid]::NewGuid().ToString('N'); token_hash=(Get-IeDigest $newToken)
+        mode=$Mode; keys=$Keys; phase='Review'; due_ticks=$DueTicks; yield_requested=$false
+    }
+    [pscustomobject]@{status='Acquired';token=$newToken;reference=$State.owner.reference}
+}
+
+# Use the same verified record for exclusion, entry and the pre-effect check.
+# Keep the original message, parent link and business aliases even on a result.
+function Get-IeRecordKeys($Record) {
+    if (!$Record.message_id -or !$Record.dispatch_id -or $Record.destination.machine -cne 'OFFICEASSIST' -or
+        $Record.destination.project_room -cne 'Invoice Entry' -or
+        $Record.destination.task_id -cne (Get-PrPickupRooms)['Invoice Entry']) { throw 'Unexpected Invoice Entry record' }
+    "message/$($Record.message_id)"
+    if ($Record.parent_message_id) { "message/$($Record.parent_message_id)" }
+    Get-PrPickupKeys $Record
+    if ($Record.message_type -ceq 'result') { Get-PrOwnerWorkKeys $Record }
+    foreach ($part in @($Record.payload) + @($Record.references)) {
+        if ($part.packet_id) { "packet/$($part.packet_id)" }
+        if ($part.delivery_request_id) { "delivery/$($part.delivery_request_id)" }
+        if ($part.parent_message_id) { "message/$($part.parent_message_id)" }
+    }
+}
+
+# Pass the returned IDs as additional BlockingMessageId values to both review
+# and acceptance. This is a snapshot only. Enter checks the live state again.
+function Get-IeGuardExclusions {
+    param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][AllowEmptyCollection()][array]$Records)
+    $ErrorActionPreference = 'Stop'
+    $snapshot = Invoke-IeGuard -Directory $Directory -Action Snapshot
+    if ($snapshot.status -cne 'Snapshot') { throw 'Owner state unavailable' }
+    if (!$snapshot.keys.Count) { return }
+    $held = @{}
+    foreach ($key in $snapshot.keys) { $held[$key]=$true }
+    foreach ($record in $Records) {
+        if ($record.destination.machine -cne 'OFFICEASSIST' -or $record.destination.project_room -cne 'Invoice Entry' -or
+            $record.destination.task_id -cne (Get-PrPickupRooms)['Invoice Entry'] -or
+            $record.state -cnotin 'Queued','Accepted','Processing') { continue }
+        try { $recordKeys = @(Get-IeGuardKeys @(Get-IeRecordKeys $record)) }
+        catch {
+            if ($_.Exception.Message -cne 'Invalid owner work key' -or !$record.message_id) { throw }
+            $record.message_id
+            continue
+        }
+        foreach ($key in $recordKeys) {
+            if ($held.ContainsKey($key)) { $record.message_id; break }
+        }
+    }
+}
+
+function Invoke-IeGuard {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][ValidateSet('Enter','Begin','Checkpoint','Next','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
+        [ValidateSet('Direct','Scheduled')][string]$Mode,
+        [string]$DueUtc,
+        [string[]]$WorkKeys,
+        [string]$Token,
+        [string]$Evidence,
+        [string]$Reference,
+        [switch]$StoppedVerified
+    )
+    $ErrorActionPreference = 'Stop'
+    Assert-IeDirectory $Directory
+    Assert-IeFile "$Directory\owner.lock"
+    try { $gate = [IO.File]::Open("$Directory\owner.lock",'Open','ReadWrite','None') }
+    catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [IO.IOException] -and ($cause.HResult -band 65535) -in 32,33) {
+            return [pscustomobject]@{status='Busy'}
+        }
+        throw
+    }
+    try {
+        $state = Read-IeState $Directory
+        $active = $state.owner
+        $now = Get-IeUtcNow
+        if ($Action -eq 'Snapshot') {
+            return [pscustomobject]@{status='Snapshot';keys=@($state.protected | ForEach-Object { $_.keys })}
+        }
+        if ($Action -eq 'Inspect') {
+            return [pscustomobject]@{
+                status=if ($active) { 'Busy' } else { 'Idle' }
+                reference=$active.reference; phase=$active.phase; yield_requested=$active.yield_requested
+                protected=@($state.protected | ForEach-Object { $_.reference })
+            }
+        }
+        if ($Action -eq 'Enter') {
+            if ($Mode -cnotin 'Direct','Scheduled' -or ($Mode -eq 'Direct' -and $DueUtc)) { throw 'Expected direct or scheduled entry' }
+            $ticks = 0
+            if ($Mode -eq 'Scheduled') {
+                if (!(Test-IeCurrentSlot $DueUtc $now)) { return [pscustomobject]@{status='SkipSlot'} }
+                $ticks = [DateTimeOffset]::Parse($DueUtc,[cultureinfo]::InvariantCulture).UtcTicks
+                if ($ticks -le $state.through) {
+                    return [pscustomobject]@{status='SkipSlot'}
+                }
+            }
+            $keys = @(Get-IeGuardKeys $WorkKeys)
+            if ($active) {
+                if ($Mode -eq 'Direct' -and $active.mode -eq 'Scheduled' -and !$active.yield_requested) {
+                    $active.yield_requested=$true
+                    Write-IeState $Directory $state
+                }
+                return [pscustomobject]@{status='Busy'}
+            }
+            $reply = Enter-IeItem $state $Mode $ticks $keys
+        } elseif ($Action -eq 'Resolve') {
+            if ($active) { return [pscustomobject]@{status='Busy'} }
+            $match = @($state.protected | Where-Object { $_.reference -ceq $Reference })
+            if ($match.Count -ne 1 -or $Evidence -cnotmatch '^[a-fA-F0-9]{64}\z' -or
+                $Evidence -ieq $match[0].evidence) { throw 'Expected an exact exception and new reconciliation evidence' }
+            $state.protected = @($state.protected | Where-Object { $_.reference -cne $Reference })
+            $state.last_checkpoint = @{reference=$Reference; action='Resolve'; evidence=$Evidence}
+            $reply = [pscustomobject]@{status='Resolved'}
+        } else {
+            if (!$active) { throw 'No active owner' }
+            if ($Action -eq 'Isolate' -and $StoppedVerified) {
+                # Recovery requires separate evidence that the old actor can no longer act.
+                if ($active.reference -cne $Reference) { throw 'Wrong interrupted owner' }
+            } elseif (!$Token -or (Get-IeDigest $Token) -cne $active.token_hash) { throw 'Wrong owner token' }
+            if ($Action -eq 'Begin') {
+                $keys = @(Get-IeGuardKeys $WorkKeys)
+                if (($keys -join ',') -cne ($active.keys -join ',') -or $active.phase -cne 'Review') {
+                    throw 'Different work or action already started'
+                }
+                if (Test-IeReviewCurrent $active $now) {
+                    $active.phase='InFlight'
+                    $reply = [pscustomobject]@{status='Started'}
+                } else {
+                    # Nothing started. A stale or preempted review may release safely.
+                    $state.owner=$null
+                    $reply = [pscustomobject]@{status='Yielded'}
+                }
+            } else {
+                if ($Evidence -cnotmatch '^[a-fA-F0-9]{64}\z') { throw 'Missing verified checkpoint evidence' }
+                $state.last_checkpoint = @{reference=$active.reference; action=$Action; evidence=$Evidence}
+                $state.owner=$null
+                if ($Action -eq 'Isolate') {
+                    $state.protected += [pscustomobject]@{
+                        reference=$active.reference; keys=$active.keys; evidence=$Evidence
+                    }
+                    $reply = [pscustomobject]@{status='Isolated';reference=$active.reference}
+                } elseif ($Action -eq 'Next' -and (Test-IeReviewCurrent $active $now)) {
+                    # Same opportunity, new item and new token. Never transfer an old decision.
+                    $keys = @(Get-IeGuardKeys $WorkKeys)
+                    if (@($keys | Where-Object { $_ -cin $active.keys }).Count) { throw 'Next item must be independent' }
+                    $reply = Enter-IeItem $state $active.mode $active.due_ticks $keys
+                } else {
+                    $reply = [pscustomobject]@{status='Released'}
+                }
+            }
+        }
+        # Closing an owner also consumes every slot it occupied, including skipped starts.
+        $state.through = [Math]::Max($state.through,$now.UtcTicks)
+        Write-IeState $Directory $state
+        $reply
+    } finally { $gate.Dispose() }
+}

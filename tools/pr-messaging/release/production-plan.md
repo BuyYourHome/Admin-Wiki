@@ -34,7 +34,9 @@ On December 24 Wes authorized development only of [scheduled owner pickup](invoi
 
 **Schedule review closed.** OFFICEASSIST verified Email Monitor's existing 62 daily slots. Its report contained no busy interval or run history. Skip, overlap and catch-up behavior remain unknown. Do not repeat this configuration check or infer Invoice Entry behavior from Email Monitor.
 
-Recurring pickup remains off. Use normal owner turns for a fresh review of independent work. The next development step is [protecting direct and scheduled work](invoice-entry-schedule.md#protecting-direct-and-scheduled-work). Before cutover, verify the actual Invoice Entry schedule and protection against overlap and replay. Obtain separate approval and a quiet interval for both rooms. Keep Email Monitor's existing heartbeat, active work and receipt history intact.
+**Shared protection implemented in development.** The [Invoice Entry guard](invoice-entry-schedule.md#protecting-direct-and-scheduled-work) passed offline checks with independent Windows PowerShell processes and a disposable queue. It holds ownership beyond the acceptance lock and excludes individual uncertain items. Live owner procedures do not call it yet.
+
+Recurring pickup remains off. Use normal owner turns for a fresh review of independent work. Next, bind both direct and scheduled paths to the same protected local state and verify the scheduler supplies a trusted original due time. Keep the scheduled path closed if that information is unavailable. Verify the actual Invoice Entry schedule and protection against overlap and replay before cutover. Obtain separate approval and a quiet interval for both rooms. Keep Email Monitor's existing heartbeat, active work and receipt history intact.
 
 ## Release sequence and evidence
 
