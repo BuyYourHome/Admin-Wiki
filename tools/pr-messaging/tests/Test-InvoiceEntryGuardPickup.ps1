@@ -151,7 +151,7 @@ try {
     }
     $script:inject = ''
     $env:CODEX_TOOL_CALL_ID = 'fixture-command'
-    function Read-IeHostEvidence {
+    function New-IeFixtureEvents {
         $f = $script:originFixture
         $room = @{id=$f.thread;hostId='local';kind='codex';cwd='C:\Codex\Wiki Files'}
         $listed = $room + @{projectId=$f.project;status='active'}
@@ -172,6 +172,7 @@ try {
             'remote' { $listed.hostId='remote' }
             'wrong-command' { $command.tool_use_id='old-command' }
             'wrong-turn' { $part.id=[guid]::NewGuid().ToString() }
+            'nested-time' { $initial.current_time_iso=@{text='untrusted fixture text'} }
             'wrong-project' { $listed.projectId=[guid]::NewGuid().ToString() }
             'two-events' { $part.items+=@{id='second';type='userMessage'} }
             'text-only' {
@@ -192,6 +193,21 @@ try {
         }
         [pscustomobject]@{command=$command;listing=$list;reads=(@($read)+$tail)}
     }
+    function Start-IeTestCommand($Events) {
+        $state = New-IeHostTurn $script:originFixture.turn
+        Receive-IeHostEvent $state $Events.listing
+        foreach ($page in $Events.reads) { Receive-IeHostEvent $state $page }
+        Receive-IeHostEvent $state $Events.command
+        $state
+    }
+    function Read-IeHostEvidence {
+        if ($script:hostFixture) {
+            return Get-IeHostObservation $script:hostFixture $env:CODEX_TOOL_CALL_ID
+        }
+        $events = New-IeFixtureEvents
+        $state = Start-IeTestCommand $events
+        Get-IeHostObservation $state $events.command.tool_use_id
+    }
     function Get-IeScheduleBinding { $script:policyFixture }
     function Get-IeOwnerDirectory { $script:fixtureGuard }
     function Assert-IeOwnerFiles($Directory) {
@@ -201,6 +217,11 @@ try {
     function Read-IeInventory {
         $script:fixtureReads++
         if ($script:inject -ceq 'swap-during-read') { $script:originFixture=$script:timer }
+        if ($script:inject -ceq 'interrupt-during-read') {
+            Receive-IeHostEvent $script:hostFixture ([pscustomobject]@{
+                session_id=$script:originFixture.thread;turn_id=$script:originFixture.turn;hook_event_name='Interrupt'
+            })
+        }
         Get-PrPickupRecords -Root $QueuePath -Inventory (Read-PrPickupInventory)
     }
     function Invoke-IeManager($Action,$Arguments) {
@@ -241,6 +262,7 @@ try {
     $script:originFixture = $timer
     foreach ($fault in @{
         'wrong-command'='Wrong owner command'; 'wrong-turn'='Unverified Invoice Entry turn'
+        'nested-time'='Invalid initiating event metadata'
         'remote'='Wrong Desktop room'; 'wrong-project'='Wrong Desktop project'
         'two-events'='Ambiguous initiating event'; 'text-only'='Incomplete initiating event'
         'gap'='Incomplete initiating event'; 'wrong-page'='Wrong turn page'; 'read-error'='Incomplete Desktop result'
@@ -250,6 +272,45 @@ try {
     }
     $script:inject=''
     Assert-Case (!$fixtureReads -and !$fixtureAccepts -and !$fixtureStarts) 'invalid host evidence refused before queue access'
+
+    $events = New-IeFixtureEvents
+    $state = Start-IeTestCommand $events
+    $id = $events.command.tool_use_id
+    $view = Get-IeHostObservation $state $id
+    $view.turn='changed-by-reader'
+    Assert-Case ((Get-IeHostObservation $state $id).turn -ceq $timer.turn -and
+        !(Get-IeHostObservation $state 'another-command') -and !$state.listing -and !$state.reads.Count -and
+        (ConvertTo-Json -InputObject $state -Depth 6) -notmatch 'fixture text|tool_response') 'one command can recheck without retaining tool results'
+    $finished=$events.command.PSObject.Copy()
+    $finished.hook_event_name='PostToolUse'
+    Receive-IeHostEvent $state $finished
+    Assert-Case (!(Get-IeHostObservation $state $id)) 'command completion revoked evidence'
+    Assert-Stopped { Receive-IeHostEvent $state $events.listing } 'Repeated Desktop call'
+    $state=Start-IeTestCommand $events
+    Receive-IeHostEvent $state $finished
+    $another=$events.command.PSObject.Copy()
+    $another.tool_use_id='another-command'
+    $fresh=New-IeFixtureEvents
+    $fresh.listing.tool_use_id='new-list'
+    $fresh.reads[0].tool_use_id='new-read'
+    Receive-IeHostEvent $state $fresh.listing
+    Receive-IeHostEvent $state $fresh.reads[0]
+    Receive-IeHostEvent $state $another
+    Assert-Case ((Get-IeHostObservation $state 'another-command').turn -ceq $timer.turn -and
+        !(Get-IeHostObservation $state $id)) 'fresh observation permits next command in the same turn'
+    $state=Start-IeTestCommand $events
+    Receive-IeHostEvent $state $finished
+    Assert-Stopped { Receive-IeHostEvent $state $another } 'Missing fresh Desktop evidence'
+    foreach ($ending in 'Stop','Interrupt','SessionEnd','changed-turn') {
+        $state=Start-IeTestCommand $events
+        $last=[pscustomobject]@{session_id=$timer.thread;turn_id=$timer.turn;hook_event_name=$ending}
+        if ($ending -ceq 'changed-turn') { $last.turn_id=$direct.turn; $last.hook_event_name='PostToolUse' }
+        Receive-IeHostEvent $state $last
+        Assert-Case ($state.closed -and !(Get-IeHostObservation $state $id)) "owner revoked on $ending"
+    }
+    $state=Start-IeTestCommand $events
+    Assert-Stopped { Receive-IeHostEvent $state $another } 'Competing owner command'
+    Assert-Case ($state.closed -and !(Get-IeHostObservation $state $id)) 'competing command invalidates current observation'
     Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot') 'no invocation time, no fallback to direct'
     $script:clock = [DateTimeOffset]'2027-01-04T15:30:01Z'
     $timer.current_time_iso='2027-01-04T15:15:00Z'
@@ -283,6 +344,11 @@ try {
     $script:originFixture = $direct
     $three = Invoke-IeOwner Continue -Token $two.token -Evidence $digest
     Assert-Case ($three.status -ceq 'Review' -and $three.kind -ceq 'Queued') 'fresh selection after checkpoint'
+    $script:hostFixture=Start-IeTestCommand (New-IeFixtureEvents)
+    $script:inject='interrupt-during-read'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed } 'Unverified Invoice Entry turn'
+    Assert-Case ($script:hostFixture.closed -and !$fixtureAccepts -and !$fixtureStarts) 'interrupted command cannot start work'
+    $script:hostFixture=$null
     $script:inject='swap-during-read'
     Assert-Stopped { Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed } 'turn changed during review'
     Assert-Case (!$fixtureAccepts -and !$fixtureStarts -and (Invoke-IeGuard $guard Inspect).phase -ceq 'Review') 'turn change preserved review without receipt'

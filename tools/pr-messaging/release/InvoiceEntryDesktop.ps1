@@ -1,7 +1,16 @@
 # Development only. This file neither installs a hook nor reads a transcript.
-# Only a host-owned provider can establish origin and invalidate a stopped turn.
-# No argument, serialized file or environment variable supplies that authority.
+# A real provider must answer each call from the live host, including checks
+# within a command. Do not read a script argument or a cached JSON file here.
 function Read-IeHostEvidence { return $null }
+
+function Read-IeDesktopTurn {
+    $observation = Read-IeHostEvidence
+    if ($null -eq $observation) { return $null }
+    if ($observation -isnot [pscustomobject] -or
+        $observation.command_id -isnot [string] -or !$observation.command_id -or
+        $observation.command_id -cne $env:CODEX_TOOL_CALL_ID) { throw 'Wrong owner command' }
+    $observation
+}
 
 function Assert-IeHookScope($Hook,[string]$Event,[string]$Tool,[string]$Thread,[string]$Turn) {
     if ($Hook -isnot [pscustomobject] -or $Hook.hook_event_name -isnot [string] -or
@@ -39,17 +48,14 @@ function Assert-IeRoomRow($Row,[string]$Thread) {
     }
 }
 
-function Read-IeDesktopTurn {
-    $evidence = Read-IeHostEvidence
-    if ($null -eq $evidence) { return $null }
+function ConvertTo-IeTurnObservation($Evidence) {
     $thread = (Get-PrPickupRooms)['Invoice Entry']
     $call = $evidence.command
-    if ($evidence -isnot [pscustomobject] -or $thread -cne $env:CODEX_THREAD_ID -or
+    if ($evidence -isnot [pscustomobject] -or
         $call.turn_id -isnot [string] -or !$call.turn_id -or
         $evidence.reads -isnot [array] -or !$evidence.reads.Count) { throw 'Missing Desktop evidence' }
     $turn = $call.turn_id
     Assert-IeHookScope $call PreToolUse Bash $thread $turn
-    if ($call.tool_use_id -cne $env:CODEX_TOOL_CALL_ID) { throw 'Wrong owner command' }
     $list = $evidence.listing
     Assert-IeHookScope $list PostToolUse mcp__codex_app__list_threads $thread $turn
     $argsList = $list.tool_input
@@ -128,8 +134,82 @@ function Read-IeDesktopTurn {
             if ($entry.type -isnot [string] -or $entry.type -cne 'text') { throw 'Ambiguous direct turn' }
         }
     }
+    foreach ($value in $initiator.automation_id,$initiator.current_time_iso,$initiator.due_utc) {
+        if ($null -ne $value -and $value -isnot [string]) { throw 'Invalid initiating event metadata' }
+    }
     [pscustomobject]@{
-        thread=$thread;turn=$turn;project=$project;status='inProgress';event=$initiator.type
+        command_id=$call.tool_use_id;thread=$thread;turn=$turn;project=$project;status='inProgress';event=$initiator.type
         automation_id=$initiator.automation_id;current_time_iso=$initiator.current_time_iso;due_utc=$initiator.due_utc
     }
+}
+
+# In-memory host side. A trusted caller must serialize events and reads for
+# one independently identified turn. No background process or live binding.
+function New-IeHostTurn([string]$TurnId) {
+    if ($TurnId -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z' -or
+        $TurnId -ceq [guid]::Empty.ToString()) { throw 'Expected current turn' }
+    [pscustomobject]@{
+        thread=(Get-PrPickupRooms)['Invoice Entry']; turn=$TurnId; closed=$false
+        calls=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        listing=$null; reads=[Collections.Generic.List[object]]::new(); active=$null
+    }
+}
+
+function Clear-IeHostObservation($State,[switch]$Close) {
+    $State.listing=$null
+    $State.reads.Clear()
+    $State.active=$null
+    if ($Close) { $State.closed=$true; $State.calls.Clear() }
+}
+
+function Receive-IeHostEvent($State,$Hook) {
+    if ($State.closed) { throw 'Closed Invoice Entry turn' }
+    try {
+        if ($Hook -isnot [pscustomobject] -or $Hook.session_id -isnot [string] -or
+            $Hook.session_id -cne $State.thread -or $Hook.hook_event_name -isnot [string]) {
+            throw 'Invalid host event'
+        }
+        $eventName=$Hook.hook_event_name
+        if ($eventName -cin 'Stop','Interrupt','SessionEnd' -or $Hook.turn_id -isnot [string] -or
+            $Hook.turn_id -cne $State.turn) {
+            Clear-IeHostObservation $State -Close
+            return
+        }
+        if ($Hook.tool_name -isnot [string]) { throw 'Unexpected host event' }
+        $tool=$Hook.tool_name
+        if ($eventName -ceq 'PostToolUse' -and $tool -ceq 'Bash') {
+            if (!$State.active -or $Hook.tool_use_id -isnot [string] -or
+                $Hook.tool_use_id -cne $State.active.command_id) { throw 'Unmatched owner completion' }
+            Clear-IeHostObservation $State
+            return
+        }
+        if ($State.active) { throw 'Competing owner command' }
+        Assert-IeHookScope $Hook $eventName $tool $State.thread $State.turn
+        if (!$State.calls.Add($Hook.tool_use_id)) { throw 'Repeated Desktop call' }
+        if ($eventName -ceq 'PostToolUse' -and $tool -ceq 'mcp__codex_app__list_threads') {
+            if ($State.listing) { throw 'Incomplete prior observation' }
+            $State.listing=$Hook
+        } elseif ($eventName -ceq 'PostToolUse' -and $tool -ceq 'mcp__codex_app__read_thread') {
+            if (!$State.listing) { throw 'Missing Desktop listing' }
+            $State.reads.Add($Hook)
+        } elseif ($eventName -ceq 'PreToolUse' -and $tool -ceq 'Bash') {
+            if (!$State.listing -or !$State.reads.Count) { throw 'Missing fresh Desktop evidence' }
+            $view=ConvertTo-IeTurnObservation ([pscustomobject]@{
+                command=$Hook;listing=$State.listing;reads=$State.reads.ToArray()
+            })
+            # Discard the tool results before exposing the narrow projection.
+            Clear-IeHostObservation $State
+            $State.active=$view
+        } else { throw 'Unexpected host event' }
+    } catch {
+        Clear-IeHostObservation $State -Close
+        throw
+    }
+}
+
+function Get-IeHostObservation($State,[string]$CommandId) {
+    if ($State.closed -or !$State.active -or !$CommandId -or $CommandId -cne $State.active.command_id) {
+        return $null
+    }
+    $State.active.PSObject.Copy()
 }
