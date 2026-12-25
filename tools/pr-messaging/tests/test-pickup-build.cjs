@@ -30,7 +30,8 @@ assert.match(files['low-token/Invoke-LowTokenWorkerHidden.vbs'].toString(),/^Opt
 assert.equal(guarded.length+2,summary.guards)
 assert.deepEqual(files['low-token/Common.ps1'],files['manager-bundle/low-token/Common.ps1'])
 assert.deepEqual(files['Message-Integrity.ps1'],files['manager-bundle/Message-Integrity.ps1'])
-const holdPin='3A5109EB719B2602C03188BADD4EB28A9FD4B51E70BC3B10A36CB8B2EE7EBC1F'
+const holdPin='A597491A5F871B70418B7CC04925310894D0B6587025DF3A4355E2786A5BB5E6'
+assert.equal(require('node:crypto').createHash('sha256').update('{"schema_version":1,"holds":[]}').digest('hex'),holdPin.toLowerCase())
 assert.equal(summary.baseline.hold,holdPin)
 assert.ok(files['low-token/Common.ps1'].includes(holdPin.toLowerCase()))
 assert.ok(!original['low-token/Common.ps1'].includes(holdPin.toLowerCase()))
@@ -54,7 +55,8 @@ for (const entry of [files[manager],owners[local]]) {
     'if ($Action -eq "Get")','Test-PrRetiredNotice $record.message_id $record.dispatch_id $AttemptId')
 }
 for (const entry of [files['Message-Integrity.ps1'], owners['Message-Integrity.ps1']]) {
-  ordered(entry,'function Get-PrRetiredNoticeId','function Test-PrRetiredNotice','function Test-PrAdministrativeClosure',
+  ordered(entry,'function Get-PrRetiredNoticeId','function Get-PrRetiredRepairId','function Test-PrRetiredNotice','function Test-PrAdministrativeClosure',
+    'DocScanWakeRetired','AdministrativeRetirement',
     'CapitalOneNoticeRetired','AdministrativeRetirement','Test-PrMessageHashValid $Record')
 }
 assert.equal(files[worker].toString().split('Get-PrPickupConflictReason $Record $Index').length,3)
@@ -90,7 +92,7 @@ const parse = [
   "  if($errors.Count){throw ($item.name+' '+$errors[0].Message)}",
   "  if($item.guard -and $ast.EndBlock.Statements[0].Extent.Text -cne (\"throw '\"+$item.guard+\"'\")){throw $item.name}",
   "  foreach($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)){",
-  "    if($item.scope -eq 'files' -and $item.name -in 'Message-Integrity.ps1','low-token/Common.ps1' -and $fn.Name -in 'Get-PrRetiredNoticeId','Test-PrRetiredNotice','Test-PrAdministrativeClosure','Get-LtReservations','Test-LtHeld','Test-LtRecord','Test-LtDestinationOutstanding'){. ([scriptblock]::Create($fn.Extent.Text))}",
+  "    if($item.scope -eq 'files' -and $item.name -in 'Message-Integrity.ps1','low-token/Common.ps1' -and $fn.Name -in 'Get-PrRetiredNoticeId','Get-PrRetiredRepairId','Test-PrRetiredNotice','Test-PrAdministrativeClosure','Get-LtReservations','Test-LtHeld','Test-LtRecord','Test-LtDestinationOutstanding'){. ([scriptblock]::Create($fn.Extent.Text))}",
   "    $defs[$item.scope][$fn.Name]=$true",
   "    if($fn.Name -notmatch '^[a-z]+-Pr' -or ($item.scope -eq 'owners' -and $item.name -notmatch '^release/')){continue}",
   "    foreach($cmd in $fn.Body.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst]},$true)){",
@@ -101,7 +103,11 @@ const parse = [
   "}",
   "foreach($scope in $calls.Keys){foreach($name in $calls[$scope].Keys){if(!$defs[$scope][$name]){throw ('Unresolved '+$scope+' '+$name)}}}",
   "$holds=@(Get-LtReservations);$ie='01a03956-fa4f-77c1-9ab7-f709e5f1174e'",
-  "if($holds.Count -ne 1 -or $holds[0].project_room -cne 'Doc Scan' -or !(Test-LtHeld $holds 'new' $null $holds[0].task_id 'Doc Scan')){throw 'Lost Doc Scan protection'}",
+  "$ds='01a07d59-9052-7623-a03c-f2b80b9116e0'",
+  "if($holds.Count -ne 0 -or (Test-LtHeld $holds 'new' $null $ds 'Doc Scan')){throw 'Unexpected Doc Scan hold'}",
+  "if(!(Test-LtHeld $holds 'new' 'lt-c6c8cb86d9e64488a05fbb9504ffa46a' $ds 'Doc Scan')){throw 'Retired repair attempt reusable'}",
+  "$repair=Get-PrRetiredRepairId",
+  "if(!(Test-LtHeld $holds $repair $null $ds 'Doc Scan') -or (Test-LtRecord ([pscustomobject]@{message_id=$repair})) -cne 'AdministrativelyRetired' -or !(Test-PrRetiredNotice 'new' $repair $null)){throw 'Retired repair reusable'}",
   "if(Test-LtHeld $holds 'new' $null $ie 'Invoice Entry'){throw 'Unrelated Invoice Entry notice blocked'}",
   "if(!(Test-LtHeld $holds 'new' 'lt-785d0632b11d428481c2ba172bf04e4c' $ie 'Invoice Entry')){throw 'Retired attempt reusable'}",
   "$old=Get-PrRetiredNoticeId",

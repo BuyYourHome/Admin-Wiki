@@ -260,9 +260,14 @@ function Test-PrRetirementOriginal($Record,$Pair) {
 function Get-PrRetiredNoticeId {
     'prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001'
 }
+function Get-PrRetiredRepairId {
+    'prmsg-codex-environment-handoff-repair-20261008-doc-scan-001'
+}
 function Test-PrRetiredNotice($Id,$Dispatch,$Attempt) {
     $notice = Get-PrRetiredNoticeId
-    return ($Id -ieq $notice -or $Dispatch -ieq $notice -or $Attempt -ieq 'lt-785d0632b11d428481c2ba172bf04e4c')
+    $repair = Get-PrRetiredRepairId
+    return ($Id -ieq $notice -or $Dispatch -ieq $notice -or $Attempt -ieq 'lt-785d0632b11d428481c2ba172bf04e4c' -or
+        $Id -ieq $repair -or $Dispatch -ieq $repair -or $Attempt -ieq 'lt-c6c8cb86d9e64488a05fbb9504ffa46a')
 }
 function Test-PrAdministrativeClosure($Record) {
     $c=$Record.administrative_closure
@@ -272,6 +277,18 @@ function Test-PrAdministrativeClosure($Record) {
         $c.delivery_claimed -isnot [bool] -or $c.delivery_claimed -ne $false -or
         $c.business_completion_claimed -isnot [bool] -or $c.business_completion_claimed -ne $false){return $false}
     try{[void][DateTimeOffset]::Parse($c.closed_at_utc)}catch{return $false}
+    if($c.disposition -ceq 'DocScanWakeRetired'){
+        $originalAttempt=$Record.attempts[0]
+        return ($Record.message_id -ceq 'prmsg-codex-environment-handoff-repair-20261008-doc-scan-001' -and $Record.dispatch_id -ceq $Record.message_id -and
+            $Record.payload_hash -ceq 'f7717d084932ae1b28fc8801ed7522874f975589a101980bfa5295714e014bd9' -and $Record.state -ceq 'Administratively Retired' -and
+            $Record.message_type -ceq 'improvement' -and $Record.destination.task_id -ceq '01a07d59-9052-7623-a03c-f2b80b9116e0' -and
+            $Record.attempt_count -eq 1 -and $Record.max_attempts -eq 1 -and @($Record.attempts).Count -eq 1 -and !$Record.receipt -and !$Record.result -and
+            $originalAttempt.attempt_id -ceq 'lt-c6c8cb86d9e64488a05fbb9504ffa46a' -and $originalAttempt.outcome -ceq 'Pending' -and !$originalAttempt.completed_at_utc -and
+            $originalAttempt.transport_generation -ceq '0.4.0' -and $originalAttempt.transport_owner -ceq 'low-token-officeassist' -and
+            $c.before_sha256 -ceq '8EF66B1558BF955F02772221E4B342383E3E41A9F3A9512157DDEF9D9308697B' -and $c.attempt_id -ceq 'lt-c6c8cb86d9e64488a05fbb9504ffa46a' -and $c.queue_message_id -ceq '01a1ea06-ed7a-79e1-8b1d-24be7b1e97d5' -and $c.observed_turn -ceq '01a1ea07-1253-7d90-b635-fb6f60c0ce7f' -and
+            $c.actor_task_id -ceq '01a09d84-a309-7591-a790-e770fcb53dee' -and $c.actor_machine -ceq 'OFFICEASSIST' -and
+            $c.original_state -ceq 'Delivery Attempted' -and $Record.events.Count -eq 3 -and $Record.events[2].event -ceq 'AdministrativeRetirement')
+    }
     if($c.disposition -ceq 'CapitalOneNoticeRetired'){
         return ($Record.message_id -ceq (Get-PrRetiredNoticeId) -and $Record.dispatch_id -ceq $Record.message_id -and
             $Record.payload_hash -ceq 'f50f5cf464ba3f9c0929d66018c4b9f00a264e424c85c9b2e48665ffc2f674f6' -and $Record.state -ceq 'Administratively Retired' -and

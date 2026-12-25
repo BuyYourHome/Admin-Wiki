@@ -100,7 +100,7 @@ function Get-PrNotifiedPickupReview {
             (Test-LtDestinationOutstanding $other)) { throw 'Another central attempt outstanding' }
         if ($other.message_id -cne $id -and $AttemptId -iin $other.attempts.attempt_id) { throw 'Reused central attempt' }
     }
-    $held = @($Holds | ForEach-Object { $_.message_id }) + @($Excluded) + @(Get-PrRetiredNoticeId)
+    $held = @($Holds | ForEach-Object { $_.message_id }) + @($Excluded) + @(Get-PrRetiredNoticeId) + @(Get-PrRetiredRepairId)
     if ($id -in $held -or $conflicts.ContainsKey($id)) { throw 'Protected or duplicate request' }
     foreach ($link in @($Record.references) + @($Record.payload)) {
         if ($link.message_id -in $held -or $link.source_message_id -in $held -or

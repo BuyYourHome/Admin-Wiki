@@ -32,14 +32,16 @@ function applyPickupRetirement(files,manager) {
   const hold = evidence.match(/'low-token\/holds\.json' = '([A-F0-9]{64})'/)?.[1]
   const journal = evidence.match(/\$journalPin = '([A-F0-9]{64})'/)?.[1]
   const config = evidence.match(/'low-token\/config\.json' = '([A-F0-9]{64})'/)?.[1]
-  if (hold !== '3A5109EB719B2602C03188BADD4EB28A9FD4B51E70BC3B10A36CB8B2EE7EBC1F' ||
+  if (hold !== 'A597491A5F871B70418B7CC04925310894D0B6587025DF3A4355E2786A5BB5E6' ||
       !journal || !config || !source('WorkerPickupBaseline.ps1').includes("'"+journal+"'") ||
       !source('NotifiedEvidence.ps1').includes("Journal='"+journal+"'") ||
       !source('NotifiedEvidence.ps1').includes("Config='"+config+"'")) throw Error('Pickup evidence pins disagree')
   const closure = 'function Test-PrAdministrativeClosure($Record) {'
   const helpers = part(integrity,'function Get-PrRetiredNoticeId',closure)
-  const retired = part(integrity,"    if($c.disposition -ceq 'CapitalOneNoticeRetired'){",
+  const retired = part(integrity,"    if($c.disposition -ceq 'DocScanWakeRetired'){",
     "    if($c.disposition -ceq 'SupersededSyntheticRetired'){")
+  if (!retired.includes("if($c.disposition -ceq 'CapitalOneNoticeRetired'){") ||
+      !helpers.includes('function Get-PrRetiredRepairId')) throw Error('Missing retirement guard')
   const legacy = "    if($c.disposition -ceq 'ObsoleteRollbackRetired'){"
   for (const file of ['Message-Integrity.ps1','manager-bundle/Message-Integrity.ps1']) {
     patch(files,file,closure,helpers+closure)
@@ -49,10 +51,11 @@ function applyPickupRetirement(files,manager) {
   const noReplay = part(source('../low-token/Common.ps1'),first,'    if ($MessageId -and $Record.message_id')
   for (const file of ['low-token/Common.ps1','manager-bundle/low-token/Common.ps1']) {
     const reservation = part(files[file].toString(),'function Get-LtReservations {',
-      "    [pscustomobject]@{message_id='prmsg-codex-environment-handoff-repair-20261008-doc-scan-001'")
+      'function Test-LtHeld(')
     if (!reservation.includes("attempt_id='lt-785d0632b11d428481c2ba172bf04e4c'") ||
-        reservation.split('[pscustomobject]').length !== 2) throw Error('Unexpected predecessor reservations')
-    patch(files,file,reservation,'function Get-LtReservations {\n')
+        !reservation.includes("attempt_id='lt-c6c8cb86d9e64488a05fbb9504ffa46a'") ||
+        reservation.split('[pscustomobject]').length !== 3) throw Error('Unexpected predecessor reservations')
+    patch(files,file,reservation,'function Get-LtReservations { }\n')
     patch(files,file,'62d75169b867bfd6d5c61b9e8f209fde972d7b5a6c47ea692f75d2e9cbaf3fea',hold.toLowerCase())
     patch(files,file,first+'\n',noReplay)
     const held = 'function Test-LtHeld($Holds,$Id,$Attempt,$Task,$Room){'

@@ -2,7 +2,7 @@
 # and low-token/Common.ps1. No installed code, CLI, queue or worker is invoked.
 # Keep the disabled task and the post-retirement 0.4.16 evidence together.
 function Assert-PrNotifiedJournalPrefix($Config,$Journal,$Baseline) {
-    # Caller authenticates the frozen file by its independent Phase 7N hash.
+    # Caller authenticates the frozen file by its post-retirement hash.
     # Save-Journal rewrites updated_at_utc and reserializes the full object.
     foreach ($copy in $Baseline,$Journal) {
         if (($copy.schema_version -isnot [int] -and $copy.schema_version -isnot [long]) -or
@@ -42,8 +42,8 @@ function Get-PrNotifiedContext {
     [pscustomobject]@{
         Root='C:\Users\OfficeAssistLogin\AppData\Local\BuyYourHome\PRMessaging'
         Task=$task
-        Config='C72C8E6F2BF579D45E8CC9BC87E7D8D8F7627CD073420E586EE97A8BBDEFF90C'
-        Journal='616E6C408C89BBDC8678475CB8B14BD729F41E436BF72D5A7C01346D315323D3'
+        Config='14947C3D0F1B6B279C13EEAF82581D566E26024BEAB8DAD4C91A9D7EF26A336D'
+        Journal='031EDC7748700574752B79EE3FE72D9E4E1F54AFBD80B93D20B3011D4657B254'
         Rows=10354
         Last='A493944376205884CD3BCC7B254C123ACCF31A4896DFCCF35CEBFDCD98600D2E'
         Original='5574F61F55B0B45B14C2A90E34D0C76951F103D1E35B4645E34414CAB4E6E157'
@@ -71,7 +71,7 @@ function Read-PrNotifiedFiles($Context,$Lock) {
     $config = $media['low-token/config.json']
     $configBytes = Read-PrEvidenceBytes "$release\low-token\config.json" $checked $Context.Config
     $holds = $media['low-token/holds.json'].holds
-    if ($holds -isnot [array] -or $holds.Count -ne 1 -or $holds[0].project_room -cne 'Doc Scan') {
+    if ($holds -isnot [array] -or $holds.Count -ne 0) {
         throw 'Unexpected permanent hold register'
     }
     $client = Read-PrEvidenceBytes "$root\client.json" $checked
@@ -157,7 +157,7 @@ function Get-PrNotifiedEvidence {
         $blocks = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $unresolved = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $last = ConvertFrom-PrEvidenceJson $view.Last
-        # The historical prefix has only the Doc Scan hold open. Additional
+        # The historical prefix has no open holds after both retirements. Additional
         # attempts may be open, so index them separately from the fixed prefix.
         foreach ($id in Get-PrEvidenceBlocks $baseline $view.Holds @() $last) { [void]$blocks.Add($id) }
         $byAttempt = @{}

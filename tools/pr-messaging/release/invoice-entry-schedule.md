@@ -14,7 +14,7 @@
 | Eligible source | Email Monitor, `01a03956-fe55-7f62-9c0a-17c18f763320` on OFFICEASSIST |
 | Time | Every day in America/New_York, including weekends. Start at 7:45 AM, then every 15 minutes through 11:00 PM inclusive. |
 | Volume | 62 scheduled opportunities daily. Empty checks may use a model turn. No missed-run catch-up. |
-| Existing services | Leave Email Monitor unchanged, dispatcher 0.4.16 disabled, and the Doc Scan hold and Capital One retirement intact. |
+| Existing services | Leave Email Monitor unchanged, dispatcher 0.4.16 disabled, and both notice retirements intact. |
 
 The owner checks the existing shared queue. This needs no worker connection to Desktop. The schedule supplies a turn only. The manager still verifies the original request and writes the receipt. A delivery request for Email Monitor remains its own linked record. A callback or later decision is a separate item. Each requires its own evidence.
 
@@ -31,7 +31,7 @@ Require the approved InvoiceEntryOwner.ps1 integration before queue access. Invo
 
 Use InvocationWindow. The event fixes one Eastern quarter hour. Start at most one fresh review in its first five minutes. For the 11 PM window, start before 11:01 PM Eastern. Skip stale or duplicate turns without catching up. Busy, Yielded, RelatedWork or SkipSlot ends this check. After admission, respect the window end and finish any action already underway to a safe checkpoint.
 
-Follow the installed Invoice Entry skill and recipient-operations.md for approvals and evidence. Keep dispatcher 0.4.16 disabled, the Capital One retirement and Doc Scan hold intact, and their dependencies protected. Never wake a room, change settings or replay an uncertain operation.
+Follow the installed Invoice Entry skill and recipient-operations.md for approvals and evidence. Keep dispatcher 0.4.16 disabled, the Capital One and Doc Scan retirements intact, and their dependencies protected. Never wake a room, change settings or replay an uncertain operation.
 
 Review one eligible request, decision or result from OFFICEASSIST Email Monitor 01a03956-fe55-7f62-9c0a-17c18f763320 at a time. Use the guarded Review operation. It uses ReviewPickup and Get-PrWorkPlan for separate queued and unfinished work selection. Check the exact Get against the review, original authority, source email or document, invoice period, parent, corrections, packet, Teams work status and prior effects. On a new obstacle save the reason and owner. Skip that ID and its dependencies for this turn and review independent work. NoSelection ends this check without claiming backlog completion.
 
@@ -167,7 +167,7 @@ Offline verification in 64-bit Windows PowerShell 5.1 covers [transitions and mi
 
 ## Before any deployment
 
-1. Require Wes's separate deployment decision for this exact scope. Use the existing Invoice Entry chat locally on OFFICEASSIST. The [production plan](production-plan.md) preserves the separate worker pause. Require verified [owner procedures](recipient-rollout.md), the Doc Scan hold, the Capital One retirement and the disabled task. Review the shared guard integration and revised prompt together. Coordinate between turns with both owners.
+1. Require Wes's separate deployment decision for this exact scope. Use the existing Invoice Entry chat locally on OFFICEASSIST. The [production plan](production-plan.md) preserves the separate worker pause. Require verified [owner procedures](recipient-rollout.md), both notice retirements, the empty hold register and the disabled task. Review the shared guard integration and revised prompt together. Coordinate between turns with both owners.
 2. Check for an existing matching schedule, including paused entries. Preserve its ID and settings for recovery. Do not duplicate it or revive an old backup monitor. Require one existing-chat heartbeat for the exact project and thread. Leave Email Monitor, other chats and Windows Task Scheduler alone. The [Desktop scheduling guide](https://learn.chatgpt.com/docs/automations) documents existing-chat schedules and unattended sandbox restrictions. Require local evidence for timing, busy-turn behavior and the approved manager access path. A successful interactive read cannot establish unattended access.
 3. Compare the proposed settings and exact prompt with local readback before enabling. Check weekday, weekend and daylight-saving dates. Reject extra starts, a fixed UTC offset, a standalone job, overlapping runs or unknown ownership. If the local app cannot represent this window or if the owner requires a wider startup sweep, keep the schedule off and report the difference. Never approximate with overnight runs or a prompt-only time guard.
 4. After any separately approved activation, verify the target and first natural turn. Check that a quiet run leaves records alone or that an independent real item receives exactly one verified receipt and a traceable disposition. Observe a busy interval without forcing an extra turn. Do not manufacture a message or repeat a send. Record the approved schedule and its actual ID in the registry through the authorized owner. Keep access and business exceptions visible.

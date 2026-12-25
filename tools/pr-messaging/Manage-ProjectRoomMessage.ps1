@@ -313,6 +313,7 @@ Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath
     if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }
+    if ($record.message_id -ieq (Get-PrRetiredRepairId)) { throw 'RetiredRepairNoReplay' }
     if (Test-PrRetiredNotice $record.message_id $record.dispatch_id $AttemptId) { throw 'RetiredNoticeNoReplay' }
 
     if($record.administrative_closure.disposition -ceq 'SupersededSyntheticRetired' -and $Action -ne 'AdministrativeRetireSyntheticPair'){

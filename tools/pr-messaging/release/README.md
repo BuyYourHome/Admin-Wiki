@@ -4,14 +4,14 @@ Current priority is the [Email Monitor and Invoice Entry production plan](produc
 
 Use this directory for the reproducible dispatcher baseline and its guarded successor. Earlier `invoice-pilot` scripts preserve the investigation and historical machine-specific approvals. Never rerun them to rebuild or enable a current release.
 
-**December 25 update.** The two-hold configuration below is historical. The [pickup review](notified-pickup.md) incorporates OFFICEASSIST’s Capital One retirement and preserves the Doc Scan hold. Do not reinstall the historical package to restore service.
+**December 25 update.** The two-hold configuration below is historical. The [pickup review](notified-pickup.md) incorporates both OFFICEASSIST retirements and verifies an empty hold register. Do not reinstall the historical package to restore service.
 
 ## Verified boundary on December 22, 2026
 
 | System | Evidence | Limit |
 |---|---|---|
 | GitHub and OFFICEASSIST checkout | GitHub main was `e717e8a4` when consolidation began. The last reported OA checkout was at that same commit. | The OA working copy needs a fresh local check. A pull changes source, not installed software. |
-| OFFICEASSIST | Phase 7M selected 0.4.16 disabled, 390 seconds, one-minute repetition, IgnoreNew. Its 18-file inventory matches this baseline. | Retain both the Invoice Entry and Doc Scan holds. The two open rows in 7N correspond to those holds. The historical Email Monitor difference is closed locally by exclusion and complete centrally. Its precise local outcome label remains unknown. Never replay it. Keep the three private pilots separate. |
+| OFFICEASSIST | Phase 7M selected 0.4.16 disabled, 390 seconds, one-minute repetition, IgnoreNew. Its 18-file inventory matches this baseline. | The two open rows in 7N corresponded to the former Invoice Entry and Doc Scan holds. Preserve that historical evidence. The historical Email Monitor difference is closed locally by exclusion and complete centrally. Its precise local outcome label remains unknown. Never replay it. Keep the three private pilots separate. |
 | WES-VIDEOEDITOR | The 0.4.7 task was disabled for maintenance at 8:38:27 AM EST. Its 55-second limit and access descriptor are unchanged. Readback confirmed zero instances and the exact disabled XML pinned in `wve-upgrade.cjs`. | The original CLI is missing. The task reported `ManagerReleaseMismatch` at 5:46 AM EST. Keep it disabled. Restoring this definition alone cannot restore service. |
 | WESSTUDIO | No current independent machine evidence in this release. | Keep its registration and owner separate. |
 

@@ -6,11 +6,11 @@ On December 25 Wes directed development to continue under the existing authoriza
 
 ## December 25 coordination with Invoice Entry
 
-Wes is handling Invoice Entry separately in its existing OFFICEASSIST chat. Leave the room, its pickup work and any schedule decisions there. Do not open the room, start a parallel pickup, send a second notification or deploy over direct work from WVE. Keep the dispatcher disabled, preserve the Doc Scan hold and do not replay the retired Capital One notice. Before a coordinated release, check the room's actual progress and any schedule it adopted so only one automatic trigger can act on the same request.
+Wes is handling Invoice Entry separately in its existing OFFICEASSIST chat. Leave the room, its pickup work and any schedule decisions there. Do not open the room, start a parallel pickup, send a second notification or deploy over direct work from WVE. Keep the dispatcher disabled, preserve both retirements and never replay either notice. Before a coordinated release, check the room's actual progress and any schedule it adopted so only one automatic trigger can act on the same request.
 
 For dispatcher development, rely on the demonstrated deep link to open an unloaded room. Revisit that assumption if a failure or relevant change occurs. Phase 6Z-A opened the room. Phase 6Z-B separately sent one synthetic notification and verified its receipt and result. Opening alone does not start work. The exact durable receipt establishes acceptance.
 
-The worker still needs a supported way to observe the correct Desktop session, idle state and pending notifications. An unavailable count stays unknown. The Capital One notice was retired in the OFFICEASSIST change merged from `78d3e9df`. The updated reader expects one open hold, for Doc Scan. Normal owner pickup of unrelated eligible requests remains available.
+The worker still needs a supported way to observe the correct Desktop session, idle state and pending notifications. An unavailable count stays unknown. The Capital One notice was retired in the OFFICEASSIST change merged from `78d3e9df`. OFFICEASSIST retired the Doc Scan repair notice in `8c232c46`. The updated reader requires an empty hold register and zero open journal entries. Normal owner pickup of unrelated eligible requests remains available.
 
 ## Release scope
 
@@ -28,9 +28,9 @@ On December 23, Wes approved [automatic pickup development](notified-pickup.md) 
 
 OFFICEASSIST reported installing the owner procedures from `e3b90515`. Invoice Entry reported completing three Josh delivery callbacks individually without repeating a send or posting. Its last check found no eligible item. Protected and deferred items still require follow-up. This establishes progress during an active turn. Automatic pickup after the room goes idle remains unverified.
 
-### Capital One retirement on December 25, 2026
+### Capital One and Doc Scan retirements on December 25, 2026
 
-The [guarded pickup build](notified-pickup.md) now uses the updated configuration, one-hold register and journal. Preserve the original uncertain claim as history. Its retirement establishes neither delivery nor completion of the statement work. Keep the old notice, dispatch and attempt out of circulation. Leave the separate Doc Scan lookup and hold untouched.
+The [guarded pickup build](notified-pickup.md) now uses the updated configuration, empty hold register and journal. Preserve the uncertain Capital One claim and the submitted but unaccepted Doc Scan repair notice. Neither retirement establishes delivery or business completion. Never replay either notice, dispatch or attempt. Leave the separate Doc Scan lookup untouched.
 
 The next release check is to match the OFFICEASSIST operating environment to this revision in a coordinated quiet window. Verify the installed source and local evidence, the current approved CLI binding and the existing Desktop connection. Review any trigger already established in the IE chat before selecting one automatic route. Do not infer deployment, authorization or an empty backlog from a local build.
 
@@ -40,7 +40,7 @@ At 11:10:29 AM EST the OFFICEASSIST Dispatcher confirmed the same Store build `2
 
 **Pause the unattended notification path here.** Resume when there is evidence of a supported connection to the existing OFFICEASSIST Desktop or a relevant change in its build or configuration. Do not repeat the unchanged check, submit a test notification, start a separate server or prepare an operational package. The worker must still establish the exact live session, destination identity, idle state and complete pending count before a claim. At this earlier check the Capital One claim was still open.
 
-**Keep the [existing owner procedure](recipient-operations.md) available.** Email Monitor retains its intake and alert duties. Invoice Entry can review independent requests during normal operational turns. A new arrival after its last check has no guaranteed pickup time. Keep protected records and their dependencies out of selection. Preserve the Doc Scan hold and avoid replay.
+**Keep the [existing owner procedure](recipient-operations.md) available.** Email Monitor retains its intake and alert duties. Invoice Entry can review independent requests during normal operational turns. A new arrival after its last check has no guaranteed pickup time. Keep protected records and their dependencies out of selection. Preserve both retirements and avoid replay.
 
 ### Invoice Entry schedule alternative
 
@@ -74,7 +74,7 @@ On December 24 Wes authorized development only of [scheduled owner pickup](invoi
 
 **Schedule development handoff.** [Checks between commands](invoice-entry-schedule.md#one-operation-at-a-time) match each individual exit to the exact receipt and record version read back by the manager. Offline checks stopped on a missing reply, wrong record, changed receipt or reused step. Binding the verified chat and reviewed item to the launch of one local operation remains unresolved. Keep the owner reservation across commands, check direct priority and time at the local write boundary, and refuse another operation when the original outcome is unclear. The observer cannot launch a command or authorize a write. The existing PowerShell entry point still requires its supervised channel. Do not substitute untrusted input for either identity check.
 
-**Production stays separate.** WVE cannot access the OFFICEASSIST Desktop session. Keep normal owner turns available. Recurring pickup requires separate approval, a quiet interval and a distinct schedule binding. Preserve Email Monitor's heartbeat, the Doc Scan hold, the retirement and all business approvals.
+**Production stays separate.** WVE cannot access the OFFICEASSIST Desktop session. Keep normal owner turns available. Recurring pickup requires separate approval, a quiet interval and a distinct schedule binding. Preserve Email Monitor's heartbeat, both retirements and all business approvals.
 
 
 ## Automatic pickup release checklist
@@ -86,20 +86,20 @@ As of December 25, normal active-turn pickup is installed. Automatic Invoice Ent
 | Remaining work | What closes it |
 |---|---|
 | 1. Connect the existing chat to one guarded operation | The local launcher obtains current turn evidence itself, verifies the reviewed item and identity, runs a single permitted transition and checks the saved result. No manual transfer of identity or authority. The existing helper still requires a host it does not have. |
-| 2. Prepare the OFFICEASSIST release | Review the outgoing changes and exact revision. Confirm the correct owner, local execution path, protections for direct work and behavior when the room is busy. Confirm duplicate prevention, the Doc Scan hold and recovery without replay. Reuse the completed read and identity checks. |
+| 2. Prepare the OFFICEASSIST release | Review the outgoing changes and exact revision. Confirm the correct owner, local execution path, protections for direct work and behavior when the room is busy. Confirm duplicate prevention, both retirements and recovery without replay. Reuse the completed read and identity checks. |
 | 3. Authorize and run the limited pilot | Wes approves the exact rollout. Publish and install in a quiet window, verify the installed revision and schedule binding, then observe one eligible request through its receipt and verified disposition. Keep the dispatcher disabled. |
 
 After the pilot, decide on routine operation using actual scheduled behavior, direct-work priority, any duplicate activity and the oldest waiting eligible requests. Do not expand to other rooms or batch invoices as part of this release.
 
 ## Release sequence and evidence
 
-Wes accepted the priority on December 23. Continue development while individual OFFICEASSIST hold remediation is paused. Keep source preparation separate from production work. Change the owner procedures only in a verified quiet interval for both rooms. Preserve the Doc Scan hold and Capital One retirement. Never duplicate the existing lookup. See the [rollout steps](recipient-rollout.md) and [owner procedure](recipient-operations.md).
+Wes accepted the priority on December 23. Keep source preparation separate from production work. Change the owner procedures only in a verified quiet interval for both rooms. Preserve both notice retirements. Never duplicate the existing lookup. See the [rollout steps](recipient-rollout.md) and [owner procedure](recipient-operations.md).
 
 | Stage | Required evidence |
 |---|---|
 | Source | Review the shared pickup code and the two owner procedures. Check only the scenarios needed for safe release, including an independent item beside a hold, duplicate protection, a late arrival and a linked result. |
 | Publish | Commit scoped changes, review the pending main history, push the reviewed source and identify the exact revision for OFFICEASSIST. |
-| OFFICEASSIST | In the existing Dispatcher chat, compare the checkout, installed skills, room pins, disabled worker, journal, remaining Doc Scan hold and retirement evidence. Preserve existing local changes. Update only the reviewed owner procedures and verify the installed copies before use. |
+| OFFICEASSIST | In the existing Dispatcher chat, compare the checkout, installed skills, room pins, disabled worker, journal, empty hold register and both retirement records. Preserve existing local changes. Update only the reviewed owner procedures and verify the installed copies before use. |
 | First live request | The authorized owner chooses one real independent request. Verify the exact central receipt, one final outcome, any required callback and the actual business evidence. Stop the affected item on uncertainty. Never replay it. |
 | Continued work | Continue one eligible request at a time. Compare the same starting cohort for oldest unreceived age, completed work, verified business actions, decisions, blocked items and unverifiable evidence. Count new arrivals separately. |
 
@@ -109,5 +109,5 @@ If rollout fails, stop using the changed pickup procedure, retain the original r
 
 - [Recipient design and source inventory](recipient-pickup.md) explains the difference between recording, receiving and notifying. The older Dispatcher README predates the maintenance pause. Use the [registry](../../../Agents%20and%20Automations%20Registry.md) and current machine evidence for deployment status.
 - [Messaging rules](../../../Project%20Room%20Messaging%20Rule.md) govern holds and deferrals. The [delegation contract](../../../Project%20Room%20Delegation%20Contract.md) governs results. [Email Monitor](../../../skills/email-monitor/SKILL.md) and [Invoice Entry](../../../skills/invoice-entry/SKILL.md) own business work. A result is evidence to reconcile against its parent. It cannot authorize an extra send.
-- OFFICEASSIST last reported disabled 0.4.16. The Capital One notice is retired. Doc Scan still has a submission without acceptance. WES-VIDEOEDITOR is paused for maintenance. Owner pickup does not require the Desktop socket or restore either notification worker.
+- OFFICEASSIST last reported disabled 0.4.16. Both notices are retired. The Doc Scan repair submission remains unaccepted in the historical evidence. WES-VIDEOEDITOR is paused for maintenance. Owner pickup does not require the Desktop socket or restore either notification worker.
 - Production readiness depends on verified local deployment, an authorized next-turn mechanism and business evidence. No dispatch, host change or backlog completion follows from publishing code.

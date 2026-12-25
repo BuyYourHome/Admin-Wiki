@@ -77,6 +77,9 @@ try {
     $env:COMPUTERNAME='OFFICEASSIST'
     $env:CODEX_THREAD_ID=$rooms[$ie]
     $retired=Get-PrRetiredNoticeId
+    $repair=Get-PrRetiredRepairId
+    Assert-Stopped { New-Request $repair 'no-repair-replay' } 'RetiredNoticeNoReplay'
+    Assert-Stopped { & $manager -Action Send -ForceOffline -MessageId 'repair-alias' -DispatchId $repair -QueuePath $QueuePath -SpoolPath "$QueuePath\spool" } 'RetiredNoticeNoReplay'
     Assert-Stopped { New-Request $retired 'no-replay' } 'RetiredNoticeNoReplay'
     Assert-Stopped { & $manager -Action Send -ForceOffline -MessageId 'copy-id' -DispatchId $retired -QueuePath $QueuePath -SpoolPath "$QueuePath\spool" } 'RetiredNoticeNoReplay'
     Assert-Case (!(Test-Path -LiteralPath "$QueuePath\spool")) 'retired dispatch cannot enter the offline spool'
@@ -94,8 +97,13 @@ try {
     # prove that the record itself, not the filename, prevents replay.
     $stalePath=Join-Path $spool 'stale.json'
     Write-JsonAtomic $stalePath $stale
+    $staleRepair=$ready.PSObject.Copy()
+    $staleRepair.message_id=$staleRepair.dispatch_id=$repair
+    $repairPath=Join-Path $spool 'repair.json'
+    Write-JsonAtomic $repairPath $staleRepair
     Write-JsonAtomic (Join-Path $spool 'ready-id.json') $ready
     $sync = & $manager -Action SyncSpool -SpoolPath $spool -QueuePath $QueuePath 3>$null | ConvertFrom-Json
+    Assert-Case ((Test-Path -LiteralPath $repairPath) -and !(Test-Path -LiteralPath (Get-RecordPath $QueuePath $repair))) 'retired repair preserved without replay'
     Assert-Case ($sync.count -eq 1 -and $sync.message_ids[0] -ceq 'ready-id' -and
         (Test-Path -LiteralPath $stalePath) -and !(Test-Path -LiteralPath (Get-RecordPath $QueuePath $retired))) 'preserve retired spool evidence and continue unrelated sync'
     $missing = $ready | ConvertTo-Json -Depth 10 | ConvertFrom-Json
@@ -103,6 +111,9 @@ try {
     Assert-Case (!(Test-PrPickupAuthority $missing)) 'display-only Outlook placeholder cannot prove authority'
     Assert-Case ('outlook_link/unavailable' -notin @(Get-PrOwnerWorkKeys $ready)) 'distinct Outlook IDs despite unavailable link'
     $plan=Read-Plan
+    $emptyProof=@{Digest='D'*64; Holds=@(); BlockingMessageIds=@('unknown-id')}
+    $cleanPlan=Get-PrPickupPlan -Records @($ready) -Room $ie -Evidence $emptyProof
+    Assert-Case ($cleanPlan.next_for_review.message_id -ceq 'ready-id') 'empty hold register permits unrelated pickup'
     $before=Read-PrPickupInventory
     Assert-Case ($plan.candidates -eq 1 -and $plan.next_for_review.message_id -ceq 'ready-id' -and
         $plan.protected.Count -eq 3 -and ($plan|ConvertTo-Json -Depth 5) -notmatch 'private fixture detail|source-one') 'independent request beside local holds and duplicate'

@@ -15,7 +15,7 @@ function Assert-PrWorkerPickupBaseline($Config,$Journal) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','') }
     finally { $sha.Dispose() }
-    if ($hash -cne '616E6C408C89BBDC8678475CB8B14BD729F41E436BF72D5A7C01346D315323D3') {
+    if ($hash -cne '031EDC7748700574752B79EE3FE72D9E4E1F54AFBD80B93D20B3011D4657B254') {
         throw 'OriginalJournalChanged'
     }
     $baseline = [Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xfeff) | ConvertFrom-Json

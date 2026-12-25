@@ -97,7 +97,7 @@ function New-PrWorkerPickupIndex {
     $index.hold_digest = Get-LtSha256 (([ordered]@{schema_version=1;holds=$Holds}) | ConvertTo-Json -Depth 5 -Compress)
     $index.blocked = @{}
     $index.deferred = @{}
-    $index.held = @($Holds | ForEach-Object { $_.message_id }) + @($Excluded) + @(Get-PrRetiredNoticeId)
+    $index.held = @($Holds | ForEach-Object { $_.message_id }) + @($Excluded) + @(Get-PrRetiredNoticeId) + @(Get-PrRetiredRepairId)
     if (Test-PrRetiredNotice $null $null $PlannedAttemptId) { throw 'ReservedWorkerAttempt' }
     foreach ($hold in $Holds) {
         if (!$hold.message_id -or !$hold.attempt_id -or !$hold.project_room -or !$hold.task_id) { throw 'IncompleteWorkerHold' }

@@ -149,6 +149,12 @@ try {
     $linked.payload_hash=Get-LtPayloadHash $linked
     Assert-Case (!(Select-One @($stale,$alias,$linked)) -and !$stats.reads) 'retired notice, reused dispatch and dependency never reach Desktop'
     Assert-Stop { New-PrWorkerPickupIndex -Records @($one) @proof -PlannedAttemptId 'lt-785d0632b11d428481c2ba172bf04e4c' } 'ReservedWorkerAttempt'
+    Assert-Stop { New-PrWorkerPickupIndex -Records @($one) @proof -PlannedAttemptId 'lt-c6c8cb86d9e64488a05fbb9504ffa46a' } 'ReservedWorkerAttempt'
+    $repair = New-Delivery (Get-PrRetiredRepairId) 4 'old-doc-scan'
+    $dependent = New-Delivery 'dependent-request' 5 'doc-scan-correction'
+    $dependent.payload | Add-Member source_message_id $repair.message_id
+    $dependent.payload_hash=Get-LtPayloadHash $dependent
+    Assert-Case (!(Select-One @($repair,$dependent)) -and !$stats.reads) 'retired repair and its dependency never reach Desktop'
     $stats.busy=$ie.task_id
     Assert-Case (!(Select-One @($one,$two)) -and $stats.reads -eq 1 -and !$stats.opens) 'busy room deferred once, no opening'
     Assert-Case ((Select-One @($one,$two,$back)) -ceq $back.message_id) 'independent reverse route survives busy recipient'

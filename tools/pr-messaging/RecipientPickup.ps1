@@ -153,7 +153,7 @@ function Get-PrPickupReason($r,$ById,$Held,$Blocks,$Conflicts) {
 function Get-PrPickupPlan {
     param([object[]]$Records, [string]$Room, $Evidence, [string[]]$Blocked = @())
     $rooms = Get-PrPickupRooms
-    if ($Room -cnotin $rooms.Keys -or !$Evidence.Digest -or !$Evidence.Holds) { throw 'Incomplete pickup evidence' }
+    if ($Room -cnotin $rooms.Keys -or !$Evidence.Digest -or $Evidence.Holds -isnot [array]) { throw 'Incomplete pickup evidence' }
     $other = if ($Room -ceq 'Invoice Entry') { 'Email Monitor' } else { 'Invoice Entry' }
     $byId = @{}
     $keys = [hashtable]::new([StringComparer]::Ordinal)
@@ -161,7 +161,7 @@ function Get-PrPickupPlan {
     $pending = [Collections.Generic.List[object]]::new()
     $protected = [Collections.Generic.List[object]]::new()
     $eligible = [Collections.Generic.List[object]]::new()
-    $held = @($Evidence.Holds | ForEach-Object { $_.message_id }) + @($Blocked) + @(Get-PrRetiredNoticeId)
+    $held = @($Evidence.Holds | ForEach-Object { $_.message_id }) + @($Blocked) + @(Get-PrRetiredNoticeId) + @(Get-PrRetiredRepairId)
     $blocks = @($Evidence.BlockingMessageIds) + @($Blocked)
     foreach ($r in $Records) {
         if (!$r.message_id -or $byId.ContainsKey($r.message_id)) { throw 'Untrusted pickup inventory' }

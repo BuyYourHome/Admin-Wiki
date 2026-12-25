@@ -17,16 +17,14 @@ function New-EvidenceRow([string]$Id, [string]$Phase='closed', [string]$Outcome=
 }
 $journal = @{entries=@(
     (New-EvidenceRow 'first' 'closed' 'RetiredFixture')
-    (New-EvidenceRow 'second' 'submitted' 'QueuedAwaitingReceipt')
+    (New-EvidenceRow 'second' 'closed' 'RetiredFixture')
     (New-EvidenceRow 'prior' 'closed' 'Delivered')
     (New-EvidenceRow 'plan-only')
     (New-EvidenceRow 'claim-evidence')
     (New-EvidenceRow 'prior-marker')
 )}
 $journal.entries[4].submission_evidence=@{timed_out=$true}
-$holds = @(foreach ($row in $journal.entries[1]) {
-    @{message_id=$row.message_id; attempt_id=$row.attempt_id; payload_hash=$row.payload_hash; task_id=$row.destination_task_id}
-})
+$holds = @()
 $markers = @(@{message_id='prior-marker'},@{message_id='prior'})
 $last = @{message_id='prior-result'}
 $ids = @(Get-PrEvidenceBlocks $journal $holds $markers $last)
@@ -38,13 +36,15 @@ if ('claim-evidence' -notin @(Get-PrEvidenceBlocks $journal $holds $markers $las
     throw 'Malformed submission evidence must remain protected'
 }
 Assert-Refusal { Get-PrEvidenceBlocks $journal $holds $markers @{} } 'message_id|Unidentified'
-Assert-Refusal { Get-PrEvidenceBlocks $journal @() $markers $last } 'Unreconciled'
-Assert-Refusal { Get-PrEvidenceBlocks $journal @($holds[0],$holds[0]) $markers $last } 'Unreconciled'
+Assert-Refusal { Get-PrEvidenceBlocks $journal $null $markers $last } 'Unreconciled'
+Assert-Refusal { Get-PrEvidenceBlocks $journal @{} $markers $last } 'Unreconciled'
+Assert-Refusal { Get-PrEvidenceBlocks $journal @($journal.entries[1]) $markers $last } 'Unreconciled'
 $journal.entries[0].phase='planned'
 Assert-Refusal { Get-PrEvidenceBlocks $journal $holds $markers $last } 'Unreconciled'
 $journal.entries[0].phase='closed'
-$holds[0].payload_hash = ('f'*64)
-Assert-Refusal { Get-PrEvidenceBlocks $journal $holds $markers $last } 'disagree'
+$journal.entries[1].phase='submitted'
+Assert-Refusal { Get-PrEvidenceBlocks $journal $holds $markers $last } 'Unreconciled'
+$journal.entries[1].phase='closed'
 'PASS isolated holds, open attempts, submission evidence and prior deliveries. Closed NotClaimed alone is clear.'
 
 $config = @{
