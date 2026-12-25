@@ -87,8 +87,8 @@ function Assert-PrEvidenceRelease([string]$Release, [hashtable]$Checked) {
     $metadata = @{
         'prepared.json' = 'DA612D56F2152D19F521485B92BACE9E991534AA944BDC18F2944862F00F1A98'
         'upgrade-verified.json' = '21F40066BE7AEE7472272FE6B511D1A5111A0F31C85EB0A8B5AEE9D61168E300'
-        'low-token/config.json' = '8F24B05DA3337BB6E1F53820E2DC8EC1B1358D2A7BBF3865622D975C9728A881'
-        'low-token/holds.json' = '62D75169B867BFD6D5C61B9E8F209FDE972D7B5A6C47EA692F75D2E9CBAF3FEA'
+        'low-token/config.json' = 'C72C8E6F2BF579D45E8CC9BC87E7D8D8F7627CD073420E586EE97A8BBDEFF90C'
+        'low-token/holds.json' = '3A5109EB719B2602C03188BADD4EB28A9FD4B51E70BC3B10A36CB8B2EE7EBC1F'
     }
     $pending = [Collections.Generic.Stack[string]]::new()
     $pending.Push($Release)
@@ -111,7 +111,7 @@ function Assert-PrEvidenceRelease([string]$Release, [hashtable]$Checked) {
     [Array]::Sort($names,[StringComparer]::Ordinal)
     $list = foreach ($name in $names) { $files[$name]+'  '+$name+[char]10 }
     if ($json.Count -ne 4 -or $files.Count -ne 18 -or
-        (Get-PrEvidenceHash ([Text.Encoding]::UTF8.GetBytes(($list -join '')))) -cne '94CBF5D1AABF53B22989873326937D2646C4FF7713D087534C650A910B00A082') {
+        (Get-PrEvidenceHash ([Text.Encoding]::UTF8.GetBytes(($list -join '')))) -cne '8F3DC1554BD25F2448A03E88A274B4B3C681EF19DF9492AAE2DAF5CE79865264') {
         throw 'Incomplete or changed recipient evidence release'
     }
     return $json
@@ -130,7 +130,7 @@ function Get-PrEvidenceBlocks($Journal,$Holds,$Markers,$Last) {
             [void]$blocked.Add($row.message_id)
         }
     }
-    if ($open.Count -ne 2 -or $Holds.Count -ne 2) { throw 'Unreconciled local reservations' }
+    if ($open.Count -ne 1 -or $Holds.Count -ne 1) { throw 'Unreconciled local reservations' }
     foreach ($hold in $Holds) {
         $row = $open[$hold.attempt_id]
         if (!$row -or $row.message_id -cne $hold.message_id -or $row.dispatch_id -cne $hold.message_id -or
@@ -233,7 +233,7 @@ function Get-PrRecipientEvidence {
         $client = ConvertFrom-PrEvidenceJson $clientBytes
         Assert-PrEvidenceClient $config $client $root
 
-        $journalPin = '3DC529495B27595C8328BA3011A465504F90F079E77E083464EC8EA6C7F69B5A'
+        $journalPin = '616E6C408C89BBDC8678475CB8B14BD729F41E436BF72D5A7C01346D315323D3'
         $journal = ConvertFrom-PrEvidenceJson (Read-PrEvidenceBytes "$state\journal.json" $checked $journalPin)
         $last = ConvertFrom-PrEvidenceJson (Read-PrEvidenceBytes "$state\last-cli-result.json" $checked 'A493944376205884CD3BCC7B254C123ACCF31A4896DFCCF35CEBFDCD98600D2E')
         if ($journal.entries.Count -ne 10354 -or $journal.schema_version -ne 2 -or $journal.sid -cne $identity.User.Value -or
