@@ -130,3 +130,75 @@ Assert-Progress ($partial.intake.pending_with_receipt -eq 0 -and $partial.intake
 [array]::Reverse($badRows)
 Assert-Progress ((& $measure -Records $badRows | ConvertTo-Json) -ceq ($partial | ConvertTo-Json)) 'order independence'
 'PASS offline progress and intake counts, integrity, duplicates, deferral controls, closure, privacy and snapshot preservation.'
+
+$cutoff = '2020-01-02T00:00:00Z'
+$start = @(
+    New-ProgressRecord 'old-queue' Queued
+    New-ProgressRecord 'old-flight' 'Delivery Attempted' Pending
+    New-ProgressRecord 'was-queued' Queued
+    New-ProgressRecord 'was-accepted' Accepted
+    New-ProgressRecord 'decision' 'Needs Wes'
+    New-ProgressRecord 'was-blocked' Blocked
+    New-ProgressRecord 'already-done' Completed
+    New-ProgressRecord 'test-item' Queued
+)
+$start[1].created_at_utc='2020-01-01T00:30:00+00:00'
+$finish = @(
+    $start[0]; $start[0]; $start[1]; $start[4]; $start[6]
+    New-ProgressRecord 'was-queued' Completed
+    New-ProgressRecord 'was-accepted' Completed
+    New-ProgressRecord 'was-blocked' Blocked
+    New-ProgressRecord 'arrived' Completed
+    New-ProgressRecord 'another' Queued
+)
+$finish[5].result.data.business_action_performed=$true
+$finish[8].result.data.business_action_performed=$true
+$inputBefore = @($start,$finish) | ConvertTo-Json -Depth 30
+$pair = & $measure -BaselineRecords $start -Records $finish -AsOfUtc $cutoff
+$c = $pair.comparison
+Assert-Progress ($c.status -ceq 'available' -and $c.original_backlog -eq 6 -and $c.newly_completed -eq 2 -and
+    $c.newly_completed_reporting_business_action -eq 1 -and $c.new_arrivals -eq 2 -and $c.new_arrivals_completed -eq 1) 'separate arrivals and actions'
+Assert-Progress ($c.still_awaiting_receipt -eq 2 -and $c.oldest_wait_seconds -eq 86400 -and
+    $c.remaining.needs_wes -eq 1 -and $c.remaining.blocked -eq 1 -and $c.remaining.queued -eq 1) 'original exceptions and waiting age'
+Assert-Progress ($c.newly_received -eq 1 -and $c.longest_time_to_receipt_seconds -eq 7200) 'elapsed time to first receipt excludes prior receipts and new arrivals'
+Assert-Progress ((@($start,$finish) | ConvertTo-Json -Depth 30) -ceq $inputBefore -and
+    ($c | ConvertTo-Json -Depth 10) -notmatch 'old-queue|old-flight|was-|private|@|[a-f0-9]{32}') 'comparison preserves inputs and privacy'
+Assert-Progress (!$report.PSObject.Properties['comparison']) 'single view remains unchanged'
+
+$badStart = @(foreach ($id in 'missing-id','receipt','payload','creation','dispatch','collision','broken') {
+    New-ProgressRecord $id Accepted
+})
+$badStart += @((New-ProgressRecord 'conflicting-origin' Accepted),(New-ProgressRecord 'conflicting-origin' Completed))
+$badFinish = @(foreach ($id in 'receipt','payload','creation','dispatch','collision','broken','conflicting-origin') {
+    New-ProgressRecord $id Completed
+})
+$badFinish[0].receipt.accepted_at_utc='2020-01-01T02:01:00Z'
+$badFinish[1].payload.memo='modified'
+$badFinish[1].payload_hash=Get-LtPayloadHash $badFinish[1]
+$badFinish[1].receipt.payload_hash=$badFinish[1].payload_hash
+$badFinish[2].created_at_utc='2019-12-31T23:59:59Z'
+$badFinish[3].dispatch_id=$badFinish[3].receipt.dispatch_id='different'
+$badFinish += New-ProgressRecord 'collision' Accepted
+$badFinish[5].result.completed_at_utc='2020-01-04T00:00:00Z'
+$c = (& $measure -BaselineRecords $badStart -Records $badFinish -AsOfUtc $cutoff).comparison
+Assert-Progress ($c.status -ceq 'partial' -and $c.original_backlog -eq 7 -and !$c.newly_completed -and
+    $c.conflicts -eq 5 -and $c.missing -eq 1 -and $c.invalid -eq 1 -and $c.baseline_unverified -eq 1 -and
+    !$c.new_arrivals -and $null -eq $c.oldest_wait_seconds) 'missing, conflicting and invalid rows never counted as completed'
+$c = (& $measure -BaselineRecords @() -Records @($finish[8])).comparison
+Assert-Progress (!$c.original_backlog -and !$c.newly_completed -and $c.new_arrivals -eq 1) 'empty baseline'
+Assert-Progress (!$c.newly_received -and $null -eq $c.longest_time_to_receipt_seconds) 'no receipt has no measured latency'
+$lost = New-ProgressRecord 'old-flight' Completed
+$lost.created_at_utc=$start[1].created_at_utc
+$c = (& $measure -BaselineRecords @($start[1]) -Records @($lost) -AsOfUtc ([datetimeoffset]$cutoff)).comparison
+Assert-Progress ($c.conflicts -eq 1 -and !$c.newly_completed) 'missing attempt history'
+$closed.administrative_closure.delivery_claimed = $false
+$original = New-ProgressRecord 'private-006' 'Delivery Ambiguous' DeliveryAmbiguous
+$c = (& $measure -BaselineRecords @($original) -Records @($closed) -AsOfUtc $cutoff).comparison
+Assert-Progress ($c.administratively_closed -eq 1 -and !$c.newly_completed) 'closure is separate from completion'
+$rejected = $false
+try { & $measure -Records @() -BaselineRecords $null | Out-Null } catch { $rejected = $_.Exception.Message -like 'A baseline*' }
+Assert-Progress $rejected 'missing baseline is not an empty backlog'
+$rejected = $false
+try { & $measure -Records @() -BaselineRecords @() -AsOfUtc '2020-01-01T12:00:00' | Out-Null } catch { $rejected = $_.Exception.Message -like 'Expected an ISO*' }
+Assert-Progress $rejected 'cutoff requires a timezone'
+'PASS fixed cohort, arrivals, waiting age, action reports, continuity and missing evidence.'

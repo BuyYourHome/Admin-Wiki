@@ -79,6 +79,21 @@ This path adds no polling schedule or second message queue. A session that stays
 
 The report's `intake` section splits pending work into messages awaiting a receipt and messages already accepted or processing. Deferred items remain separate. The zero-attempt counts overlap the other totals. A verified receipt can exist without a recorded attempt, including after recipient startup review. It prevents a new notification for that record. A zero-attempt queued record can still have an unresolved local journal entry. Check holds and local evidence before any claim. Neither count establishes Desktop readiness.
 
+### Compare the original backlog
+
+Use two already authorized, complete snapshots with the same room, route and filters. Include terminal records in both. Keep the original snapshot unchanged and supply the observed time of the later snapshot with its time zone. The [report](../Measure-ProjectRoomProgress.ps1) reads only the supplied arrays.
+
+```powershell
+$report = & '.\tools\pr-messaging\Measure-ProjectRoomProgress.ps1' -BaselineRecords $start -Records $current -AsOfUtc $observedAt
+$report.comparison | ConvertTo-Json -Depth 4
+```
+
+Compare `original_backlog` with `newly_completed`, `administratively_closed`, the `remaining` counts and any missing, conflicting or invalid records. Keep `new_arrivals` separate. These are messages first visible in the later snapshot. A closure never counts as completion. An explicit business action in the result still needs the owner's supporting evidence.
+
+`newly_received` counts first receipts from the starting backlog and can overlap completions. `longest_time_to_receipt_seconds` measures the longest creation-to-receipt interval among them. `oldest_wait_seconds` measures the oldest original queued or in-flight message still awaiting a receipt. Either duration is null when there are no matching observations. Neither establishes eligibility.
+
+Check both `status` and `comparison.status`. A partial comparison leaves progress uncertain for the affected entries. Never count missing evidence as completed work or start a retry from this report.
+
 ## Focused offline checks
 
 Run `Test-LocalActivationHost.ps1` and `Test-QueuedActivation.ps1` under Windows PowerShell 5.1 and PowerShell 7. The latter writes only disposable evidence in a temporary directory and uses simulated manager reads and launches.

@@ -34,6 +34,8 @@ The revised selector checks queued and previously accepted work against the same
 
 Offline checks covered a competing claim, changed parent, duplicate return, prior task, retired notice and independent arrival. The full review runs before taking the queue lock. Confirmation checks the inventory and rechecks the affected records under the lock. These changes still require coordinated publication and installation on OFFICEASSIST. They add no automatic trigger.
 
+On a read, one refresh can catch an arrival during an otherwise empty review. A competing claim removes the stale candidate. Missing history or a second change stops the review before it can report a selection. Use the [backlog comparison](README.md#compare-the-original-backlog) to separate first receipts, completed work and new arrivals for the same group of requests.
+
 ### Capital One and Doc Scan retirements on December 25, 2026
 
 The [guarded pickup build](notified-pickup.md) now uses the updated configuration, empty hold register and journal. Preserve the uncertain Capital One claim and the submitted but unaccepted Doc Scan repair notice. Neither retirement establishes delivery or business completion. Never replay either notice, dispatch or attempt. Leave the separate Doc Scan lookup untouched.
