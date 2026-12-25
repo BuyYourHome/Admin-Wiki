@@ -42,6 +42,20 @@ The [guarded pickup build](notified-pickup.md) now uses the updated configuratio
 
 The next release check is to match the OFFICEASSIST operating environment to this revision in a coordinated quiet window. Verify the installed source and local evidence, the current approved CLI binding and the existing Desktop connection. Review any trigger already established in the IE chat before selecting one automatic route. Do not infer deployment, authorization or an empty backlog from a local build.
 
+### September route review on December 25, 2026
+
+OFFICEASSIST published the [offline proposal](../maintenance/september-routes/README.md) in `6ea1875e` and `fe6a1277`. Its three original routes target the former Invoice Entry task. The proposed originals have no attempts, receipts or results. Under `Test-LtDestinationOutstanding` they do not reserve the current destination. Continue independent work and protect related invoice and source identities. Leave Truist out of scope.
+
+WVE verified the three normalized source pins and 24 isolated transaction cases. The six original and corrected images were not supplied for this review. The proposal remains unbound. No live closure is authorized. The pickup build now rejects a change that would omit the September identity helper or the closure check from a dispatcher copy.
+
+Before any retirement, the OFFICEASSIST owner should address these findings in the proposal.
+
+- Keep the generated manager and claim helper isolated from live defaults. Restrict the review to its temporary files and refuse any unrelated action before opening a live path.
+- Preserve a separate, immutable expected publication digest with each approved decision, original, successor and timestamp before replacement. After interruption, compare the observed file to both expected versions. If neither matches, preserve the evidence and stop. Never replay or automatically roll back.
+- Check each approved decision against the exact pair. Verify the original event, retirement actor, time and typed state fields, plus the correction's attempt outcome and all available receipt bindings. Preserve absent legacy fields.
+- Hold the client registration read lock through publication and readback. Prepare slow inventory and machine checks outside the global queue lock, then revalidate the inventory and both exact records under lock. The isolated tests do not establish shared-host timing.
+- Verify the proposed protections in every deployed reader before any separately authorized write. The new build check prevents partial integration. It does not install the proposal or establish its operational readiness.
+
 ### Desktop decision on December 24, 2026
 
 At 11:10:29 AM EST the OFFICEASSIST Dispatcher confirmed the same Store build `26.1215.9514.0`, no explicit listener, no default control socket and no `CODEX_HOME` override. The [local check](notified-pickup.md#local-connection-check) ended at the unchanged prerequisite. The ZIP stayed unopened. Neither the inspector nor the CLI ran. The live notification count remains unknown. The schema comparison on WES-VIDEOEDITOR applies only to that machine.

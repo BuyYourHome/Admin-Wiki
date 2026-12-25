@@ -25,6 +25,22 @@ function patch(files,name,anchor,replacement) {
 }
 // The reviewed predecessor stays byte-identical. Only the pickup candidate
 // consumes the new OA evidence and the canonical manager's retirement rules.
+function checkRetirementCoverage(canonical,bundled) {
+  // The worker inherits the start of its closure validator from the frozen
+  // baseline. Do not silently omit new canonical checks before the first
+  // imported retirement, or accept helpers that exist only in the owner.
+  const closure = 'function Test-PrAdministrativeClosure($Record) {'
+  const first = "    if($c.disposition -ceq 'DocScanWakeRetired'){"
+  if (part(canonical,closure,first) !== part(bundled,closure,first))
+    throw Error('Unbundled retirement check before DocScanWakeRetired')
+  const definitions = new Set([...bundled.matchAll(/^function\s+([A-Za-z]+-Pr\w+)/gm)].map(m=>m[1]))
+  const guards = part(canonical,'function Get-PrRetiredNoticeId',
+    "    if($c.disposition -ceq 'SupersededSyntheticRetired'){")
+  for (const [name] of guards.matchAll(/\b[A-Za-z]+-Pr\w+\b/g)) {
+    if (!definitions.has(name)) throw Error('Unbundled retirement helper '+name)
+  }
+}
+
 function applyPickupRetirement(files,manager) {
   const evidence = source('../RecipientEvidence.ps1')
   const integrity = source('../Message-Integrity.ps1')
@@ -46,6 +62,7 @@ function applyPickupRetirement(files,manager) {
   for (const file of ['Message-Integrity.ps1','manager-bundle/Message-Integrity.ps1']) {
     patch(files,file,closure,helpers+closure)
     patch(files,file,legacy,retired+legacy)
+    checkRetirementCoverage(integrity,files[file].toString())
   }
   const first = "    if (!$Record) { return 'MissingTarget' }"
   const noReplay = part(source('../low-token/Common.ps1'),first,'    if ($MessageId -and $Record.message_id')
@@ -184,4 +201,4 @@ function buildPickupReview() {
     baseline,guards:6,enabled:false,approved:false,deployable:false}}
 }
 if (require.main === module) console.log(JSON.stringify(buildPickupReview().summary))
-module.exports = {buildPickupReview}
+module.exports = {buildPickupReview,checkRetirementCoverage}

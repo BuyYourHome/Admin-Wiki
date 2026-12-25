@@ -2,7 +2,7 @@
 // Parse inert output over stdin. No release files or operational entry points.
 const assert = require('node:assert/strict')
 const {spawnSync} = require('node:child_process')
-const {buildPickupReview} = require('../release/build-pickup.cjs')
+const {buildPickupReview,checkRetirementCoverage} = require('../release/build-pickup.cjs')
 const {buildReview, inventory} = require('../release/build.cjs')
 const {files, owners, summary} = buildPickupReview()
 const again = buildPickupReview()
@@ -30,6 +30,19 @@ assert.match(files['low-token/Invoke-LowTokenWorkerHidden.vbs'].toString(),/^Opt
 assert.equal(guarded.length+2,summary.guards)
 assert.deepEqual(files['low-token/Common.ps1'],files['manager-bundle/low-token/Common.ps1'])
 assert.deepEqual(files['Message-Integrity.ps1'],files['manager-bundle/Message-Integrity.ps1'])
+// Exercise the September preview's two integration points in memory. It
+// must never promote only the notice veto or only the closure recognizer.
+const integrity = owners['Message-Integrity.ps1'].toString()
+const guard = 'function Test-PrRetiredNotice($Id,$Dispatch,$Attempt) {'
+const firstRetirement = "    if($c.disposition -ceq 'DocScanWakeRetired'){"
+const withSeptember = integrity.replace(guard,guard+'\n    if(Test-PrSeptemberIdentity $Id $Dispatch){return $true}')
+const withClosure = withSeptember.replace(firstRetirement,
+  "    if($c.disposition -ceq 'SeptemberRouteSuperseded'){return Test-PrSeptemberClosure $Record}\n"+firstRetirement)
+for (const file of ['Message-Integrity.ps1','manager-bundle/Message-Integrity.ps1']) {
+  const bundled = files[file].toString()
+  assert.throws(()=>checkRetirementCoverage(withSeptember,bundled),/Unbundled retirement helper Test-PrSeptemberIdentity/)
+  assert.throws(()=>checkRetirementCoverage(withClosure,bundled),/Unbundled retirement check/)
+}
 const holdPin='A597491A5F871B70418B7CC04925310894D0B6587025DF3A4355E2786A5BB5E6'
 assert.equal(require('node:crypto').createHash('sha256').update('{"schema_version":1,"holds":[]}').digest('hex'),holdPin.toLowerCase())
 assert.equal(summary.baseline.hold,holdPin)
