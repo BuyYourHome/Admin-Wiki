@@ -71,6 +71,7 @@ $files = @(
     'tools/pr-messaging/release/InvoiceEntryCommand.ps1'
     'tools/pr-messaging/release/InvoiceEntryDesktop.ps1'
     'tools/pr-messaging/release/InvoiceEntryOwner.ps1'
+    'tools/pr-messaging/release/invoice-entry-turn.cjs'
     'tools/pr-messaging/release/invoice-entry-schedule.md'
     'skills/invoice-entry/scripts/Get-InvoiceEntryQueueDrain.ps1'
     'skills/invoice-entry/scripts/Test-InvoiceEntryRunClosure.ps1'

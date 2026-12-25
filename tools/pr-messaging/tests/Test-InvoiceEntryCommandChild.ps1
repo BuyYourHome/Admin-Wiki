@@ -51,6 +51,12 @@ try {
     $selection=[pscustomobject]@{
         kind='Queued';binding=@{MessageId='fixture';DispatchId='fixture';ExpectedHash='test'}
     }
+    # Test the individual manager transitions and the intervening live
+    # boundary. The parent integration enforces separate command identities.
+    $received=Start-IeReviewedItem $selection $origin
+    if ($received.state -cne 'Accepted' -or $script:starts) { throw 'Receipt must stop before processing' }
+    $selection.kind='Accepted'
+    $selection | Add-Member -NotePropertyName record -NotePropertyValue $received
     $result=Start-IeReviewedItem $selection $origin
     $stage=3
     Assert-IeCurrentOrigin $origin

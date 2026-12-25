@@ -190,6 +190,7 @@ function ConvertTo-IeTurnObservation($Evidence) {
     if (!$calls.Add($call.tool_use_id) -or !$calls.Add($list.tool_use_id)) { throw 'Repeated Desktop call' }
     $cursor = $null
     $initiator = $null
+    $previous = $null
     $firstPage = $true
     foreach ($read in $evidence.reads) {
         Assert-IeHookScope $read PostToolUse mcp__codex_app__read_thread $thread $turn
@@ -214,6 +215,13 @@ function ConvertTo-IeTurnObservation($Evidence) {
             $q.itemLimit -ne 1 -or $part.items.Count -ne 1 -or
             $null -ne $part.nextItemCursor -or $part.items[0].name -cne 'automation_run' -or
             $part.items[0].namespace -cne 'agent')) { throw 'Unexpected Desktop output' }
+        # Pages arrive newest first, items within one page oldest first.
+        # Only the most recent shell command can prove the prior handoff.
+        # Never fall back past an intervening failed or unfinished command.
+        if (!$previous) {
+            $prior = @($part.items | Where-Object { $_.type -ieq 'commandExecution' })
+            if ($prior.Count) { $previous=$prior[-1] }
+        }
         foreach ($item in $part.items) {
             $namedHeartbeat = $item.name -ceq 'automation_run' -and $item.namespace -ceq 'agent'
             if ($item.id -isnot [string] -or !$item.id -or !$ids.Add($item.id) -or
@@ -248,8 +256,16 @@ function ConvertTo-IeTurnObservation($Evidence) {
         $metadata=Read-IeHeartbeat $initiator
         $eventType='automation_run'
     }
+    $completed = $null
+    if ($previous -and $previous.type -ceq 'commandExecution' -and $previous.id -cne $call.tool_use_id -and
+        $previous.status -is [string] -and $previous.status -ceq 'completed' -and
+        $previous.cwd -is [string] -and $previous.cwd -ieq 'C:\Codex\Wiki Files' -and
+        ($previous.exitCode -is [int] -or $previous.exitCode -is [long]) -and $previous.exitCode -eq 0) {
+        $completed=Get-IeDigest $previous.id
+    }
     [pscustomobject]@{
         command_id=$call.tool_use_id;thread=$thread;turn=$turn;project=$project;status='inProgress';event=$eventType
+        previous_success=$completed
         automation_id=$metadata.automation_id;current_time_iso=$metadata.current_time_iso;due_utc=$null
     }
 }

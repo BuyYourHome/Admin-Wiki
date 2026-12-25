@@ -75,6 +75,10 @@ function Read-IeState($Directory) {
     if ($owner -and $owner.PSObject.Properties.Name -contains 'previous_keys' -and
         ($owner.previous_keys -isnot [array] -or !$owner.previous_keys.Count -or
          @($owner.previous_keys -cnotmatch '^[0-9A-F]{64}\z').Count)) { throw 'Invalid previous owner keys' }
+    if ($owner -and ($owner.PSObject.Properties.Name -contains 'receipt_command' -or
+        $owner.PSObject.Properties.Name -contains 'receipt_item') -and
+        ($owner.receipt_command -isnot [string] -or $owner.receipt_command -cnotmatch '^[0-9A-F]{64}\z' -or
+         $owner.receipt_item -isnot [string] -or $owner.receipt_item -cnotmatch '^[0-9A-F]{64}\z')) { throw 'Invalid receipt binding' }
     foreach ($item in (@($state.protected) + @($owner))) {
         if ($null -eq $item) { continue }
         if ($item.reference -cnotmatch '^[a-f0-9]{32}\z' -or $item.keys -isnot [array] -or !$item.keys.Count -or
@@ -200,7 +204,7 @@ function Invoke-IeGuard {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$Directory,
-        [Parameter(Mandatory)][ValidateSet('Reserve','Bind','Check','Enter','Begin','Boundary','ReleaseReview','Checkpoint','Next','Continue','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('Reserve','Bind','Check','Enter','Begin','Receipt','Boundary','ReleaseReview','Checkpoint','Next','Continue','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
         [ValidateSet('Direct','Scheduled')][string]$Mode,
         [string]$SlotUtc,
         [Nullable[DateTimeOffset]]$Invoked,
@@ -208,6 +212,8 @@ function Invoke-IeGuard {
         [string]$Token,
         [string]$Evidence,
         [string]$TurnId,
+        [string]$AcceptedMessageId,
+        [string]$PreviousSuccess,
         [string]$EventBinding,
         [ValidateSet('Scanning','Review','InFlight')][string]$ExpectedPhase,
         [string]$Reference,
@@ -315,12 +321,35 @@ function Invoke-IeGuard {
                 }
             }
             if ($ExpectedPhase -and $ExpectedPhase -cne $active.phase) { throw 'Unexpected owner phase' }
+            if ($Action -in 'Check','Begin' -and ($active.receipt_item -or $AcceptedMessageId)) {
+                if (!$AcceptedMessageId -or (Get-IeDigest $AcceptedMessageId) -cne $active.receipt_item -or
+                    $PreviousSuccess -cne $active.receipt_command -or
+                    !$env:CODEX_TOOL_CALL_ID -or (Get-IeDigest $env:CODEX_TOOL_CALL_ID) -ceq $active.receipt_command) {
+                    throw 'Expected the same receipt in a fresh command'
+                }
+            }
             if ($Mode -and $Mode -cne $active.mode) { throw 'Wrong turn type' }
             if ($Mode -ceq 'Scheduled' -and (!$SlotUtc -or
                 $SlotUtc -cne [DateTimeOffset]::new([long]$active.slot_ticks,[TimeSpan]::Zero).ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture))) {
                 throw 'Wrong scheduled opportunity'
             }
-            if ($Action -eq 'Boundary') {
+            if ($Action -eq 'Receipt') {
+                # A verified receipt ends this command's authority. Keep the
+                # same owner and opportunity, rotate the decision and token.
+                $keys = @(Get-IeGuardKeys $WorkKeys)
+                if ($active.phase -cne 'InFlight' -or $active.receipt_command -or !$TurnId -or
+                    !$env:CODEX_TOOL_CALL_ID -or !$AcceptedMessageId -or
+                    (Get-IeDigest "message/$($AcceptedMessageId.ToLowerInvariant())") -cnotin $active.keys -or
+                    $Evidence -cnotmatch '^[a-f0-9]{64}\z') { throw 'Missing verified receipt binding' }
+                $state.last_checkpoint=@{reference=$active.reference;action='Receipt';evidence=$Evidence}
+                $state.owner=$null
+                if (Test-IeReviewCurrent $active $now) {
+                    $reply=Enter-IeItem $state $active.mode $active.slot_ticks $keys $active.previous_keys
+                    if ($reply.status -cne 'Acquired') { throw 'Receipt review protected' }
+                    Add-Member -InputObject $state.owner -NotePropertyName receipt_command -NotePropertyValue (Get-IeDigest $env:CODEX_TOOL_CALL_ID)
+                    Add-Member -InputObject $state.owner -NotePropertyName receipt_item -NotePropertyValue (Get-IeDigest $AcceptedMessageId)
+                } else { $reply=[pscustomobject]@{status='Yielded'} }
+            } elseif ($Action -eq 'Boundary') {
                 # The caller must already have verified the exact record at a
                 # known safe stopping point. This cannot resolve a lost reply.
                 if ($active.phase -cne 'InFlight' -or $Evidence -cnotmatch '^[a-fA-F0-9]{64}\z') {

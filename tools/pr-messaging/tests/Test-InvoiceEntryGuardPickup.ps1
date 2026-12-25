@@ -118,6 +118,7 @@ try {
     $script:fixtureEvidence = $evidence
     $script:fixtureQueue = $local
     $script:fixtureReads = 0
+    $script:fixturePlans = 0
     $script:fixtureAccepts = 0
     $script:fixtureStarts = 0
     $script:loseReply = $false
@@ -169,6 +170,17 @@ try {
             if ($f.automation_id) { $initial.automation_id=$f.automation_id }
         }
         $part = @{id=$f.turn;status=$f.status;items=@($initial,@{id='other';type='reasoning'})}
+        if ($script:previousCommand) {
+            $prior=@{type='commandExecution';id=$script:previousCommand;cwd='C:\Codex\Wiki Files';status='completed';exitCode=0}
+            if ($script:inject -ceq 'prior-incomplete') { $prior.status='inProgress' }
+            if ($script:inject -ceq 'prior-failed') { $prior.exitCode=1 }
+            if ($script:inject -ceq 'prior-no-exit') { $prior.Remove('exitCode') }
+            if ($script:inject -ceq 'prior-other-path') { $prior.cwd='C:\Other' }
+            $part.items+=@($prior)
+            if ($script:inject -ceq 'prior-intervening') {
+                $part.items+=@(@{type='commandExecution';id='intervening';cwd=$prior.cwd;status='completed';exitCode=1})
+            }
+        }
         $result = @{
             schemaVersion=1;thread=($room+@{status=@{type='active'}})
             page=@{order='newest_first'};turns=@($part)
@@ -254,7 +266,15 @@ try {
     function Invoke-IeManager($Action,$Arguments) {
         $evidence = $script:fixtureEvidence
         $localQueue = $script:fixtureQueue
-        if ($Action -eq 'ReviewPickup') { return Read-Plan $ie $Arguments.BlockingMessageId }
+        if ($Action -eq 'ReviewPickup') {
+            $script:fixturePlans++
+            $view=Read-Plan $ie $Arguments.BlockingMessageId
+            if ($script:inject -ceq 'plan-drift') { $view.next_for_review.version='0'*64 }
+            if ($script:inject -ceq 'plan-parent') { $view.next_for_review.parent_message_id='unrelated-parent' }
+            if ($script:inject -ceq 'plan-evidence') { $view.evidence='invalid' }
+            if ($script:inject -ceq 'plan-room') { $view.room='Other' }
+            return $view
+        }
         if ($Action -eq 'AcceptPickup') {
             $script:fixtureAccepts++
             $view = Read-Plan $ie $Arguments.BlockingMessageId
@@ -528,10 +548,26 @@ try {
     Assert-Case (!$fixtureAccepts -and !$fixtureStarts -and (Invoke-IeGuard $guard Inspect).phase -ceq 'Review') 'turn change preserved review without receipt'
     $script:inject=''
     $script:originFixture=$direct
-    $queued = Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed
+    $receipt = Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed
+    Assert-Case ($receipt.status -ceq 'ReceiptVerified' -and $receipt.token -cne $three.token -and
+        $fixtureAccepts -eq 1 -and !$fixtureStarts -and !$receipt.business_action_performed) 'receipt ends command before processing'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed } 'Wrong owner token'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed } 'fresh command'
+    $previousCommand=$env:CODEX_TOOL_CALL_ID
+    $env:CODEX_TOOL_CALL_ID='fixture-after-receipt'
+    $noReads=$fixtureReads
+    foreach ($priorFault in 'prior-failed','prior-incomplete','prior-no-exit','prior-other-path','prior-intervening') {
+        $script:inject=$priorFault
+        Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed } 'fresh command'
+    }
+    $script:inject=''
+    Assert-Case ($fixtureReads -eq $noReads -and !$fixtureStarts) 'missing completion proof stops before another queue read'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -EvidenceReviewed } 'same receipt'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId 'wrong-message' -EvidenceReviewed } 'same receipt'
+    $queued = Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed
     Assert-Case ($queued.status -ceq 'InFlight' -and $fixtureAccepts -eq 1 -and $fixtureStarts -eq 1) 'queued item accepted and started once'
-    Assert-Stopped { Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed } 'Unexpected review phase'
-    Assert-Case ((Invoke-IeOwner Checkpoint -Token $three.token -Evidence $queued.version).status -ceq 'Released') 'release after verified processing'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed } 'Unexpected review phase'
+    Assert-Case ((Invoke-IeOwner Checkpoint -Token $receipt.token -Evidence $queued.version).status -ceq 'Released') 'release after verified processing'
 
     $script:originFixture = $timer
     $timer.current_time_iso='2027-01-04T16:00:00Z'
@@ -689,6 +725,47 @@ try {
         $paused.version -ceq (Get-LtVersion $kept) -and !$paused.business_action_performed -and
         $fixtureAccepts -eq ($beforeAccepts+1) -and $fixtureStarts -eq ($beforeStarts+1) -and
         (Invoke-IeGuard $guard Inspect).status -ceq 'Idle') 'resume once and yield on expiry before business work'
+
+    # Clean guard in the same isolated fixture. Previous isolated items are
+    # explicitly blocked here. Neither production state nor its holds are used.
+    $cleanGuard=Join-Path $fixture 'clean'
+    $null=New-Item -ItemType Directory -Path $cleanGuard
+    $script:fixtureGuard=$cleanGuard
+    Initialize-IeGuard $cleanGuard
+    $timer.turn=[guid]::NewGuid().ToString()
+    $timer.current_time_iso='2027-07-04T12:45:01Z'
+    $script:clock=[DateTimeOffset]$timer.current_time_iso
+    $blocked=@('first-pending','eligible-after-wait','reply-lost','fixture-invoice','next-independent','pending-owner-decision')
+    $null=New-Request 'single-intake' 'single-source'
+    $count=$fixtureReads
+    $plans=$fixturePlans
+    $beforeAccepts=$fixtureAccepts
+    $beforeStarts=$fixtureStarts
+    $script:inject=''
+    $plain=Invoke-IeOwner Review -BlockingMessageId $blocked
+    Assert-Case ($plain.message_id -ceq 'single-intake' -and $fixtureReads -eq $count -and
+        $fixturePlans -eq ($plans+1)) 'one canonical review with no redundant inventory'
+    foreach ($fault in 'plan-evidence','plan-room','plan-parent','plan-drift') {
+        $script:inject=$fault
+        $expectedError=if ($fault -cin 'plan-room','plan-evidence') { 'Incomplete pickup review' } else { 'Changed queue selection' }
+        Assert-Stopped { Invoke-IeOwner Begin -Token $plain.token -EvidenceReviewed -BlockingMessageId $blocked } $expectedError
+    }
+    $script:inject=''
+    $plans=$fixturePlans
+    $step=Invoke-IeOwner Begin -Token $plain.token -EvidenceReviewed -BlockingMessageId $blocked
+    Assert-Case ($step.status -ceq 'ReceiptVerified' -and $fixtureAccepts -eq ($beforeAccepts+1) -and
+        $fixtureStarts -eq $beforeStarts -and $fixturePlans -eq ($plans+1) -and
+        $fixtureReads -eq $count) 'one recheck and one locked acceptance with no owner rescan'
+    $null=New-Request 'new-arrival' 'other-source'
+    $previousCommand=$env:CODEX_TOOL_CALL_ID
+    $env:CODEX_TOOL_CALL_ID='fixture-next-command'
+    $run=Invoke-IeOwner Begin -Token $step.token -AcceptedMessageId $step.message_id -BlockingMessageId $blocked -EvidenceReviewed
+    $fresh=Invoke-IeManager Get @{MessageId='new-arrival'}
+    Assert-Case ($run.status -ceq 'InFlight' -and $run.message_id -ceq 'single-intake' -and
+        $fixtureAccepts -eq ($beforeAccepts+1) -and $fixtureStarts -eq ($beforeStarts+1) -and
+        $fresh.state -ceq 'Queued' -and !$fresh.receipt) 'new arrival cannot replace the verified receipt'
+    $null=Invoke-IeOwner Checkpoint -Token $step.token -Evidence $run.version
+    $script:fixtureGuard=$guard
     # Revocation after a receipt must leave that exact attempt for inspection.
     $script:originFixture=$direct
     $script:loseReply=$false

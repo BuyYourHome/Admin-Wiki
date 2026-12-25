@@ -40,7 +40,7 @@ function Get-IeTurnOrigin {
         if ($null -ne $turn.automation_id -or $null -ne $turn.due_utc -or $null -ne $turn.current_time_iso) {
             throw 'Ambiguous direct turn'
         }
-        return [pscustomobject]@{mode='Direct';turn=$turn.turn;thread=$turn.thread}
+        return [pscustomobject]@{mode='Direct';turn=$turn.turn;thread=$turn.thread;previous_success=$turn.previous_success}
     }
     if ($turn.event -cne 'automation_run') { throw 'Unrecognized initiating event' }
     $binding = Get-IeScheduleBinding
@@ -52,6 +52,7 @@ function Get-IeTurnOrigin {
         throw 'Unbound or unexpected Invoice Entry schedule'
     }
     $decision = [ordered]@{mode='Scheduled';turn=$turn.turn;thread=$turn.thread;slot_utc=$null;invoked=$null}
+    $decision.previous_success=$turn.previous_success
     # The event's invocation fixes one window even if the helper runs later.
     # A due time alone cannot identify when this turn actually started.
     if ($null -eq $turn.current_time_iso) { return [pscustomobject]$decision }
@@ -71,7 +72,8 @@ function Get-IeTurnOrigin {
 function Assert-IeCurrentOrigin($Expected) {
     $current = Get-IeTurnOrigin
     if ($current.mode -cne $Expected.mode -or $current.thread -cne $Expected.thread -or
-        $current.turn -cne $Expected.turn -or $current.event_binding -cne $Expected.event_binding) {
+        $current.turn -cne $Expected.turn -or $current.event_binding -cne $Expected.event_binding -or
+        $current.previous_success -cne $Expected.previous_success) {
         throw 'Invoice Entry turn changed during review'
     }
 }
@@ -140,7 +142,30 @@ function Get-IeDirectKeys([string[]]$Keys) {
     Get-IeGuardKeys $Keys
 }
 
-function Read-IeSelection($Directory,[string[]]$Blocked,[string[]]$DirectKeys) {
+function Read-IePickupPlan([string[]]$Excluded) {
+    $plan = Invoke-IeManager ReviewPickup @{BlockingMessageId=$Excluded}
+    if ($plan -isnot [pscustomobject] -or $plan.review_only -isnot [bool] -or !$plan.review_only -or
+        $plan.room -isnot [string] -or $plan.room -cne 'Invoice Entry' -or $plan.protected -isnot [array] -or
+        $plan.evidence -isnot [string] -or $plan.evidence -cnotmatch '^[A-F0-9]{64}\z' -or
+        ($plan.candidates -isnot [long] -and $plan.candidates -isnot [int]) -or $plan.candidates -lt 0 -or
+        [bool]$plan.next_for_review -ne ($plan.candidates -gt 0)) { throw 'Incomplete pickup review' }
+    $plan
+}
+
+function Read-IeSelection($Directory,[string[]]$Blocked,[string[]]$DirectKeys,[string]$AcceptedMessageId) {
+    # ReviewPickup already checks the complete inventory, pinned local evidence,
+    # holds and duplicates. Only expand aliases or rank resumptions if needed.
+    $plan = $null
+    if (!$DirectKeys.Count -and !$AcceptedMessageId) {
+        $snapshot = Invoke-IeGuard -Directory $Directory -Action Snapshot
+        if ($snapshot.status -cne 'Snapshot' -or $snapshot.keys -isnot [array]) { throw 'Owner state unavailable' }
+        if (!$snapshot.keys.Count) {
+            $plan = Read-IePickupPlan $Blocked
+            if ($plan.next_for_review) {
+                return Read-IeExactSelection -Plan $plan -Next $plan.next_for_review -Excluded $Blocked
+            }
+        }
+    }
     $local = Get-PrRecipientEvidence
     $rows = @(Read-IeInventory)
     $excluded = @($Blocked) + @(Get-IeGuardExclusions -Directory $Directory -Records $rows)
@@ -186,12 +211,17 @@ function Read-IeSelection($Directory,[string[]]$Blocked,[string[]]$DirectKeys) {
             }
         } catch { $resumeBlocks += $row.message_id }
     }
-    $plan = Invoke-IeManager ReviewPickup @{BlockingMessageId=$excluded}
-    if ($plan.review_only -isnot [bool] -or !$plan.review_only -or $plan.room -cne 'Invoice Entry' -or
-        $plan.evidence -cne $local.Digest -or $plan.protected -isnot [array] -or
-        $plan.candidates -isnot [long] -and $plan.candidates -isnot [int] -or $plan.candidates -lt 0 -or
-        [bool]$plan.next_for_review -ne ($plan.candidates -gt 0)) { throw 'Incomplete pickup review' }
+    if (!$plan -or $excluded.Count -ne $Blocked.Count) { $plan = Read-IePickupPlan $excluded }
+    if ($plan.evidence -cne $local.Digest) { throw 'Changed local pickup evidence' }
     $next = $plan.next_for_review
+    if ($AcceptedMessageId) {
+        # Keep every row in the duplicate index. A new arrival must not
+        # substitute for the one exact receipt this token can resume.
+        $resumeBlocks += @($rows | Where-Object {
+            $_.state -cin 'Accepted','Processing' -and $_.message_id -cne $AcceptedMessageId
+        } | ForEach-Object { $_.message_id })
+        $next = $null
+    }
     if (!$next) {
         $work = Get-PrWorkPlan -Records $rows -ProjectRoom 'Invoice Entry' -Machine OFFICEASSIST -TaskId $env:CODEX_THREAD_ID -BlockingMessageId $resumeBlocks
         $next = $work.next_for_review
@@ -199,24 +229,36 @@ function Read-IeSelection($Directory,[string[]]$Blocked,[string[]]$DirectKeys) {
             return [pscustomobject]@{status='NoSelection';evidence=$plan.evidence;protected=$plan.protected.Count;set_aside=$work.deferred_or_protected.Count}
         }
     }
+    if ($AcceptedMessageId -and ($next.message_id -cne $AcceptedMessageId -or $next.state -cne 'Accepted')) {
+        throw 'Receipt no longer eligible'
+    }
+    Read-IeExactSelection $plan $next $excluded $byId $held $resumeBlocks -Resume:([bool]$AcceptedMessageId -or !$plan.next_for_review)
+}
+
+function Read-IeExactSelection($Plan,$Next,[string[]]$Excluded,$ById,$Held,$ResumeBlocks,[switch]$Resume) {
+    if ($next -isnot [pscustomobject] -or $next.message_id -isnot [string] -or
+        $next.message_id -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{2,127}\z' -or
+        $next.message_id -in $excluded -or ($Resume -and !$byId)) { throw 'Invalid pickup candidate' }
     $r = Invoke-IeManager Get @{MessageId=$next.message_id}
-    if (!(Test-IeRoute $r) -or $r.message_id -cne $next.message_id -or !$byId[$r.message_id] -or
-        (Get-LtVersion $r) -cne (Get-LtVersion $byId[$r.message_id]) -or
+    if ($r -isnot [pscustomobject] -or !(Test-IeRoute $r) -or $r.message_id -cne $next.message_id -or
+        ($byId -and (!$byId[$r.message_id] -or (Get-LtVersion $r) -cne (Get-LtVersion $byId[$r.message_id]))) -or
         !(Test-PrMessageHashValid $r) -or !(Test-PrPickupAuthority $r)) { throw 'Changed owner record' }
     $parentVersion = ''
     if ($r.parent_message_id) {
         $parent = Invoke-IeManager Get @{MessageId=$r.parent_message_id}
         $parentVersion = Get-LtVersion $parent
-        if (!$byId[$r.parent_message_id] -or $parentVersion -cne (Get-LtVersion $byId[$r.parent_message_id]) -or
-            $r.parent_message_id -in ($held + $excluded) -or !(Test-PrMessageHashValid $parent)) { throw 'Changed owner dependency' }
+        if ($parent -isnot [pscustomobject] -or $parent.message_id -cne $r.parent_message_id -or
+            ($byId -and (!$byId[$r.parent_message_id] -or $parentVersion -cne (Get-LtVersion $byId[$r.parent_message_id]))) -or
+            $r.parent_message_id -in (@($held) + @($excluded)) -or !(Test-PrMessageHashValid $parent)) { throw 'Changed owner dependency' }
     }
     $binding = @{
         MessageId=$r.message_id; DispatchId=$r.dispatch_id; ExpectedHash=$r.payload_hash
         ExpectedVersion=(Get-LtVersion $r); ExpectedConfigHash=$plan.evidence
         ExpectedRecordVersion=$parentVersion; BlockingMessageId=$excluded
     }
-    if ($plan.next_for_review) {
-        if ($r.state -cne 'Queued' -or $next.version -cne $binding.ExpectedVersion -or
+    if (!$Resume) {
+        if ($r.state -cne 'Queued' -or $next.version -isnot [string] -or $next.version -cne $binding.ExpectedVersion -or
+            $next.message_type -cne $r.message_type -or [string]$next.parent_message_id -cne [string]$r.parent_message_id -or
             $r.dispatch_id -cne $next.dispatch_id -or $r.payload_hash -cne $next.payload_hash -or
             "$($next.parent_version)" -cne "$parentVersion") { throw 'Changed queue selection' }
     } elseif ($next.state -cne $r.state -or $r.message_id -in $resumeBlocks -or
@@ -267,6 +309,7 @@ function Start-IeReviewedItem($Item,$Origin,$Guard,[string]$Token) {
             $confirmation.version -cne (Get-LtVersion $r) -or
             (Get-LtVersion $confirmation.receipt) -cne (Get-LtVersion $r.receipt) -or
             !(Test-PrPickupParent $r) -or !(Test-LtAcceptedNotification $r)) { throw 'Reconcile exact receipt' }
+        return $r
     }
     if ($r.state -ceq 'Accepted') {
         Assert-IeCurrentOrigin $Origin
@@ -294,6 +337,7 @@ function Invoke-IeOwner {
     param(
         [Parameter(Mandatory)][ValidateSet('Review','Begin','Cancel','Skip','Checkpoint','Continue','Isolate')][string]$Action,
         [string[]]$DirectKeys, [string[]]$BlockingMessageId=@(), [string]$Token, [string]$Evidence,
+        [string]$AcceptedMessageId,
         [switch]$EvidenceReviewed
     )
     $ErrorActionPreference = 'Stop'
@@ -305,8 +349,10 @@ function Invoke-IeOwner {
     if ($Action -ceq 'Review' -and $Token) { throw 'Finish or cancel the original review first' }
     if ($Action -cne 'Review' -and !$Token) { throw 'Expected original token' }
     if ($Action -ceq 'Begin' -and !$EvidenceReviewed) { throw 'Missing owner review' }
+    if ($AcceptedMessageId -and ($Action -cne 'Begin' -or $DirectKeys.Count)) { throw 'Unexpected receipt continuation' }
     Assert-PrPickupOwner 'Invoice Entry' $origin.thread $env:COMPUTERNAME
     $guard = @{Directory=(Get-IeOwnerDirectory); Mode=$origin.mode; SlotUtc=$origin.slot_utc; TurnId=$origin.turn}
+    if ($origin.previous_success) { $guard.PreviousSuccess=$origin.previous_success }
     if ($origin.mode -ceq 'Scheduled') { $guard.EventBinding=$origin.event_binding }
     if ($null -ne $origin.invoked) { $guard.Invoked=$origin.invoked }
     if ($Action -cin 'Checkpoint','Isolate','Cancel') {
@@ -321,7 +367,7 @@ function Invoke-IeOwner {
     } elseif ($Action -ceq 'Review') {
         $scan = Invoke-IeGuard @guard -Action Reserve
     } else {
-        $check = Invoke-IeGuard @guard -Action Check -Token $Token
+        $check = Invoke-IeGuard @guard -Action Check -Token $Token -AcceptedMessageId $AcceptedMessageId
         if ($check.status -cne 'Current') { return $check }
     }
     if ($Action -cne 'Begin' -and $scan.status -cne 'Reserved') { return $scan }
@@ -329,7 +375,7 @@ function Invoke-IeOwner {
     # Only the read-only scan may be discarded on failure. Once Begin is
     # attempted, never release ownership on an exception or uncertain reply.
     try {
-        $selection = Read-IeSelection $guard.Directory $BlockingMessageId $DirectKeys
+        $selection = Read-IeSelection $guard.Directory $BlockingMessageId $DirectKeys $AcceptedMessageId
         # The queue read can take time. Recheck outside both locks before
         # binding a selection or advancing an existing review to InFlight.
         Assert-IeCurrentOrigin $origin
@@ -365,11 +411,26 @@ function Invoke-IeOwner {
             parent_version=$selection.binding.ExpectedRecordVersion; evidence=$selection.evidence
         }
     }
-    $begin = Invoke-IeGuard @guard -Action Begin -Token $Token -WorkKeys $keys
+    $begin = Invoke-IeGuard @guard -Action Begin -Token $Token -WorkKeys $keys -AcceptedMessageId $AcceptedMessageId
     if ($begin.status -cne 'Started') { return $begin }
     $current = Start-IeReviewedItem $selection $origin $guard $Token
     if ($current.status -ceq 'Yielded') { return $current }
     Assert-IeCurrentOrigin $origin
+    if ($selection.kind -ceq 'Queued') {
+        if ($current.state -cne 'Accepted') { throw 'Expected receipt checkpoint' }
+        $version=Get-LtVersion $current
+        $selection.kind='Accepted'
+        $selection.binding.ExpectedVersion=$version
+        $selection.keys=@(Get-IeRecordKeys $current)
+        $acceptedKeys=@(Get-IeBindingKeys $selection $BlockingMessageId)
+        $next=Invoke-IeGuard @guard -Action Receipt -Token $Token -ExpectedPhase InFlight -Evidence $version -WorkKeys $acceptedKeys -AcceptedMessageId $current.message_id
+        if ($next.status -cnotin 'Acquired','Yielded') { throw 'Reconcile recorded receipt before continuing' }
+        return [pscustomobject]@{
+            status=if ($next.status -ceq 'Acquired') { 'ReceiptVerified' } else { 'Yielded' }
+            token=$next.token; reference=$next.reference; message_id=$current.message_id
+            state='Accepted'; version=$version; business_action_performed=$false
+        }
+    }
     if ($current) {
         $stop=Test-IeWorkBoundary $guard $Token $current
         if ($stop) { return $stop }

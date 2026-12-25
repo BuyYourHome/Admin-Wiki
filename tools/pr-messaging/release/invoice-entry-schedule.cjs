@@ -43,7 +43,7 @@ function readPrompt() {
   if (blocks.length !== 1) throw Error('Expected one prompt')
   const prompt = blocks[0][1]
   for (const key of [host,owner,source,'recipient-operations.md','ReviewPickup','AcceptPickup','StartProcessing',
-    'Capital One','Doc Scan','Get-PrWorkPlan','InvoiceEntryOwner.ps1','Invoke-IeOwner',
+    'Capital One','Doc Scan','Get-PrWorkPlan','InvoiceEntryOwner.ps1','Invoke-IeOwner','ReceiptVerified','-AcceptedMessageId',
     'automation_run','output.text','automation_id','current_time_iso','InvocationWindow','first five minutes','before 11:01 PM Eastern',
     'before queue access','SkipSlot','InFlight','Isolate']) {
     if (!prompt.includes(key)) throw Error('Incomplete prompt: '+key)
