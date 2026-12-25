@@ -152,7 +152,7 @@ function Get-PrPickupReason($r,$ById,$Held,$Blocks,$Conflicts) {
 function Get-PrPickupPlan {
     param([object[]]$Records, [string]$Room, $Evidence, [string[]]$Blocked = @())
     $rooms = Get-PrPickupRooms
-    if ($Room -cnotin $rooms.Keys -or !$Evidence.Digest -or !$Evidence.Holds) { throw 'Incomplete pickup evidence' }
+    if ($Room -cnotin $rooms.Keys -or !$Evidence.Digest -or $Evidence.Holds -isnot [array]) { throw 'Incomplete pickup evidence' }
     $other = if ($Room -ceq 'Invoice Entry') { 'Email Monitor' } else { 'Invoice Entry' }
     $byId = @{}
     $keys = [hashtable]::new([StringComparer]::Ordinal)
