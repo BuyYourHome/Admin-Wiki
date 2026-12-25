@@ -31,6 +31,7 @@ $ie = 'Invoice Entry'
 $em = 'Email Monitor'
 $oldMachine = $env:COMPUTERNAME
 $oldThread = $env:CODEX_THREAD_ID
+$oldCall = $env:CODEX_TOOL_CALL_ID
 function Get-IeUtcNow { $script:clock }
 $script:clock = [DateTimeOffset]'2027-01-04T14:59:00Z'
 $null = New-Item -ItemType Directory -Path $fixture
@@ -131,7 +132,66 @@ try {
         event='automation_run';status='inProgress';thread=$rooms[$ie];project=$direct.project
         turn=[guid]::NewGuid().ToString();due_utc=$null;automation_id='offline-ie';current_time_iso=$null
     }
-    function Read-IeDesktopTurn { $script:originFixture }
+    # Simulate the host boundary only. Exercise the real result decoder and
+    # owner checks on both routes, including the command correlation.
+    function New-IeTestHook($Tool,$Id,$InputFields,$Body) {
+        $event = [pscustomobject]@{
+            hook_event_name='PostToolUse';session_id=$script:originFixture.thread
+            turn_id=$script:originFixture.turn;cwd='C:\Codex\Wiki Files'
+            tool_name=$Tool;tool_use_id=$Id;tool_input=[pscustomobject]$InputFields
+        }
+        if ($Tool -ceq 'Bash') { $event.hook_event_name='PreToolUse' }
+        else {
+            $event | Add-Member -NotePropertyName tool_response -NotePropertyValue ([pscustomobject]@{
+                isError=$false
+                content=@([pscustomobject]@{type='text';text=(ConvertTo-Json -InputObject $Body -Compress -Depth 12)})
+            })
+        }
+        $event
+    }
+    $script:inject = ''
+    $env:CODEX_TOOL_CALL_ID = 'fixture-command'
+    function Read-IeHostEvidence {
+        $f = $script:originFixture
+        $room = @{id=$f.thread;hostId='local';kind='codex';cwd='C:\Codex\Wiki Files'}
+        $listed = $room + @{projectId=$f.project;status='active'}
+        $readArgs = @{hostId='local';threadId=$f.thread;includeOutputs=$false;includeTurns=$true;turnLimit=1}
+        $listArgs = @{hostId='local';mode='history';source='codex';archived=$false}
+        $initial = @{
+            id='trigger';type=$f.event;automation_id=$f.automation_id;current_time_iso=$f.current_time_iso
+            due_utc=$f.due_utc;content=@(@{type='text';text='untrusted fixture text'})
+        }
+        $part = @{id=$f.turn;status=$f.status;items=@($initial,@{id='other';type='reasoning'})}
+        $result = @{
+            schemaVersion=1;thread=($room+@{status=@{type='active'}})
+            page=@{order='newest_first'};turns=@($part)
+        }
+        $command = New-IeTestHook Bash $env:CODEX_TOOL_CALL_ID @{} $null
+        $tail = @()
+        switch ($script:inject) {
+            'remote' { $listed.hostId='remote' }
+            'wrong-command' { $command.tool_use_id='old-command' }
+            'wrong-turn' { $part.id=[guid]::NewGuid().ToString() }
+            'wrong-project' { $listed.projectId=[guid]::NewGuid().ToString() }
+            'two-events' { $part.items+=@{id='second';type='userMessage'} }
+            'text-only' {
+                $initial.type='agentMessage'
+                $initial.content[0].text='{"type":"automation_run","automation_id":"offline-ie"}'
+            }
+            'paged' { $part.items=@($part.items[1]); $part.nextItemCursor='earlier' }
+            'gap' { $part.nextItemCursor='missing' }
+            'wrong-page' { $part.items=@($part.items[1]); $part.nextItemCursor='earlier' }
+        }
+        $list = New-IeTestHook mcp__codex_app__list_threads 'list' $listArgs @{threads=@($listed)}
+        $read = New-IeTestHook mcp__codex_app__read_thread 'read' $readArgs $result
+        if ($script:inject -ceq 'read-error') { $read.tool_response.isError=$true }
+        if ($script:inject -cin 'paged','wrong-page') {
+            $previous = @{threadId=$f.thread;turnId=$f.turn;items=@($initial);nextItemCursor=$null}
+            if ($script:inject -ceq 'wrong-page') { $previous.turnId='other' }
+            $tail = @(New-IeTestHook mcp__codex_app__read_thread 'previous' ($readArgs+@{itemCursor='earlier'}) $previous)
+        }
+        [pscustomobject]@{command=$command;listing=$list;reads=(@($read)+$tail)}
+    }
     function Get-IeScheduleBinding { $script:policyFixture }
     function Get-IeOwnerDirectory { $script:fixtureGuard }
     function Assert-IeOwnerFiles($Directory) {
@@ -140,6 +200,7 @@ try {
     function Get-PrRecipientEvidence { $script:fixtureEvidence }
     function Read-IeInventory {
         $script:fixtureReads++
+        if ($script:inject -ceq 'swap-during-read') { $script:originFixture=$script:timer }
         Get-PrPickupRecords -Root $QueuePath -Inventory (Read-PrPickupInventory)
     }
     function Invoke-IeManager($Action,$Arguments) {
@@ -166,6 +227,7 @@ try {
             $EvidenceReviewed=$Arguments.EvidenceReviewed
             $beforeWrite=Read-PrPickupInventory
             $received = Invoke-WithQueueLock { Confirm-PrPickup $view $beforeWrite }
+            if ($script:inject -ceq 'swap-after-receipt') { $script:originFixture=$script:timer }
             if ($script:loseReply) { throw 'Lost reply after receipt' }
             return $received
         }
@@ -177,13 +239,26 @@ try {
         & $manager @localQueue -Action $Action @Arguments -ActorProjectRoom $ie -ActorTaskId $rooms[$ie] | ConvertFrom-Json
     }
     $script:originFixture = $timer
+    foreach ($fault in @{
+        'wrong-command'='Wrong owner command'; 'wrong-turn'='Unverified Invoice Entry turn'
+        'remote'='Wrong Desktop room'; 'wrong-project'='Wrong Desktop project'
+        'two-events'='Ambiguous initiating event'; 'text-only'='Incomplete initiating event'
+        'gap'='Incomplete initiating event'; 'wrong-page'='Wrong turn page'; 'read-error'='Incomplete Desktop result'
+    }.GetEnumerator()) {
+        $script:inject=$fault.Key
+        Assert-Stopped { Invoke-IeOwner Review } $fault.Value
+    }
+    $script:inject=''
+    Assert-Case (!$fixtureReads -and !$fixtureAccepts -and !$fixtureStarts) 'invalid host evidence refused before queue access'
     Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot') 'no invocation time, no fallback to direct'
     $script:clock = [DateTimeOffset]'2027-01-04T15:30:01Z'
     $timer.current_time_iso='2027-01-04T15:15:00Z'
     Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and !$fixtureReads) 'skip late turn before queue access'
     $timer.current_time_iso='2027-01-04T15:30:00Z'
     Assert-Stopped { Invoke-IeOwner Review -DirectKeys 'mail/one' } 'cannot start a direct'
+    $script:inject='paged'
     $one = Invoke-IeOwner Review
+    $script:inject=''
     Assert-Case ($one.status -ceq 'Review' -and $one.message_id -ceq 'next-independent') 'scheduled review excludes isolated aliases'
     $count = $fixtureReads
     Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $count -eq $fixtureReads) 'no duplicate scan'
@@ -208,6 +283,11 @@ try {
     $script:originFixture = $direct
     $three = Invoke-IeOwner Continue -Token $two.token -Evidence $digest
     Assert-Case ($three.status -ceq 'Review' -and $three.kind -ceq 'Queued') 'fresh selection after checkpoint'
+    $script:inject='swap-during-read'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed } 'turn changed during review'
+    Assert-Case (!$fixtureAccepts -and !$fixtureStarts -and (Invoke-IeGuard $guard Inspect).phase -ceq 'Review') 'turn change preserved review without receipt'
+    $script:inject=''
+    $script:originFixture=$direct
     $queued = Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed
     Assert-Case ($queued.status -ceq 'InFlight' -and $fixtureAccepts -eq 1 -and $fixtureStarts -eq 1) 'queued item accepted and started once'
     Assert-Stopped { Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed } 'Unexpected review phase'
@@ -333,7 +413,22 @@ try {
     $summer = Invoke-IeOwner Review
     Assert-Case ($summer.status -ceq 'Review') 'summer window uses Eastern daylight time'
     $null = Invoke-IeOwner Cancel -Token $summer.token -Evidence $summer.version
+
+    # Revocation after a receipt must leave that exact attempt for inspection.
+    $script:originFixture=$direct
+    $script:loseReply=$false
+    $beforeAccepts=$fixtureAccepts
+    $beforeStarts=$fixtureStarts
+    $late=Invoke-IeOwner Review -BlockingMessageId 'pending-owner-decision'
+    Assert-Case ($late.message_id -ceq 'eligible-after-wait') 'review independent item for revocation check'
+    $script:inject='swap-after-receipt'
+    Assert-Stopped { Invoke-IeOwner Begin -Token $late.token -EvidenceReviewed -BlockingMessageId 'pending-owner-decision' } 'turn changed during review'
+    $retained = Invoke-IeManager Get @{MessageId=$late.message_id}
+    Assert-Case ($fixtureAccepts -eq ($beforeAccepts+1) -and $fixtureStarts -eq $beforeStarts -and
+        $retained.state -ceq 'Accepted' -and (Test-LtAcceptedNotification $retained) -and
+        (Invoke-IeGuard $guard Inspect).phase -ceq 'InFlight') 'turn change after receipt retains ownership and prevents processing'
 } finally {
+    $env:CODEX_TOOL_CALL_ID = $oldCall
     $env:COMPUTERNAME = $oldMachine
     $env:CODEX_THREAD_ID = $oldThread
     $resolved = (Resolve-Path -LiteralPath $fixture).Path

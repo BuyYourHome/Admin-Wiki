@@ -1,6 +1,7 @@
 # Development only. Importing this library performs no work. Only the offline
 # fixture supplies a turn source. Never infer origin from a prompt or the clock.
 . "$PSScriptRoot\InvoiceEntryGuard.ps1"
+. "$PSScriptRoot\InvoiceEntryDesktop.ps1"
 . "$PSScriptRoot\..\low-token\Common.ps1"
 . "$PSScriptRoot\..\RecipientEvidence.ps1"
 . "$PSScriptRoot\..\RecipientPickup.ps1"
@@ -9,7 +10,6 @@ Import-Module "$PSScriptRoot\..\ProjectRoomDeferrals.psm1" -Scope Local -ErrorAc
 # These two sources have different owners. One is an observation of the
 # executing turn. The other is deployment policy. Neither comes from a prompt,
 # an argument to Invoke-IeOwner, a guessed time, or a previous automation.
-function Read-IeDesktopTurn { return $null }
 function Get-IeScheduleBinding {
     [pscustomobject]@{automation_id=$null; timing='InvocationWindow'}
 }
@@ -24,9 +24,8 @@ function ConvertFrom-IeInvocationTime($Stamp) {
 }
 
 function Get-IeTurnOrigin {
-    # Internal projection of a supported observation, not a wire-format
-    # assumption. The provider must establish exactly one CURRENT initiating
-    # event on this machine. It must not scan the text of user instructions.
+    # The reader checks the active turn against the command and project.
+    # The owner checks the independently configured schedule and time window.
     $turn = Read-IeDesktopTurn
     if ($turn -isnot [pscustomobject] -or $turn -is [array] -or
         $turn.status -isnot [string] -or $turn.status -cne 'inProgress' -or
@@ -67,6 +66,14 @@ function Get-IeTurnOrigin {
     # Bind all subsequent operations to the original event and approved rule.
     $decision.event_binding = Get-IeDigest "$($turn.turn)/$($turn.automation_id)/$($binding.timing)/$($decision.slot_utc)/$($decision.invoked.UtcTicks)"
     [pscustomobject]$decision
+}
+
+function Assert-IeCurrentOrigin($Expected) {
+    $current = Get-IeTurnOrigin
+    if ($current.mode -cne $Expected.mode -or $current.thread -cne $Expected.thread -or
+        $current.turn -cne $Expected.turn -or $current.event_binding -cne $Expected.event_binding) {
+        throw 'Invoice Entry turn changed during review'
+    }
 }
 
 function Get-IeOwnerDirectory {
@@ -228,13 +235,14 @@ function Get-IeBindingKeys($Item,[string[]]$Blocked) {
     $Item.keys
 }
 
-function Start-IeReviewedItem($Item) {
+function Start-IeReviewedItem($Item,$Origin) {
     if ($Item.kind -ceq 'Direct') { return }
     $b = $Item.binding
     $r = $Item.record
     $exact = @{MessageId=$b.MessageId}
     if ($Item.kind -ceq 'Queued') {
         $b.EvidenceReviewed = $true
+        Assert-IeCurrentOrigin $Origin
         $confirmation = Invoke-IeManager AcceptPickup $b
         $r = Invoke-IeManager Get $exact
         if ($confirmation.state -cne 'Accepted' -or $r.state -cne 'Accepted' -or
@@ -246,6 +254,7 @@ function Start-IeReviewedItem($Item) {
             !(Test-PrPickupParent $r) -or !(Test-LtAcceptedNotification $r)) { throw 'Reconcile exact receipt' }
     }
     if ($r.state -ceq 'Accepted') {
+        Assert-IeCurrentOrigin $Origin
         $started = Invoke-IeManager StartProcessing @{
             RequireReviewedStart=$true
             MessageId=$r.message_id; ExpectedHash=$r.payload_hash; ExpectedVersion=(Get-LtVersion $r)
@@ -304,6 +313,9 @@ function Invoke-IeOwner {
     # attempted, never release ownership on an exception or uncertain reply.
     try {
         $selection = Read-IeSelection $guard.Directory $BlockingMessageId $DirectKeys
+        # The queue read can take time. Recheck outside both locks before
+        # binding a selection or advancing an existing review to InFlight.
+        Assert-IeCurrentOrigin $origin
         if ($selection.status -ceq 'Review') {
             $keys = @(Get-IeBindingKeys $selection $BlockingMessageId)
             $null = Get-IeGuardKeys $keys
@@ -335,7 +347,8 @@ function Invoke-IeOwner {
     }
     $begin = Invoke-IeGuard @guard -Action Begin -Token $Token -WorkKeys $keys
     if ($begin.status -cne 'Started') { return $begin }
-    $current = Start-IeReviewedItem $selection
+    $current = Start-IeReviewedItem $selection $origin
+    Assert-IeCurrentOrigin $origin
     [pscustomobject]@{
         status='InFlight'; kind=$selection.kind; message_id=$current.message_id
         business_action_performed=$false

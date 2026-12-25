@@ -18,7 +18,7 @@ Replace the quoted placeholder with that commit ID. Run this from the reviewed c
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "C:\Codex\Wiki Files\tools\pr-messaging\release\Inspect-RecipientPickup.ps1" -ExpectedCommit 'REVIEWED_40_CHARACTER_COMMIT'
 ```
 
-Save the exit code and JSON locally. Expect exit 0, `scope=OfficeAssistReadOnly`, the supplied revision, 16 files, 11 parsed scripts, 2 holds and an evidence digest. The comparison checks the disabled task, local installation, registrations, journal and submission evidence. It never reads the central queue or determines chat activity. `approved=false` is expected. A source-only report cannot establish machine readiness.
+Save the exit code and JSON locally. For the revision including the development Desktop reader, expect exit 0, `scope=OfficeAssistReadOnly`, the supplied revision, 20 files, 14 parsed scripts, 2 holds and an evidence digest. The comparison checks the disabled task, local installation, registrations, journal and submission evidence. It never reads the central queue or determines chat activity. `approved=false` is expected. A source-only report cannot establish machine readiness.
 
 Check both installed Invoice Entry helpers against the reviewed sources. A missing or changed helper is a separate discrepancy. Keep the rollout paused and preserve the owner's copy. The built-in safety check compares both installed skill files to the checkout before any owner pickup. During the disabled rollout keep the two procedures together. A Git update by itself does not authorize traffic.
 
