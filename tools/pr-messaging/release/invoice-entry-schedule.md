@@ -1,6 +1,6 @@
 # Invoice Entry scheduled pickup on OFFICEASSIST
 
-**Development only, December 24, 2026.** Wes approved preparation and one supervised read. The diagnostic has ended. No recurring Invoice Entry schedule is active. Deployment requires a separate decision.
+**Development only, December 24, 2026.** Wes approved the five-minute rule for development. The one-time read diagnostic has ended. No recurring Invoice Entry heartbeat is active. Production deployment requires separate approval.
 
 ## Proposed schedule
 
@@ -20,14 +20,16 @@ The owner checks the existing shared queue. This needs no worker connection to D
 
 ## Proposed heartbeat prompt
 
-Development draft only. This supersedes the earlier 3,134-byte proposal. Its digest has changed. The live turn source is unverified and the draft is not approved for use.
+Development draft only. This replaces the earlier 3,134-byte proposal. Use the current preview for its digest. Live verification of the initiating turn and deployment approval are still pending.
 
 ```text
 Check for Email Monitor work in this existing Invoice Entry chat only. This scheduled turn is limited to that intake and its directly linked follow-ups. Skip general startup sweeps, unrelated queue cleanup, portal closures and workbook backfill. The schedule supplies no business approval.
 
 Before queue access, verify OFFICEASSIST, non-elevated OfficeAssist\OfficeAssistLogin, Wiki Files at C:\Codex\Wiki Files and the actual Invoice Entry thread 01a03956-fa4f-77c1-9ab7-f709e5f1174e. Honor Wes's pauses, read-only limits and direct work. Skip if another turn is working, an action is still executing or the check starts outside 7:45 AM through the 11:00 PM minute Eastern. Never interrupt, stack runs or replay missed checks. Stop and report any identity or access mismatch.
 
-Require the approved InvoiceEntryOwner.ps1 integration before queue access. Invoke-IeOwner must verify the scheduled origin, current turn, project, thread, schedule and original UTC due time from the host. Never infer those from the prompt, current clock or previous turn. Stop if unavailable. Never switch to Direct or bypass the guard. Busy, Yielded, RelatedWork or SkipSlot ends this check. Use only this scheduled opportunity.
+Require the approved InvoiceEntryOwner.ps1 integration before queue access. Invoke-IeOwner must verify the host's automation_run event, current active turn, project, thread, separately approved automation ID and original event timestamp current_time_iso with a UTC offset. Never infer these from instructions, a due time, the current clock or a previous turn. Stop if unavailable. Never switch to Direct or bypass the guard.
+
+Use InvocationWindow. The event fixes one Eastern quarter hour. Start at most one fresh review in its first five minutes. For the 11 PM window, start before 11:01 PM Eastern. Skip stale or duplicate turns without catching up. Busy, Yielded, RelatedWork or SkipSlot ends this check. After admission, respect the window end and finish any action already underway to a safe checkpoint.
 
 Follow the installed Invoice Entry skill and recipient-operations.md for approvals and evidence. Keep dispatcher 0.4.16 disabled, the Capital One and Doc Scan holds intact, and their dependencies protected. Never wake a room, change settings or replay an uncertain operation.
 
@@ -50,7 +52,7 @@ End quietly on an empty or unchanged check. Report verified progress briefly. Fo
 
 ## Scheduled read on December 24, 2026
 
-OFFICEASSIST reported that the existing Invoice Entry chat ran the 3:52 PM EST diagnostic unattended. The command ran from 3:53:44 to 3:54:17 PM EST and exited 0. The 33 seconds measure the command only. The start time of the chat turn and its prior load state were not reported.
+OFFICEASSIST reported that the existing Invoice Entry chat ran the 3:52 PM EST diagnostic unattended. The command ran from 3:53:44 to 3:54:17 PM EST and exited 0. The 33 seconds measure the command only. The later Desktop review established the invocation time. Prior load state remains unknown.
 
 - **Execution.** The normal OfficeAssistLogin account used 64-bit Windows PowerShell 5.1 with `RemoteSigned` confined to the review process. The default policy checks passed before and after. The deployed [manager](../RecipientPickup.ps1) completed one `ReviewPickup`. This verifies unattended read access only.
 - **Work.** One queued item qualified for review and two were protected. The aggregate counts do not identify the protected records or their causes. They exclude previously accepted and processing work. No business action occurred. On the next normal turn, review the current queue and original evidence before accepting anything.
@@ -60,14 +62,11 @@ OFFICEASSIST reported that the existing Invoice Entry chat ran the 3:52 PM EST d
 
 OFFICEASSIST reviewed the deleted diagnostic through supported Desktop metadata on December 24. The initiating event distinguishes `userMessage` from `automation_run`. The current turn ID and status are available through `read_thread`, the thread's project through `list_threads`, and the automation ID separately from instructions. The diagnostic was due at 3:52:00 PM EST and invoked at 3:52:20.008 PM EST. The event exposed `current_time_iso`. No independent original occurrence timestamp was found. The prompt and configured recurrence cannot establish which occurrence fired.
 
-| Development policy | Rule |
-|---|---|
-| `OriginalDue` (default) | Require an independently supplied original UTC due minute. Skip if missing. No automatic fallback. |
-| `InvocationWindow` (proposal only) | Use the immutable event's actual invocation to select a single current Eastern quarter hour. Require admission within its first five minutes, or the first minute at 11 PM. Never infer the original due time. |
+**Approved for development.** `InvocationWindow` is the only scheduled entry rule. The event's actual invocation fixes one Eastern quarter hour. Under the local lock, check both the event time and the current time before reserving a new review. Both must fall inside the first five minutes of that same window, or the first minute at 11 PM. Skip missing, future, stale or duplicate observations. A due time alone cannot authorize entry.
 
-The proposed five minutes is an admission limit chosen to reduce closely spaced starts, not a deadline for finishing an invoice. At 8:02 AM, one new turn can review current work in the 8:00 window. A second invocation at 8:03 cannot open it again. An 8:02 event first handled at 8:15 cannot move to the next window. At 8:05 or later, skip a new 8:00 review. Use the existing checkpoint and yield rules after admission. A new message stays in the original queue and can still be picked up during normal direct work.
+At 8:02 AM, one turn can open the 8:00 review. Another at 8:03 cannot repeat it. At 8:05, the window closes to new reviews. An 8:02 event first handled at 8:15 cannot move into the next window. The five-minute limit applies to starting a review. An admitted session can consider independent items individually until the quarter ends or direct work takes priority. Finish any action in progress to a safe checkpoint.
 
-The scheduler might invoke a delayed occurrence at 8:02. The proposal could use that invocation for the 8:00 window even if it was originally due at 7:45. It performs no missed-interval work. It limits fresh owner sessions, not Desktop turns or model cost. One admitted session can still review individual independent requests in sequence. The rule cannot prove that Desktop drops late or overlapping triggers.
+A delayed heartbeat first invoked at 8:02 can use the 8:00 opportunity even if it was originally due at 7:45. It reviews the current queue once without replaying missed intervals. Unprocessed requests stay in the shared queue for normal direct work or the next opportunity. Desktop may still start additional model turns. Scheduler behavior and cost remain unverified.
 
 **Host integration remains open.** A supported provider must obtain one current initiating event, link it to the exact active thread and project, and pass that observation to the owner on every call. Map the Desktop fields to the internal projection only after verifying provenance. Bind a distinct approved schedule ID and timing policy separately. Never take them from a message, pasted JSON, the deleted test, process start time or a caller-supplied mode. A PowerShell thread ID alone cannot establish the invoking event. The diagnostic does not show a trusted transfer from Desktop to the PowerShell child. Do not repeat it or open a worker connection to gather the same evidence.
 
@@ -85,7 +84,7 @@ On December 24, OFFICEASSIST confirmed that `officeassist-morning-email-summary-
 
 [InvoiceEntryOwner.ps1](InvoiceEntryOwner.ps1) integrates both entry paths with [InvoiceEntryGuard.ps1](InvoiceEntryGuard.ps1). Neither library starts a turn. The live skill does not call these files. Only the offline fixture supplies a Desktop observation and a schedule binding. In development `Read-IeDesktopTurn` returns no observation and `Get-IeScheduleBinding` has no approved automation ID. A normal invocation stops before queue access or state creation.
 
-1. Require [verified turn identity and timing](#heartbeat-evidence-and-timing-choice) for each operation. The current prompt uses `OriginalDue`. Adopting the alternative requires an explicit decision, a matching revision of the prompt and verification before deployment. Do not treat an unknown event as direct. The owner's existing normal procedure remains available.
+1. Require [verified turn identity and timing](#heartbeat-evidence-and-timing-choice) for each operation. Only the host's current `automation_run` event can open a scheduled review. Only a verified `userMessage` can use the direct path. Preserve the owner's existing normal procedure during development.
 2. During an approved installation only, prepare one protected directory at `C:\Users\OfficeAssistLogin\AppData\Local\BuyYourHome\PRMessaging\InvoiceEntry`. Initialize it once. Development schema 2 uses a window start and a digest of the last admitted scheduled turn. It rejects the earlier development schema. No production migration has occurred. Check the path, account, permissions and links. Never reset missing or damaged state. Reconcile interrupted ownership before release. An old token cannot authorize a new turn.
 3. Use `Invoke-IeOwner Review` for room pickup. Direct work outside the queue must supply the complete verified `-DirectKeys` on both Review and Begin. Use the existing business key formats, including `mail/<id>`, `invoice/<vendor>/<number>`, `period/<vendor>/<period>` and `packet/<id>` as applicable. A source match returns `ReviewExisting`. Reconcile that exact original instead of starting a parallel request. Missing references, uncertain aliases or an unresolved prior effect require owner review.
 4. Reserve before the first queue read, including empty checks. Busy, stale or duplicate checks stop. Direct work can request a yield at the next safe boundary. A busy file lock alone does not prove the yield was recorded. Review merges protected aliases and current `-BlockingMessageId` values with existing pickup checks. Unfinished work must have the exact Email Monitor source, valid receipt and no open deferral. `NoSelection` describes this review only.
@@ -112,4 +111,4 @@ The [Invoice Entry skill](../../../skills/invoice-entry/SKILL.md) includes wider
 
 From `tools/pr-messaging`, run `node release/invoice-entry-schedule.cjs` to preview the target, start times and prompt digest. Run `node tests/test-invoice-entry-schedule.cjs` for the offline comparison. Neither command reads any live service, registers an automation or authorizes activation.
 
-For a later independent readback, pipe a local review JSON object into `node release/invoice-entry-schedule.cjs --compare`. Supply the observed `machine`, `project`, `owner_thread`, `source_thread`, `kind`, `time_zone`, `recurrence` (daily), `interval_minutes`, complete `prompt`, `schedules` count, and verified Boolean `allow_overlap` and `catch_up`. Each entry in `days` contains an Eastern `date` in YYYY-MM-DD form and the ordered `starts_utc` for that date in ISO UTC seconds with a Z suffix. Never substitute predicted settings for missing observations. The result covers supplied dates only. Missing evidence remains unverified.
+For a later independent readback, pipe a local review JSON object into `node release/invoice-entry-schedule.cjs --compare`. Supply the observed `machine`, `project`, `owner_thread`, `source_thread`, `kind`, `time_zone`, `recurrence` (daily), `interval_minutes`, complete `prompt`, `schedules` count, and verified Boolean `allow_overlap` and `catch_up`. Include `timing`, `admission_minutes` and `closing_admission_minutes` from the verified owner policy. Each entry in `days` contains an Eastern `date` in YYYY-MM-DD form and the ordered `starts_utc` for that date in ISO UTC seconds with a Z suffix. Never substitute predicted settings for missing observations. The result covers supplied dates only. Missing evidence remains unverified.

@@ -8,6 +8,10 @@ assert.equal(candidate.registered,false)
 assert.equal(candidate.authority,'None')
 assert.equal(candidate.live_turn_source,'Unverified')
 assert.equal(candidate.pickup_enabled,false)
+assert.equal(candidate.timing,'InvocationWindow')
+assert.equal(candidate.admission_minutes,5)
+assert.equal(candidate.closing_admission_minutes,1)
+assert.doesNotMatch(readPrompt(),/original UTC due time|OriginalDue/i)
 assert.equal(candidate.daily_starts,62)
 assert.equal(candidate.owner_thread,'01a03956-fa4f-77c1-9ab7-f709e5f1174e')
 assert.equal(candidate.source_thread,'01a03956-fe55-7f62-9c0a-17c18f763320')
@@ -40,7 +44,8 @@ const sample = {...plan,days:[dates[0]]}
 for (const bad of [{machine:'WES-VIDEOEDITOR'}, {owner_thread:plan.source_thread},{kind:'cron'},
   {schedules:2},{allow_overlap:true},{allow_overlap:null},{catch_up:true},{catch_up:undefined},
   {days:[]},{days:[dates[0],dates[0]]},{time_zone:'EST'},{project:''},{prompt:'wrong'},
-  {recurrence:'weekdays'},{interval_minutes:30}]) {
+  {recurrence:'weekdays'},{interval_minutes:30},{timing:'OriginalDue'},{admission_minutes:6},
+  {closing_admission_minutes:5}]) {
   assert.throws(()=>comparePlan({...sample,...bad}))
 }
 const day = dates[0]

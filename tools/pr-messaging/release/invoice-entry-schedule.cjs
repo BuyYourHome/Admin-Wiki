@@ -44,7 +44,8 @@ function readPrompt() {
   const prompt = blocks[0][1]
   for (const key of [host,owner,source,'recipient-operations.md','ReviewPickup','AcceptPickup','StartProcessing',
     'Capital One','Doc Scan','Get-PrWorkPlan','InvoiceEntryOwner.ps1','Invoke-IeOwner',
-    'original UTC due time','before queue access','SkipSlot','InFlight','Isolate']) {
+    'automation_run','current_time_iso','InvocationWindow','first five minutes','before 11:01 PM Eastern',
+    'before queue access','SkipSlot','InFlight','Isolate']) {
     if (!prompt.includes(key)) throw Error('Incomplete prompt: '+key)
   }
   return prompt
@@ -55,6 +56,7 @@ function preview() {
   return {
     review_only:true, approved:false, registered:false, authority:'None',
     live_turn_source:'Unverified', pickup_enabled:false,
+    timing:'InvocationWindow', admission_minutes:5, closing_admission_minutes:1,
     machine:host, project, owner_thread:owner, source_thread:source, kind:'heartbeat',
     time_zone:zone, recurrence:'daily', interval_minutes:interval, daily_starts:starts.length,
     local_times:[...starts], prompt_sha256:sha(readPrompt())
@@ -81,7 +83,8 @@ function compareDay(date, instants) {
 // or scheduler behavior. Never convert a comparison into activation authority.
 function comparePlan(plan) {
   const expected = preview()
-  for (const key of ['machine','project','owner_thread','source_thread','kind','time_zone','recurrence','interval_minutes'])
+  for (const key of ['machine','project','owner_thread','source_thread','kind','time_zone','recurrence','interval_minutes',
+    'timing','admission_minutes','closing_admission_minutes'])
     if (plan[key] !== expected[key]) throw Error('Unexpected '+key)
   if (typeof plan.prompt !== 'string' || sha(plan.prompt.replaceAll('\r\n','\n')) !== expected.prompt_sha256)
     throw Error('Unexpected prompt')

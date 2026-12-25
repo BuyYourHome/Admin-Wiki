@@ -11,7 +11,7 @@ Import-Module "$PSScriptRoot\..\ProjectRoomDeferrals.psm1" -Scope Local -ErrorAc
 # an argument to Invoke-IeOwner, a guessed time, or a previous automation.
 function Read-IeDesktopTurn { return $null }
 function Get-IeScheduleBinding {
-    [pscustomobject]@{automation_id=$null; timing='OriginalDue'}
+    [pscustomobject]@{automation_id=$null; timing='InvocationWindow'}
 }
 
 function ConvertFrom-IeInvocationTime($Stamp) {
@@ -46,27 +46,23 @@ function Get-IeTurnOrigin {
     if ($turn.event -cne 'automation_run') { throw 'Unrecognized initiating event' }
     $binding = Get-IeScheduleBinding
     if ($binding -isnot [pscustomobject] -or $binding -is [array] -or
-        $binding.timing -isnot [string] -or $binding.timing -cnotin 'OriginalDue','InvocationWindow' -or
+        $binding.timing -isnot [string] -or $binding.timing -cne 'InvocationWindow' -or
         $binding.automation_id -isnot [string] -or $binding.automation_id -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\z' -or
         $binding.automation_id -ieq '9634fdf9-5f18-4e79-9156-a5f2f5531b97' -or
         $turn.automation_id -isnot [string] -or $turn.automation_id -cne $binding.automation_id) {
         throw 'Unbound or unexpected Invoice Entry schedule'
     }
     $decision = [ordered]@{mode='Scheduled';turn=$turn.turn;thread=$turn.thread;slot_utc=$null;invoked=$null}
-    if ($binding.timing -ceq 'OriginalDue') {
-        if ($turn.due_utc -is [string]) { $decision.slot_utc=$turn.due_utc }
-    } else {
-        # The timestamp is the original event's actual invocation. It binds
-        # one window forever, even when this PowerShell call runs much later.
-        if ($null -eq $turn.current_time_iso) { return [pscustomobject]$decision }
-        $invoked = ConvertFrom-IeInvocationTime $turn.current_time_iso
-        $quarter = [TimeSpan]::FromMinutes(15).Ticks
-        $start = [DateTimeOffset]::new(($invoked.UtcTicks - ($invoked.UtcTicks % $quarter)),[TimeSpan]::Zero)
-        $decision.slot_utc = $start.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture)
-        $decision.invoked = $invoked
-        if ($null -ne $turn.due_utc -and ($turn.due_utc -isnot [string] -or $turn.due_utc -cne $decision.slot_utc)) {
-            throw 'Conflicting occurrence evidence'
-        }
+    # The event's invocation fixes one window even if the helper runs later.
+    # A due time alone cannot identify when this turn actually started.
+    if ($null -eq $turn.current_time_iso) { return [pscustomobject]$decision }
+    $invoked = ConvertFrom-IeInvocationTime $turn.current_time_iso
+    $quarter = [TimeSpan]::FromMinutes(15).Ticks
+    $start = [DateTimeOffset]::new(($invoked.UtcTicks - ($invoked.UtcTicks % $quarter)),[TimeSpan]::Zero)
+    $decision.slot_utc = $start.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture)
+    $decision.invoked = $invoked
+    if ($null -ne $turn.due_utc -and ($turn.due_utc -isnot [string] -or $turn.due_utc -cne $decision.slot_utc)) {
+        throw 'Conflicting occurrence evidence'
     }
     # Bind all subsequent operations to the original event and approved rule.
     $decision.event_binding = Get-IeDigest "$($turn.turn)/$($turn.automation_id)/$($binding.timing)/$($decision.slot_utc)/$($decision.invoked.UtcTicks)"

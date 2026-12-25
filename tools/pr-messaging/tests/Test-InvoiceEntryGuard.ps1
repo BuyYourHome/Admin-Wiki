@@ -16,7 +16,7 @@ function Assert-IeReject([scriptblock]$TryIt,[string]$Pattern) {
     throw "Expected rejection $Pattern"
 }
 function Start-IeFixture($Due,$Keys) {
-    Invoke-IeGuard $dir -Action Enter -Mode Scheduled -SlotUtc $Due -WorkKeys $Keys
+    Invoke-IeGuard $dir -Action Enter -Mode Scheduled -SlotUtc $Due -Invoked $script:clock -WorkKeys $Keys
 }
 function Start-IeDirectFixture($Keys) {
     Invoke-IeGuard $dir -Action Enter -Mode Direct -WorkKeys $Keys
@@ -33,6 +33,7 @@ try {
     }
     $slot = '2026-12-24T12:45:00Z'
     $script:clock = [DateTimeOffset]$slot
+    Assert-IeCase ((Invoke-IeGuard $dir -Action Enter -Mode Scheduled -SlotUtc $slot -WorkKeys $a).status -ceq 'SkipSlot') 'no admission without invocation time'
     $s = Start-IeFixture $slot $a
     Assert-IeCase ($s.status -ceq 'Acquired') 'first scheduled review'
     Assert-IeCase ((Start-IeDirectFixture $b).status -ceq 'Busy') 'no preemption'
@@ -54,7 +55,8 @@ try {
     $slot = '2026-12-24T13:15:00Z'
     $script:clock = [DateTimeOffset]$slot
     $s = Start-IeFixture $slot $a
-    $null = Invoke-IeGuard $dir Begin -Token $s.token -WorkKeys $a
+    $script:clock = $script:clock.AddMinutes(5)
+    Assert-IeCase ((Invoke-IeGuard $dir Begin -Token $s.token -WorkKeys $a).status -ceq 'Started') 'admitted review survives the five-minute cutoff'
     Assert-IeReject { Invoke-IeGuard $dir Next -Token $s.token -Evidence $evidence -WorkKeys @('mail/source-a') } 'independent'
     $next = Invoke-IeGuard $dir Next -Token $s.token -Evidence $evidence -WorkKeys $b
     Assert-IeCase ($next.status -ceq 'Acquired' -and $next.token -cne $s.token) 'independent continuation'

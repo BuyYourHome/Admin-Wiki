@@ -243,10 +243,9 @@ function Invoke-IeGuard {
                 if ($ticks -le $state.through -or ($TurnId -and $state.last_scheduled_turn -ceq (Get-IeDigest $TurnId))) {
                     return [pscustomobject]@{status='SkipSlot'}
                 }
-                # Optional invocation-window policy. Check under the lock,
-                # only for new admission. A later checkpoint must still work.
-                if ($null -ne $Invoked -and ($Invoked -gt $now -or $Invoked.UtcTicks -lt $ticks -or
-                    $now.UtcTicks -ge ($ticks + [TimeSpan]::FromMinutes(5).Ticks))) {
+                # Check admission under the lock. Later checkpoints must still work.
+                if ($null -eq $Invoked -or $Invoked -gt $now -or $Invoked.UtcTicks -lt $ticks -or
+                    $now.UtcTicks -ge ($ticks + [TimeSpan]::FromMinutes(5).Ticks)) {
                     return [pscustomobject]@{status='SkipSlot'}
                 }
             }
