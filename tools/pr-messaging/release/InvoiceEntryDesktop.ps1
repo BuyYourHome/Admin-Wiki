@@ -191,6 +191,7 @@ function ConvertTo-IeTurnObservation($Evidence) {
     $cursor = $null
     $initiator = $null
     $previous = $null
+    $history = [Collections.Generic.Stack[string]]::new()
     $firstPage = $true
     foreach ($read in $evidence.reads) {
         Assert-IeHookScope $read PostToolUse mcp__codex_app__read_thread $thread $turn
@@ -218,9 +219,13 @@ function ConvertTo-IeTurnObservation($Evidence) {
         # Pages arrive newest first, items within one page oldest first.
         # Only the most recent shell command can prove the prior handoff.
         # Never fall back past an intervening failed or unfinished command.
-        if (!$previous) {
-            $prior = @($part.items | Where-Object { $_.type -ieq 'commandExecution' })
-            if ($prior.Count) { $previous=$prior[-1] }
+        for ($i=$part.items.Count-1; $i -ge 0; $i--) {
+            $item=$part.items[$i]
+            if ($item.type -ine 'commandExecution') { continue }
+            if ($item.type -cne 'commandExecution' -or $item.id -isnot [string] -or
+                !$item.id.Trim() -or $item.id -ceq $call.tool_use_id) { throw 'Invalid command history' }
+            if (!$previous) { $previous=$item }
+            $history.Push($item.id)
         }
         foreach ($item in $part.items) {
             $namedHeartbeat = $item.name -ceq 'automation_run' -and $item.namespace -ceq 'agent'
@@ -256,6 +261,12 @@ function ConvertTo-IeTurnObservation($Evidence) {
         $metadata=Read-IeHeartbeat $initiator
         $eventType='automation_run'
     }
+    # Stack enumeration restores chronological order across page boundaries.
+    # Only a digest survives this observation. Never include command text.
+    $chain=Get-IeDigest 'Invoice Entry command history v1'
+    foreach ($commandId in $history) {
+        $chain=Get-IeDigest ($chain + (Get-IeDigest $commandId))
+    }
     $completed = $null
     if ($previous -and $previous.type -ceq 'commandExecution' -and $previous.id -cne $call.tool_use_id -and
         $previous.status -is [string] -and $previous.status -ceq 'completed' -and
@@ -265,7 +276,7 @@ function ConvertTo-IeTurnObservation($Evidence) {
     }
     [pscustomobject]@{
         command_id=$call.tool_use_id;thread=$thread;turn=$turn;project=$project;status='inProgress';event=$eventType
-        previous_success=$completed
+        previous_success=$completed; command_history=$chain
         automation_id=$metadata.automation_id;current_time_iso=$metadata.current_time_iso;due_utc=$null
     }
 }

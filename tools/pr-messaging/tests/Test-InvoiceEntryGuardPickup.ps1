@@ -170,12 +170,18 @@ try {
             if ($f.automation_id) { $initial.automation_id=$f.automation_id }
         }
         $part = @{id=$f.turn;status=$f.status;items=@($initial,@{id='other';type='reasoning'})}
+        foreach ($oldId in @($script:earlierCommands)) {
+            if ($oldId) { $part.items+=@(@{type='commandExecution';id=$oldId;status='completed';exitCode=0;cwd=$room.cwd}) }
+        }
         if ($script:previousCommand) {
             $prior=@{type='commandExecution';id=$script:previousCommand;cwd='C:\Codex\Wiki Files';status='completed';exitCode=0}
             if ($script:inject -ceq 'prior-incomplete') { $prior.status='inProgress' }
             if ($script:inject -ceq 'prior-failed') { $prior.exitCode=1 }
             if ($script:inject -ceq 'prior-no-exit') { $prior.Remove('exitCode') }
             if ($script:inject -ceq 'prior-other-path') { $prior.cwd='C:\Other' }
+            if ($script:inject -ceq 'prior-extra-before') {
+                $part.items+=@(@{type='commandExecution';id='unexpected';cwd=$prior.cwd;status='completed';exitCode=0})
+            }
             $part.items+=@($prior)
             if ($script:inject -ceq 'prior-intervening') {
                 $part.items+=@(@{type='commandExecution';id='intervening';cwd=$prior.cwd;status='completed';exitCode=1})
@@ -219,6 +225,12 @@ try {
             'paged' { $part.items=@($part.items[1]); $part.nextItemCursor='earlier' }
             'gap' { $part.nextItemCursor='missing' }
             'wrong-page' { $part.items=@($part.items[1]); $part.nextItemCursor='earlier' }
+        }
+        if ($script:inject -ceq 'repaginate') {
+            $older=@{threadId=$f.thread;turnId=$f.turn;items=@($part.items[0..2]);nextItemCursor=$null}
+            $part.items=@($part.items[3..($part.items.Count-1)])
+            $part.nextItemCursor='prior-commands'
+            $tail=@(New-IeTestHook mcp__codex_app__read_thread 'earlier-commands' ($readArgs+@{itemCursor='prior-commands'}) $older)
         }
         $list = New-IeTestHook mcp__codex_app__list_threads 'list' $listArgs @{threads=@($listed)}
         $read = New-IeTestHook mcp__codex_app__read_thread 'read' $readArgs $result
@@ -548,6 +560,7 @@ try {
     Assert-Case (!$fixtureAccepts -and !$fixtureStarts -and (Invoke-IeGuard $guard Inspect).phase -ceq 'Review') 'turn change preserved review without receipt'
     $script:inject=''
     $script:originFixture=$direct
+    $earlierCommands=@('prior-review','prior-source')
     $receipt = Invoke-IeOwner Begin -Token $three.token -EvidenceReviewed
     Assert-Case ($receipt.status -ceq 'ReceiptVerified' -and $receipt.token -cne $three.token -and
         $fixtureAccepts -eq 1 -and !$fixtureStarts -and !$receipt.business_action_performed) 'receipt ends command before processing'
@@ -556,19 +569,28 @@ try {
     $previousCommand=$env:CODEX_TOOL_CALL_ID
     $env:CODEX_TOOL_CALL_ID='fixture-after-receipt'
     $noReads=$fixtureReads
-    foreach ($priorFault in 'prior-failed','prior-incomplete','prior-no-exit','prior-other-path','prior-intervening') {
+    foreach ($priorFault in 'prior-failed','prior-incomplete','prior-no-exit','prior-other-path','prior-intervening','prior-extra-before') {
         $script:inject=$priorFault
         Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed } 'fresh command'
     }
     $script:inject=''
+    foreach ($ids in @(@('prior-source','prior-review'),@('prior-review'))) {
+        $earlierCommands=$ids
+        Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed } 'fresh command'
+    }
+    $earlierCommands=@('prior-review','prior-source')
     Assert-Case ($fixtureReads -eq $noReads -and !$fixtureStarts) 'missing completion proof stops before another queue read'
     Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -EvidenceReviewed } 'same receipt'
     Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId 'wrong-message' -EvidenceReviewed } 'same receipt'
+    $script:inject='repaginate'
     $queued = Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed
+    $script:inject=''
     Assert-Case ($queued.status -ceq 'InFlight' -and $fixtureAccepts -eq 1 -and $fixtureStarts -eq 1) 'queued item accepted and started once'
     Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed } 'Unexpected review phase'
     Assert-Case ((Invoke-IeOwner Checkpoint -Token $receipt.token -Evidence $queued.version).status -ceq 'Released') 'release after verified processing'
 
+    $earlierCommands=@()
+    $previousCommand=$null
     $script:originFixture = $timer
     $timer.current_time_iso='2027-01-04T16:00:00Z'
     $timer.turn = [guid]::NewGuid().ToString()

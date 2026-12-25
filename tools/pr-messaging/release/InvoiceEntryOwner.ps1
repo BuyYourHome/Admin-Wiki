@@ -32,6 +32,7 @@ function Get-IeTurnOrigin {
         $turn.project -isnot [string] -or $turn.project -cne '3750c6a8-356e-41b1-b3af-3bdcec5543c3' -or
         $turn.thread -isnot [string] -or $turn.thread -cne (Get-PrPickupRooms)['Invoice Entry'] -or
         $turn.thread -cne $env:CODEX_THREAD_ID -or $turn.turn -isnot [string] -or
+        $turn.command_history -isnot [string] -or $turn.command_history -cnotmatch '^[A-F0-9]{64}\z' -or
         $turn.turn -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z' -or
         $turn.turn -ceq [guid]::Empty.ToString() -or $turn.event -isnot [string]) {
         throw 'Unverified Invoice Entry turn. No queue access.'
@@ -40,7 +41,8 @@ function Get-IeTurnOrigin {
         if ($null -ne $turn.automation_id -or $null -ne $turn.due_utc -or $null -ne $turn.current_time_iso) {
             throw 'Ambiguous direct turn'
         }
-        return [pscustomobject]@{mode='Direct';turn=$turn.turn;thread=$turn.thread;previous_success=$turn.previous_success}
+        return [pscustomobject]@{mode='Direct';turn=$turn.turn;thread=$turn.thread
+            previous_success=$turn.previous_success;command_history=$turn.command_history}
     }
     if ($turn.event -cne 'automation_run') { throw 'Unrecognized initiating event' }
     $binding = Get-IeScheduleBinding
@@ -53,6 +55,7 @@ function Get-IeTurnOrigin {
     }
     $decision = [ordered]@{mode='Scheduled';turn=$turn.turn;thread=$turn.thread;slot_utc=$null;invoked=$null}
     $decision.previous_success=$turn.previous_success
+    $decision.command_history=$turn.command_history
     # The event's invocation fixes one window even if the helper runs later.
     # A due time alone cannot identify when this turn actually started.
     if ($null -eq $turn.current_time_iso) { return [pscustomobject]$decision }
@@ -73,7 +76,8 @@ function Assert-IeCurrentOrigin($Expected) {
     $current = Get-IeTurnOrigin
     if ($current.mode -cne $Expected.mode -or $current.thread -cne $Expected.thread -or
         $current.turn -cne $Expected.turn -or $current.event_binding -cne $Expected.event_binding -or
-        $current.previous_success -cne $Expected.previous_success) {
+        $current.previous_success -cne $Expected.previous_success -or
+        $current.command_history -cne $Expected.command_history) {
         throw 'Invoice Entry turn changed during review'
     }
 }
@@ -353,6 +357,7 @@ function Invoke-IeOwner {
     Assert-PrPickupOwner 'Invoice Entry' $origin.thread $env:COMPUTERNAME
     $guard = @{Directory=(Get-IeOwnerDirectory); Mode=$origin.mode; SlotUtc=$origin.slot_utc; TurnId=$origin.turn}
     if ($origin.previous_success) { $guard.PreviousSuccess=$origin.previous_success }
+    $guard.CommandHistory=$origin.command_history
     if ($origin.mode -ceq 'Scheduled') { $guard.EventBinding=$origin.event_binding }
     if ($null -ne $origin.invoked) { $guard.Invoked=$origin.invoked }
     if ($Action -cin 'Checkpoint','Isolate','Cancel') {

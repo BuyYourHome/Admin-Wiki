@@ -1,6 +1,19 @@
 # OFFICEASSIST Invoice Entry | Read-only command check
 
-Use the existing Invoice Entry chat for this direct request when it is free. No download, Git pull or scheduled run is needed. The request ends at **END CHECK**.
+**Completed on OFFICEASSIST. Do not rerun.** Wes returned all six passes on December 25, 2026. The observation time was not supplied.
+
+| Direct turn evidence | Reported result |
+|---|---|
+| Identity and machine | Pass |
+| Unchanged direct user turn | Pass |
+| Command ID match | Pass |
+| Command completed | Pass |
+| Numeric zero exit | Pass |
+| Wiki Files folder | Pass |
+
+This establishes that the owner chat could match a command after it finished. Live command supervision and unattended processing remain unverified. The [production plan](production-plan.md) tracks those separately.
+
+## Original request retained for reference
 
 ---
 

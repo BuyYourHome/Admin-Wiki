@@ -75,9 +75,11 @@ function Read-IeState($Directory) {
     if ($owner -and $owner.PSObject.Properties.Name -contains 'previous_keys' -and
         ($owner.previous_keys -isnot [array] -or !$owner.previous_keys.Count -or
          @($owner.previous_keys -cnotmatch '^[0-9A-F]{64}\z').Count)) { throw 'Invalid previous owner keys' }
-    if ($owner -and ($owner.PSObject.Properties.Name -contains 'receipt_command' -or
+    if ($owner -and ($owner.PSObject.Properties.Name -contains 'receipt_history' -or
+        $owner.PSObject.Properties.Name -contains 'receipt_command' -or
         $owner.PSObject.Properties.Name -contains 'receipt_item') -and
-        ($owner.receipt_command -isnot [string] -or $owner.receipt_command -cnotmatch '^[0-9A-F]{64}\z' -or
+        ($owner.receipt_history -isnot [string] -or $owner.receipt_history -cnotmatch '^[0-9A-F]{64}\z' -or
+         $owner.receipt_command -isnot [string] -or $owner.receipt_command -cnotmatch '^[0-9A-F]{64}\z' -or
          $owner.receipt_item -isnot [string] -or $owner.receipt_item -cnotmatch '^[0-9A-F]{64}\z')) { throw 'Invalid receipt binding' }
     foreach ($item in (@($state.protected) + @($owner))) {
         if ($null -eq $item) { continue }
@@ -214,6 +216,7 @@ function Invoke-IeGuard {
         [string]$TurnId,
         [string]$AcceptedMessageId,
         [string]$PreviousSuccess,
+        [string]$CommandHistory,
         [string]$EventBinding,
         [ValidateSet('Scanning','Review','InFlight')][string]$ExpectedPhase,
         [string]$Reference,
@@ -324,6 +327,7 @@ function Invoke-IeGuard {
             if ($Action -in 'Check','Begin' -and ($active.receipt_item -or $AcceptedMessageId)) {
                 if (!$AcceptedMessageId -or (Get-IeDigest $AcceptedMessageId) -cne $active.receipt_item -or
                     $PreviousSuccess -cne $active.receipt_command -or
+                    $CommandHistory -cne $active.receipt_history -or
                     !$env:CODEX_TOOL_CALL_ID -or (Get-IeDigest $env:CODEX_TOOL_CALL_ID) -ceq $active.receipt_command) {
                     throw 'Expected the same receipt in a fresh command'
                 }
@@ -338,6 +342,7 @@ function Invoke-IeGuard {
                 # same owner and opportunity, rotate the decision and token.
                 $keys = @(Get-IeGuardKeys $WorkKeys)
                 if ($active.phase -cne 'InFlight' -or $active.receipt_command -or !$TurnId -or
+                    $CommandHistory -cnotmatch '^[A-F0-9]{64}\z' -or
                     !$env:CODEX_TOOL_CALL_ID -or !$AcceptedMessageId -or
                     (Get-IeDigest "message/$($AcceptedMessageId.ToLowerInvariant())") -cnotin $active.keys -or
                     $Evidence -cnotmatch '^[a-f0-9]{64}\z') { throw 'Missing verified receipt binding' }
@@ -347,6 +352,8 @@ function Invoke-IeGuard {
                     $reply=Enter-IeItem $state $active.mode $active.slot_ticks $keys $active.previous_keys
                     if ($reply.status -cne 'Acquired') { throw 'Receipt review protected' }
                     Add-Member -InputObject $state.owner -NotePropertyName receipt_command -NotePropertyValue (Get-IeDigest $env:CODEX_TOOL_CALL_ID)
+                    # Expect exactly this command appended to the original ordered history.
+                    Add-Member -InputObject $state.owner -NotePropertyName receipt_history -NotePropertyValue (Get-IeDigest ($CommandHistory + $state.owner.receipt_command))
                     Add-Member -InputObject $state.owner -NotePropertyName receipt_item -NotePropertyValue (Get-IeDigest $AcceptedMessageId)
                 } else { $reply=[pscustomobject]@{status='Yielded'} }
             } elseif ($Action -eq 'Boundary') {

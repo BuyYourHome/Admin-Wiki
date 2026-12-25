@@ -14,7 +14,8 @@ const fixture = (options={}) => {
   const r={id:threadId,kind:'codex',hostId:'local',cwd,projectId:plan.project}
   const origin=options.origin ?? {id:'event',name:'automation_run',namespace:'agent'}
   const prior={id:'prior',type:'commandExecution',status:'completed',exitCode:0,cwd,...options.prior}
-  const history=[origin,{id:'note',type:'reasoning'},prior,{id:'read',type:'mcpToolCall'}]
+  const earlier=(options.earlier??['review','source']).map(id=>({...prior,id}))
+  const history=[origin,{id:'note',type:'reasoning'},...earlier,...(options.before?[]:[prior]),{id:'read',type:'mcpToolCall'}]
   let lists=0,outputs=0
   return {
     outputs:()=>outputs,
@@ -31,6 +32,10 @@ const fixture = (options={}) => {
       const end=q.itemCursor ? Number(q.itemCursor) : current.length
       const start=Math.max(0,end-Math.min(options.pageSize??100,q.itemLimit))
       const items=current.slice(start,end)
+      if (lists===2 && options.changedExit) {
+        const index=items.findIndex(x=>x.id==='prior')
+        if (index>=0) items[index]={...items[index],exitCode:1}
+      }
       if (q.includeOutputs) {
         assert.equal(q.itemLimit,1)
         assert.equal(q.maxOutputCharsPerItem,20000)
@@ -47,19 +52,33 @@ const fixture = (options={}) => {
 }
 
 async function check() {
+  const initial={mode:'Scheduled',automation:'fixture',turn}
+  const baseline=()=>readInvoiceTurn(fixture({before:true}),initial)
   for (const pageSize of [1,2,3,100]) {
     const t=fixture({pageSize,xml:pageSize===2?'<automation_run>'+xml+'</automation_run>':xml})
-    const result=await readInvoiceTurn(t,expected)
+    const before=await baseline()
+    const result=await readInvoiceTurn(t,{...expected,before})
     assert.deepEqual(result,{mode:'Scheduled',turn,invocation:stamp,prior_verified:true,review_only:true,approved:false})
     assert.equal(t.outputs(),1)
+    await assert.rejects(()=>readInvoiceTurn(t,{...expected,before}),/baseline/)
   }
-  const direct=fixture({origin:{id:'initial',type:'userMessage',content:[{type:'text',text:xml}]}})
-  await assert.rejects(()=>readInvoiceTurn(direct,expected))
+  const origin={id:'initial',type:'userMessage',content:[{type:'text',text:xml}]}
+  const direct=fixture({origin,before:true})
+  await assert.rejects(()=>readInvoiceTurn(direct,initial))
   const observed=await readInvoiceTurn(direct,{mode:'Direct',turn})
   assert.equal(observed.mode,'Direct')
   assert.equal(observed.invocation,undefined)
   assert.equal(direct.outputs(),0)
+  const directAfter=fixture({origin})
+  const handoff=await readInvoiceTurn(directAfter,{mode:'Direct',turn,command:'prior',before:observed})
+  assert.equal(handoff.prior_verified,true)
+  assert.equal(directAfter.outputs(),0)
+  await assert.rejects(()=>readInvoiceTurn(fixture(),expected),/baseline/)
+  const copy=JSON.parse(JSON.stringify(await baseline()))
+  await assert.rejects(()=>readInvoiceTurn(fixture(),{...expected,before:copy}),/baseline/)
   for (const input of [
+    {earlier:['review','source','extra']},{earlier:['source','review']},{earlier:['source']},
+    {before:true},{changedExit:true},{xml:xml.replace('20.008Z','21.008Z')},
     {room:{projectId:'wrong'}},{room:{status:'idle'}},{prior:{exitCode:null}},{prior:{exitCode:1}},
     {prior:{cwd:'other'}},{prior:{id:'different'}},{prior:{status:'inProgress'}},
     {event:{truncated:true}},{event:{id:'substituted'}},{event:{current_time_iso:stamp}},
@@ -68,10 +87,13 @@ async function check() {
     {xml:xml+xml},{xml:'<instructions>'+xml+'</instructions>'},{xml:xml.replace('Z','')},
     {xml:xml.replace('12-24','02-30')},{xml:xml.replace('fixture','different')},
     {xml:'<!DOCTYPE root>'+xml},{xml:'<automation_id>fixture</automation_id>'}
-  ]) await assert.rejects(()=>readInvoiceTurn(fixture(input),expected))
+  ]) {
+    const before=await baseline()
+    await assert.rejects(()=>readInvoiceTurn(fixture(input),{...expected,before}))
+  }
   await assert.rejects(()=>readInvoiceTurn(fixture(),{...expected,turn:undefined}))
   const expired='9634fdf9-5f18-4e79-9156-a5f2f5531b97'
-  await assert.rejects(()=>readInvoiceTurn(fixture({xml:xml.replace('fixture',expired)}),{...expected,automation:expired}))
-  console.log('PASS active turn, single initiating output, command completion, changed context and invalid schedule refusals. Metadata only.')
+  await assert.rejects(()=>readInvoiceTurn(fixture({xml:xml.replace('fixture',expired)}),{...initial,automation:expired}))
+  console.log('PASS direct and scheduled handoffs require exactly one successful new command, an unchanged turn and a single-use baseline. Metadata only.')
 }
 check().catch(error=>{console.error(error); process.exitCode=1})

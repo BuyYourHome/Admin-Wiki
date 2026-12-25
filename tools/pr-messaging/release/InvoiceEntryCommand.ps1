@@ -58,7 +58,8 @@ function Request-IeCommandObservation($Link) {
         Write-IeFrame $Link $query $deadline
         $wire=Read-IeFrame $Link $deadline
         $fields=$wire.Split('|')
-        if (!$wire.StartsWith($query+'|',[StringComparison]::Ordinal) -or $fields.Count -ne 12 -or
+        if (!$wire.StartsWith($query+'|',[StringComparison]::Ordinal) -or $fields.Count -ne 13 -or
+            $fields[12] -cnotmatch '^[A-F0-9]{64}\z' -or
             ($fields[11] -and $fields[11] -cnotmatch '^[A-F0-9]{64}\z') -or
             $fields[4] -cne $env:CODEX_TOOL_CALL_ID -or $fields[5] -cne $env:CODEX_THREAD_ID -or
             $fields[8] -cnotin 'userMessage','automation_run') { throw 'Unmatched host response' }
@@ -70,6 +71,7 @@ function Request-IeCommandObservation($Link) {
             automation_id=$(if ($fields[9]) { $fields[9] })
             current_time_iso=$(if ($fields[10]) { $fields[10] })
             previous_success=$(if ($fields[11]) { $fields[11] })
+            command_history=$fields[12]
         }
     } catch {
         Close-IeCommandChannel $Link
@@ -118,7 +120,7 @@ function Answer-IeCommandQuery($State,$Session,[scriptblock]$ObserveCurrent,
             throw 'Lost command authority'
         }
         $answer=@($query,$view.command_id,$view.thread,$view.turn,$view.project,$view.event,
-            $view.automation_id,$view.current_time_iso,$view.previous_success) -join '|'
+            $view.automation_id,$view.current_time_iso,$view.previous_success,$view.command_history) -join '|'
         Write-IeFrame $link $answer $deadline
         return $true
     } catch {

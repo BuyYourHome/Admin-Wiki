@@ -7,13 +7,28 @@ const invoiceTarget = Object.freeze({
   cwd:'C:\\Codex\\Wiki Files'
 })
 
+// A receipt continuation compares two observations made by this reader.
+// Never accept a list of prior commands supplied in a prompt or saved JSON.
+const observations = new WeakMap()
 async function readInvoiceTurn(tools, expected = {}) {
-  return inspectCurrentTurn(tools,invoiceTarget,expected)
+  expected={...expected}
+  const before=expected.before
+  let prior
+  if (expected.command != null || before != null) {
+    prior=observations.get(before)
+    observations.delete(before)
+    if (!prior || !expected.command || expected.turn !== before.turn ||
+        expected.mode !== before.mode || expected.automation !== prior.automation)
+      throw Error('Missing matching command baseline')
+  }
+  const {result,commands}=await inspectCurrentTurn(tools,invoiceTarget,expected,prior)
+  observations.set(result,{commands,automation:expected.automation,invocation:result.invocation})
+  return result
 }
 
 // Also used by the development fixture with its own pinned room. The returned
 // projection cannot be submitted to the PowerShell guard as host evidence.
-async function inspectCurrentTurn(tools, target, expected) {
+async function inspectCurrentTurn(tools, target, expected, prior) {
   const requireFact = (value,label) => { if (!value) throw Error(label) }
   const id = value => typeof value === 'string' && value.trim().length > 0
   const decode = response => {
@@ -56,8 +71,10 @@ async function inspectCurrentTurn(tools, target, expected) {
   await verifyProject()
   let page = active(await read(100)), cursor
   const turn = page.id, latest=page.items.at(-1)?.id, seen = new Set(), cursors = new Set()
+  const recent=page.items
   requireFact(expected.turn == null || expected.turn === turn,'Turn changed')
   let first, previous
+  const commands=[]
   function items(p,c) {
     if (c == null) {
       const t=active(p)
@@ -80,7 +97,13 @@ async function inspectCurrentTurn(tools, target, expected) {
         first=entry
       }
     }
-    previous ??= page.items.filter(x=>x.type === 'commandExecution').at(-1)
+    for (let i=page.items.length-1; i>=0; --i) {
+      const entry=page.items[i]
+      if (typeof entry.type !== 'string' || entry.type.toLowerCase() !== 'commandexecution') continue
+      requireFact(entry.type === 'commandExecution','Unexpected command type')
+      previous ??= entry
+      commands.push(entry.id)
+    }
     if (page.nextItemCursor == null) break
     cursor=page.nextItemCursor
     requireFact(id(cursor) && !cursors.has(cursor),'Unexpected item cursor')
@@ -89,9 +112,12 @@ async function inspectCurrentTurn(tools, target, expected) {
   }
   requireFact(first && first === page.items[0] && first.automation_id == null &&
     first.current_time_iso == null && first.due_utc == null,'Missing initiating event')
+  commands.reverse()
   const priorOK = previous?.status === 'completed' && previous.exitCode === 0 && previous.cwd === target.cwd
   if (expected.command != null) {
-    requireFact(id(expected.turn) && id(expected.command) && priorOK && previous.id === expected.command,
+    requireFact(id(expected.turn) && id(expected.command) && priorOK && previous.id === expected.command &&
+      prior && commands.length === prior.commands.length+1 &&
+      prior.commands.every((value,i)=>value === commands[i]),
       'Missing successful command in this turn')
   }
   const isHeartbeat = entry => entry?.name === 'automation_run' && entry.namespace === 'agent' &&
@@ -124,16 +150,24 @@ async function inspectCurrentTurn(tools, target, expected) {
     verifyOne(items(await read(1,cursor),cursor))
     const event=verifyOne(items(await read(1,cursor,true),cursor))
     invocation=readInvocation(event,expected.automation)
+    requireFact(!prior || prior.invocation === invocation,'Changed heartbeat invocation')
   }
   await verifyProject()
   const finish=active(await read(100))
   const anchor=finish.items.findIndex(x=>x.id === latest)
-  requireFact(finish.id === turn && anchor >= 0,'Turn changed')
+  const offset=recent.length-1-anchor
+  requireFact(finish.id === turn && anchor >= 0 && offset >= 0 &&
+    finish.items.slice(0,anchor+1).every((item,i)=>{
+      const was=recent[offset+i]
+      return item?.id === was.id && item.type === was.type &&
+        (was.type !== 'commandExecution' || (item.status === was.status &&
+          item.exitCode === was.exitCode && item.cwd === was.cwd))
+    }),'Turn changed')
   requireFact(finish.items.slice(anchor+1).every(x=>id(x?.id) && id(x.type) &&
-    !['commandExecution','userMessage','automation_run'].includes(x.type) &&
+    !seen.has(x.id) && !['commandexecution','usermessage','automation_run'].includes(x.type.toLowerCase()) &&
     x.name !== 'automation_run'),'Competing activity')
-  return Object.freeze({mode,turn,invocation,prior_verified:expected.command != null,
-    review_only:true,approved:false})
+  return {result:Object.freeze({mode,turn,invocation,prior_verified:expected.command != null,
+    review_only:true,approved:false}),commands}
 }
 
 // Recognize a deliberately small subset of the observed XML. Do not parse
