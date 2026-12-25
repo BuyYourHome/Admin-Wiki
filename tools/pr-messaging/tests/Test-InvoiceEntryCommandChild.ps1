@@ -18,6 +18,7 @@ $script:item=[pscustomobject]@{
 }
 function Test-PrPickupParent { $true }
 function Test-LtAcceptedNotification { $true }
+function Test-IeWorkBoundary { } # Real guard transitions run in the parent fixture.
 function Invoke-IeManager($Action,$Arguments) {
     switch -CaseSensitive ($Action) {
         'AcceptPickup' {

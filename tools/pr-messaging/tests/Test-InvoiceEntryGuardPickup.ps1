@@ -275,6 +275,10 @@ try {
             $EvidenceReviewed=$Arguments.EvidenceReviewed
             $beforeWrite=Read-PrPickupInventory
             $received = Invoke-WithQueueLock { Confirm-PrPickup $view $beforeWrite }
+            if ($script:inject -ceq 'direct-during-accept') {
+                $busy=Invoke-IeGuard $script:fixtureGuard Reserve -Mode Direct
+                if ($busy.status -cne 'Busy' -or !$busy.yield_recorded) { throw 'Missing direct priority' }
+            }
             if ($script:inject -ceq 'swap-after-receipt') { $script:originFixture=$script:timer }
             if ($script:loseReply) { throw 'Lost reply after receipt' }
             return $received
@@ -282,6 +286,7 @@ try {
         if ($Action -eq 'StartProcessing') {
             if (!$Arguments.RequireReviewedStart) { throw 'Missing processing version guard' }
             $script:fixtureStarts++
+            if ($script:inject -ceq 'expire-during-start') { $script:clock=$script:clock.AddMinutes(15) }
         }
         if ($Action -notin 'Get','StartProcessing') { throw 'Unexpected fixture action' }
         & $manager @localQueue -Action $Action @Arguments -ActorProjectRoom $ie -ActorTaskId $rooms[$ie] | ConvertFrom-Json
@@ -580,7 +585,20 @@ try {
     Assert-Case ($first.kind -ceq 'Queued' -and $second.kind -ceq 'Queued' -and $second.message_id -cne $first.message_id -and
         $fixtureAccepts -eq 2) 'skip one pending decision and review another request in the same slot'
     Assert-Stopped { Invoke-IeOwner Begin -Token $second.token -EvidenceReviewed } 'Different work'
-    $null = Invoke-IeOwner Cancel -Token $second.token -Evidence $second.version
+    # Only the most recent ID is supplied. Reconsidering the first wait here
+    # would starve the independent processing item or stop on a related key.
+    $third = Invoke-IeOwner Skip -Token $second.token -BlockingMessageId $second.message_id -Evidence $second.version
+    Assert-Case ($third.status -ceq 'Review' -and $third.message_id -ceq 'next-independent' -and
+        $third.kind -ceq 'Processing') 'two consecutive waits leave an independent resumption eligible'
+    $resumed = Invoke-IeOwner Begin -Token $third.token -BlockingMessageId $second.message_id -EvidenceReviewed
+    Assert-Case ($resumed.status -ceq 'InFlight' -and $fixtureAccepts -eq 2 -and $fixtureStarts -eq 2) 'fresh Begin respects the full opportunity without repeating transitions'
+    $empty = Invoke-IeOwner Continue -Token $third.token -Evidence $resumed.version
+    Assert-Case ($empty.status -ceq 'NoSelection' -and (Invoke-IeGuard $guard Inspect).status -ceq 'Idle') 'no cycling back to earlier items'
+    $script:originFixture=$direct
+    $later = Invoke-IeOwner Review
+    Assert-Case ($later.message_id -ceq $first.message_id) 'temporary exclusions expire with the opportunity'
+    $null = Invoke-IeOwner Cancel -Token $later.token -Evidence $later.version
+    $script:originFixture=$timer
 
     # Only trusted invocation timestamps can admit scheduled sessions.
     $count = $fixtureReads
@@ -644,6 +662,33 @@ try {
     Assert-Case ($summer.status -ceq 'Review') 'summer window uses Eastern daylight time'
     $null = Invoke-IeOwner Cancel -Token $summer.token -Evidence $summer.version
 
+    # A direct arrival while accepting leaves one receipt ready to resume.
+    $script:loseReply=$false
+    $timer.turn=[guid]::NewGuid().ToString()
+    $timer.current_time_iso='2027-07-04T12:00:01Z'
+    $script:clock=[DateTimeOffset]$timer.current_time_iso
+    $beforeAccepts=$fixtureAccepts
+    $beforeStarts=$fixtureStarts
+    $exclude=@('eligible-after-wait','next-independent')
+    $pending=Invoke-IeOwner Review -BlockingMessageId $exclude
+    $script:inject='direct-during-accept'
+    $paused=Invoke-IeOwner Begin -Token $pending.token -EvidenceReviewed -BlockingMessageId $exclude
+    $kept=Invoke-IeManager Get @{MessageId=$pending.message_id}
+    Assert-Case ($paused.status -ceq 'Yielded' -and $kept.state -ceq 'Accepted' -and
+        $paused.version -ceq (Get-LtVersion $kept) -and (Test-LtAcceptedNotification $kept) -and
+        $fixtureAccepts -eq ($beforeAccepts+1) -and $fixtureStarts -eq $beforeStarts -and
+        (Invoke-IeGuard $guard Inspect).status -ceq 'Idle') 'direct arrival yields at saved receipt before processing'
+    $timer.turn=[guid]::NewGuid().ToString()
+    $timer.current_time_iso='2027-07-04T12:15:01Z'
+    $script:clock=[DateTimeOffset]$timer.current_time_iso
+    $script:inject='expire-during-start'
+    $pending=Invoke-IeOwner Review -BlockingMessageId $exclude
+    $paused=Invoke-IeOwner Begin -Token $pending.token -EvidenceReviewed -BlockingMessageId $exclude
+    $kept=Invoke-IeManager Get @{MessageId=$pending.message_id}
+    Assert-Case ($paused.status -ceq 'Yielded' -and $kept.state -ceq 'Processing' -and
+        $paused.version -ceq (Get-LtVersion $kept) -and !$paused.business_action_performed -and
+        $fixtureAccepts -eq ($beforeAccepts+1) -and $fixtureStarts -eq ($beforeStarts+1) -and
+        (Invoke-IeGuard $guard Inspect).status -ceq 'Idle') 'resume once and yield on expiry before business work'
     # Revocation after a receipt must leave that exact attempt for inspection.
     $script:originFixture=$direct
     $script:loseReply=$false

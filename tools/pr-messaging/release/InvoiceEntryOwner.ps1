@@ -235,7 +235,20 @@ function Get-IeBindingKeys($Item,[string[]]$Blocked) {
     $Item.keys
 }
 
-function Start-IeReviewedItem($Item,$Origin) {
+function Test-IeWorkBoundary($Guard,[string]$Token,$Record) {
+    # Only after a verified selection or exact readback. No external work has
+    # been authorized yet. A missing/uncertain manager reply never gets here.
+    $version=Get-LtVersion $Record
+    $gate=Invoke-IeGuard @Guard -Action Boundary -Token $Token -ExpectedPhase InFlight -Evidence $version
+    if ($gate.status -ceq 'Current') { return }
+    if ($gate.status -cne 'Yielded') { throw 'Check owner checkpoint. No business authority.' }
+    [pscustomobject]@{
+        status='Yielded'; message_id=$Record.message_id; state=$Record.state
+        version=$version; business_action_performed=$false
+    }
+}
+
+function Start-IeReviewedItem($Item,$Origin,$Guard,[string]$Token) {
     if ($Item.kind -ceq 'Direct') { return }
     $b = $Item.binding
     $r = $Item.record
@@ -243,6 +256,8 @@ function Start-IeReviewedItem($Item,$Origin) {
     if ($Item.kind -ceq 'Queued') {
         $b.EvidenceReviewed = $true
         Assert-IeCurrentOrigin $Origin
+        $stop=Test-IeWorkBoundary $Guard $Token $r
+        if ($stop) { return $stop }
         $confirmation = Invoke-IeManager AcceptPickup $b
         $r = Invoke-IeManager Get $exact
         if ($confirmation.state -cne 'Accepted' -or $r.state -cne 'Accepted' -or
@@ -255,6 +270,8 @@ function Start-IeReviewedItem($Item,$Origin) {
     }
     if ($r.state -ceq 'Accepted') {
         Assert-IeCurrentOrigin $Origin
+        $stop=Test-IeWorkBoundary $Guard $Token $r
+        if ($stop) { return $stop }
         $started = Invoke-IeManager StartProcessing @{
             RequireReviewedStart=$true
             MessageId=$r.message_id; ExpectedHash=$r.payload_hash; ExpectedVersion=(Get-LtVersion $r)
@@ -336,6 +353,9 @@ function Invoke-IeOwner {
             return $selection
         }
         $bound = Invoke-IeGuard @guard -Action Bind -Token $scan.token -WorkKeys $keys
+        if ($bound.status -ceq 'Busy') {
+            throw "Scan bind busy. Inspect stopped scan $($scan.reference)."
+        }
         if ($bound.status -cne 'Acquired') { return $bound }
         # Keep this reference in the owner's private turn. Read business data
         # via the exact manager Get only, never in a scheduler summary.
@@ -347,8 +367,13 @@ function Invoke-IeOwner {
     }
     $begin = Invoke-IeGuard @guard -Action Begin -Token $Token -WorkKeys $keys
     if ($begin.status -cne 'Started') { return $begin }
-    $current = Start-IeReviewedItem $selection $origin
+    $current = Start-IeReviewedItem $selection $origin $guard $Token
+    if ($current.status -ceq 'Yielded') { return $current }
     Assert-IeCurrentOrigin $origin
+    if ($current) {
+        $stop=Test-IeWorkBoundary $guard $Token $current
+        if ($stop) { return $stop }
+    }
     [pscustomobject]@{
         status='InFlight'; kind=$selection.kind; message_id=$current.message_id
         business_action_performed=$false

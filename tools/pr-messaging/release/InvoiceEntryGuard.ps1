@@ -72,6 +72,9 @@ function Read-IeState($Directory) {
         $owner.phase -cnotin 'Scanning','Review','InFlight' -or $owner.token_hash -cnotmatch '^[0-9A-F]{64}\z' -or
         $owner.yield_requested -isnot [bool] -or $owner.slot_ticks -notmatch '^\d+\z' -or
         ($owner.mode -ceq 'Scheduled' -and [long]$owner.slot_ticks -le 0))) { throw 'Invalid active owner' }
+    if ($owner -and $owner.PSObject.Properties.Name -contains 'previous_keys' -and
+        ($owner.previous_keys -isnot [array] -or !$owner.previous_keys.Count -or
+         @($owner.previous_keys -cnotmatch '^[0-9A-F]{64}\z').Count)) { throw 'Invalid previous owner keys' }
     foreach ($item in (@($state.protected) + @($owner))) {
         if ($null -eq $item) { continue }
         if ($item.reference -cnotmatch '^[a-f0-9]{32}\z' -or $item.keys -isnot [array] -or !$item.keys.Count -or
@@ -115,17 +118,18 @@ function Test-IeReviewCurrent($Owner,$Now) {
     !$Owner.yield_requested -and (Test-IeCurrentSlot $slot.ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture) $Now)
 }
 
-function New-IeReservation($State,$Mode,$SlotTicks) {
+function New-IeReservation($State,$Mode,$SlotTicks,$PreviousKeys) {
     $token = [guid]::NewGuid().ToString('N')
     $State.owner = [pscustomobject]@{
         reference=[guid]::NewGuid().ToString('N'); token_hash=(Get-IeDigest $token)
         mode=$Mode; phase='Scanning'; slot_ticks=$SlotTicks; yield_requested=$false
         keys=@(Get-IeDigest "scan/$token")
     }
+    if ($PreviousKeys.Count) { Add-Member -InputObject $State.owner -NotePropertyName previous_keys -NotePropertyValue $PreviousKeys }
     [pscustomobject]@{status='Reserved';token=$token;reference=$State.owner.reference}
 }
 
-function Enter-IeItem($State,$Mode,$SlotTicks,$Keys) {
+function Enter-IeItem($State,$Mode,$SlotTicks,$Keys,$PreviousKeys) {
     foreach ($item in $State.protected) {
         foreach ($key in $Keys) {
             if ($key -cin $item.keys) { return [pscustomobject]@{status='Protected';reference=$item.reference} }
@@ -136,6 +140,7 @@ function Enter-IeItem($State,$Mode,$SlotTicks,$Keys) {
         reference=[guid]::NewGuid().ToString('N'); token_hash=(Get-IeDigest $newToken)
         mode=$Mode; keys=$Keys; phase='Review'; slot_ticks=$SlotTicks; yield_requested=$false
     }
+    if ($PreviousKeys.Count) { Add-Member -InputObject $State.owner -NotePropertyName previous_keys -NotePropertyValue $PreviousKeys }
     [pscustomobject]@{status='Acquired';token=$newToken;reference=$State.owner.reference}
 }
 
@@ -195,7 +200,7 @@ function Invoke-IeGuard {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$Directory,
-        [Parameter(Mandatory)][ValidateSet('Reserve','Bind','Check','Enter','Begin','Checkpoint','Next','Continue','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('Reserve','Bind','Check','Enter','Begin','Boundary','ReleaseReview','Checkpoint','Next','Continue','Isolate','Resolve','Inspect','Snapshot')][string]$Action,
         [ValidateSet('Direct','Scheduled')][string]$Mode,
         [string]$SlotUtc,
         [Nullable[DateTimeOffset]]$Invoked,
@@ -211,13 +216,23 @@ function Invoke-IeGuard {
     $ErrorActionPreference = 'Stop'
     Assert-IeDirectory $Directory
     Assert-IeFile "$Directory\owner.lock"
-    try { $gate = [IO.File]::Open("$Directory\owner.lock",'Open','ReadWrite','None') }
-    catch {
-        $cause = $_.Exception.GetBaseException()
-        if ($cause -is [IO.IOException] -and ($cause.HResult -band 65535) -in 32,33) {
-            return [pscustomobject]@{status='Busy'}
+    # Briefly wait for the file handle only, never repeat a state change.
+    # A new scheduled opportunity never waits behind another owner.
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    $allowWait = $Token -or $Action -eq 'ReleaseReview' -or
+        ($Mode -eq 'Direct' -and $Action -eq 'Reserve')
+    while ($true) {
+        try {
+            $gate = [IO.File]::Open("$Directory\owner.lock",'Open','ReadWrite','None')
+            break
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            if ($cause -isnot [IO.IOException] -or ($cause.HResult -band 65535) -notin 32,33) { throw }
+            if (!$allowWait -or $wait.ElapsedMilliseconds -ge 500) {
+                return [pscustomobject]@{status='Busy';reason='LocalLock';yield_recorded=$false}
+            }
+            Start-Sleep -Milliseconds 20
         }
-        throw
     }
     try {
         if ($TurnId) { Assert-IeOwnerFiles $Directory }
@@ -225,7 +240,11 @@ function Invoke-IeGuard {
         $active = $state.owner
         $now = Get-IeUtcNow
         if ($Action -eq 'Snapshot') {
-            return [pscustomobject]@{status='Snapshot';keys=@($state.protected | ForEach-Object { $_.keys })}
+            # Filter earlier items before ranking candidates, including during
+            # Begin's fresh read. The current review must remain selectable.
+            $held = @($state.protected | ForEach-Object { $_.keys })
+            if ($active.previous_keys) { $held += $active.previous_keys }
+            return [pscustomobject]@{status='Snapshot';keys=$held}
         }
         if ($Action -eq 'Inspect') {
             return [pscustomobject]@{
@@ -255,7 +274,7 @@ function Invoke-IeGuard {
                     $active.yield_requested=$true
                     Write-IeState $Directory $state
                 }
-                return [pscustomobject]@{status='Busy'}
+                return [pscustomobject]@{status='Busy';reason='ActiveOwner';yield_recorded=$active.yield_requested}
             }
             if ($Mode -ceq 'Scheduled' -and $TurnId) {
                 if ($EventBinding -cnotmatch '^[A-F0-9]{64}\z') { throw 'Missing heartbeat identity' }
@@ -266,6 +285,15 @@ function Invoke-IeGuard {
                 # never begin an effect, even with its own token.
                 $reply = New-IeReservation $state $Mode $ticks
             } else { $reply = Enter-IeItem $state $Mode $ticks $keys }
+        } elseif ($Action -eq 'ReleaseReview') {
+            # A lost read-only token cannot start work after the state is
+            # cleared. Never interpret expiry alone as evidence of a stop.
+            if (!$StoppedVerified -or !$active -or $Reference -cne $active.reference -or
+                $ExpectedPhase -cnotin 'Scanning','Review' -or $active.phase -cne $ExpectedPhase -or
+                $Evidence -cnotmatch '^[a-fA-F0-9]{64}\z') { throw 'Expected an exact stopped read-only review' }
+            $state.last_checkpoint=@{reference=$Reference;action='ReleaseReview';phase=$ExpectedPhase;evidence=$Evidence}
+            $state.owner=$null
+            $reply=[pscustomobject]@{status='Released';reference=$Reference}
         } elseif ($Action -eq 'Resolve') {
             if ($active) { return [pscustomobject]@{status='Busy'} }
             $match = @($state.protected | Where-Object { $_.reference -ceq $Reference })
@@ -292,7 +320,17 @@ function Invoke-IeGuard {
                 $SlotUtc -cne [DateTimeOffset]::new([long]$active.slot_ticks,[TimeSpan]::Zero).ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture))) {
                 throw 'Wrong scheduled opportunity'
             }
-            if ($Action -in 'Bind','Check') {
+            if ($Action -eq 'Boundary') {
+                # The caller must already have verified the exact record at a
+                # known safe stopping point. This cannot resolve a lost reply.
+                if ($active.phase -cne 'InFlight' -or $Evidence -cnotmatch '^[a-fA-F0-9]{64}\z') {
+                    throw 'Expected a verified in-flight checkpoint'
+                }
+                if (Test-IeReviewCurrent $active $now) { return [pscustomobject]@{status='Current'} }
+                $state.last_checkpoint=@{reference=$active.reference;action='Yield';evidence=$Evidence}
+                $state.owner=$null
+                $reply=[pscustomobject]@{status='Yielded';reference=$active.reference}
+            } elseif ($Action -in 'Bind','Check') {
                 $phase = if ($Action -eq 'Bind') { 'Scanning' } else { 'Review' }
                 if ($active.phase -cne $phase) { throw 'Unexpected review phase' }
                 if (!(Test-IeReviewCurrent $active $now)) {
@@ -306,7 +344,7 @@ function Invoke-IeGuard {
                     if (@($keys | Where-Object { $_ -cin $active.previous_keys }).Count) {
                         $reply = [pscustomobject]@{status='RelatedWork'}
                     } else {
-                        $reply = Enter-IeItem $state $active.mode $active.slot_ticks $keys
+                        $reply = Enter-IeItem $state $active.mode $active.slot_ticks $keys $active.previous_keys
                     }
                 }
             } elseif ($Action -eq 'Begin') {
@@ -333,13 +371,14 @@ function Invoke-IeGuard {
                     $reply = [pscustomobject]@{status='Isolated';reference=$active.reference}
                 } elseif ($Action -eq 'Continue' -and (Test-IeReviewCurrent $active $now)) {
                     if ($active.phase -ceq 'Scanning') { throw 'Already scanning' }
-                    $reply = New-IeReservation $state $active.mode $active.slot_ticks
-                    Add-Member -InputObject $state.owner -NotePropertyName previous_keys -NotePropertyValue $active.keys
+                    $previous = @(($active.keys + $active.previous_keys) | Where-Object { $_ } | Sort-Object -Unique)
+                    $reply = New-IeReservation $state $active.mode $active.slot_ticks $previous
                 } elseif ($Action -eq 'Next' -and (Test-IeReviewCurrent $active $now)) {
                     # Same opportunity, new item and new token. Never transfer an old decision.
                     $keys = @(Get-IeGuardKeys $WorkKeys)
-                    if (@($keys | Where-Object { $_ -cin $active.keys }).Count) { throw 'Next item must be independent' }
-                    $reply = Enter-IeItem $state $active.mode $active.slot_ticks $keys
+                    $previous = @(($active.keys + $active.previous_keys) | Where-Object { $_ } | Sort-Object -Unique)
+                    if (@($keys | Where-Object { $_ -cin $previous }).Count) { throw 'Next item must be independent' }
+                    $reply = Enter-IeItem $state $active.mode $active.slot_ticks $keys $previous
                 } else {
                     $reply = [pscustomobject]@{status='Released'}
                 }

@@ -2,6 +2,8 @@
 
 Wes approved this scope on December 23, 2026. Start with the two existing OFFICEASSIST rooms, one shared queue and one request at a time. Keep the dispatcher disabled during recipient rollout. The separate 0.4.17 review build remains guarded.
 
+On December 25 Wes directed development to continue under the existing authorization without waiting for another instruction between steps. Keep working on independent items when one is blocked. Resume a blocked step when its prerequisite is met. Separate production decisions remain with Wes.
+
 ## Release scope
 
 1. **Let each room pick up its own work.** Verify the source and destination, local registrations, holds, journal, immutable request, authorization, dependencies and prior effects. Before acceptance, verify the exact version under the central queue lock. Write one receipt before substantive work.
@@ -44,7 +46,9 @@ On December 24 Wes authorized development only of [scheduled owner pickup](invoi
 
 **Windows command handoff verified offline, December 25.** The [supervisor](invoice-entry-schedule.md#command-lifetime-in-development) and pickup helper ran in separate Windows PowerShell processes. With simulated Desktop results and a simulated manager, the child stopped before acceptance on interruption or a missing reply. A turn change after a receipt kept the item accepted without starting processing. WVE observed an active turn during a local command but saw its command history entry only after exit.
 
-**Remaining dependency.** A trusted OFFICEASSIST host must bind the approved command to the child it launches and obtain fresh room and turn evidence while the child runs. WVE cannot reach the OFFICEASSIST project through its connected Desktop inventory. Repeating the one-time scheduled read or checking completed command history will not resolve this. Keep normal owner turns available. Recurring pickup requires separate approval, a quiet interval and a distinct schedule binding. Preserve Email Monitor's heartbeat, both holds and all business approvals.
+**Owner priority and exceptions, December 25.** In an isolated queue, two successive waits left independent work available in the same review. A direct request during acceptance caused the scheduled owner to yield after verifying one receipt. A later review resumed that receipt exactly once. A stopped read-only review can be released with [verified stop evidence](invoice-entry-schedule.md#development-implementation). An uncertain write still requires reconciliation.
+
+**Remaining dependency.** A trusted OFFICEASSIST host must bind the approved command to the child it launches and obtain fresh room and turn evidence while the child runs. [Two live WVE observations](invoice-entry-schedule.md#command-lifetime-in-development) established communication with a running local command. WVE cannot reach the OFFICEASSIST project through its connected Desktop inventory. Console input has no authority to identify the caller. Repeating the one-time scheduled read or checking completed command history will not resolve this. Keep normal owner turns available. Recurring pickup requires separate approval, a quiet interval and a distinct schedule binding. Preserve Email Monitor's heartbeat, both holds and all business approvals.
 
 
 ## Release sequence and evidence

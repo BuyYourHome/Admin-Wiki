@@ -104,8 +104,28 @@ try {
     Assert-IeCase (!(Test-IeCurrentSlot $last ([DateTimeOffset]$last).AddMinutes(1))) 'past 23:00'
     $summer = '2027-07-04T11:45:00Z'
     Assert-IeCase (Test-IeCurrentSlot $summer ([DateTimeOffset]$summer)) 'weekend daylight saving time'
+    foreach ($phase in 'Scanning','Review') {
+        $scan = Invoke-IeGuard $dir Reserve -Mode Direct
+        if ($phase -ceq 'Review') { $scan = Invoke-IeGuard $dir Bind -Token $scan.token -WorkKeys $a }
+        $release = @{Directory=$dir;Action='ReleaseReview';Reference=$scan.reference;ExpectedPhase=$phase;Evidence=$evidence}
+        Assert-IeReject { Invoke-IeGuard @release } 'stopped read-only'
+        $release.Reference='wrong'
+        Assert-IeReject { Invoke-IeGuard @release -StoppedVerified } 'stopped read-only'
+        $release.Reference=$scan.reference
+        Assert-IeCase ((Invoke-IeGuard @release -StoppedVerified).status -ceq 'Released') 'exact stopped review released'
+        $fresh = Start-IeDirectFixture $a
+        Assert-IeReject { Invoke-IeGuard $dir Begin -Token $scan.token -WorkKeys $a } 'Wrong owner token'
+        $null = Invoke-IeGuard $dir Begin -Token $fresh.token -WorkKeys $a
+        $release.Reference=$fresh.reference
+        Assert-IeReject { Invoke-IeGuard @release -StoppedVerified } 'stopped read-only'
+        $null = Invoke-IeGuard $dir Checkpoint -Token $fresh.token -Evidence $evidence
+    }
+    'PASS stopped scans and reviews release with proof, old tokens and in-flight recovery refused.'
     $gate = [IO.File]::Open("$dir\owner.lock",'Open','ReadWrite','None')
-    try { Assert-IeCase ((Start-IeDirectFixture $a).status -ceq 'Busy') 'no wait under contention' }
+    try {
+        $busy=Start-IeDirectFixture $a
+        Assert-IeCase ($busy.status -ceq 'Busy' -and $busy.reason -ceq 'LocalLock' -and !$busy.yield_recorded) 'no false yield under contention'
+    }
     finally { $gate.Dispose() }
     [IO.File]::AppendAllText("$dir\owner.state",'x')
     Assert-IeReject { Start-IeDirectFixture $a } 'Damaged guard state'
