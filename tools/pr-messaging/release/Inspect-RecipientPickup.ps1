@@ -68,6 +68,7 @@ $files = @(
     'tools/pr-messaging/release/Inspect-RecipientPickup.ps1'
     'tools/pr-messaging/release/recipient-operations.md'
     'tools/pr-messaging/release/InvoiceEntryGuard.ps1'
+    'tools/pr-messaging/release/InvoiceEntryCommand.ps1'
     'tools/pr-messaging/release/InvoiceEntryDesktop.ps1'
     'tools/pr-messaging/release/InvoiceEntryOwner.ps1'
     'tools/pr-messaging/release/invoice-entry-schedule.md'

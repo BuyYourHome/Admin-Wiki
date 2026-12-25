@@ -302,53 +302,122 @@ try {
     Assert-Case ($parsed.slot_utc -ceq '2026-12-24T20:45:00Z') 'actual timestamp selects the original quarter, not an index'
     $script:clock=$parsed.invoked
     Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot') 'diagnostic time outside first five minutes'
-    # Exercise the live-in-memory read path in a second runspace. Interrupt
-    # AFTER a successful recheck and BEFORE the next acceptance check. Also
-    # verify that a host which goes silent cannot leave a usable reply.
+    # Exercise the real owner checks in a separate noninteractive process.
+    # Only the host in this fixture can supply the synthetic command view.
     $timer.current_time_iso='2027-01-04T15:30:01.008Z'
-    $script:inject='paged'
-    foreach ($failure in 'interrupt','disconnect','silent') {
+    foreach ($test in @(
+        @('scheduled',5,0), @('direct',5,0), @('interrupt',2,12), @('disconnect',2,12),
+        @('silent',2,12), @('different-turn',3,13), @('stale-view',2,12), @('wrong-process',0,10),
+        @('replay',1,11), @('malformed',1,11), @('after-start',4,14), @('stale-read',2,12)
+    )) {
+        $fault=$test[0]
+        $mode='Scheduled'
+        $script:originFixture=$timer
+        $script:inject='paged'
+        if ($fault -ceq 'direct') { $mode='Direct'; $script:originFixture=$direct; $script:inject='' }
         $state=Start-IeTestCommand (New-IeFixtureEvents)
-        $link=New-IeHostChannel
-        $worker=[PowerShell]::Create()
+        $child=[Diagnostics.Process]::new()
+        $session=$null
         try {
-            $null=$worker.AddScript({
-                param($channel,$root)
-                $ErrorActionPreference='Stop'
-                . "$root\release\InvoiceEntryOwner.ps1"
-                function Get-IeHostChannel { return ,$channel }
-                function Get-IeScheduleBinding { [pscustomobject]@{automation_id='offline-ie';timing='InvocationWindow'} }
-                function Invoke-IeManager { throw 'Unexpected manager call' }
-                $origin=Get-IeTurnOrigin
-                if ($origin.mode -cne 'Scheduled' -or $origin.invoked.Millisecond -ne 8) { throw 'Incorrect origin' }
-                Assert-IeCurrentOrigin $origin
-                $item=[pscustomobject]@{kind='Queued';binding=@{MessageId='local-only'}}
-                try { Start-IeReviewedItem $item $origin }
-                catch {
-                    if ($_.Exception.Message -notlike 'Unverified Invoice Entry turn*') { throw }
-                    if ($null -ne (Read-IeDesktopTurn)) { throw 'Stale observation' }
-                    return 'Stopped before acceptance'
+            $info=$child.StartInfo
+            $info.FileName="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+            $info.Arguments='-NoProfile -NoLogo -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
+                "$PSScriptRoot\Test-InvoiceEntryCommandChild.ps1" + '" -Mode ' + $mode
+            $info.CreateNoWindow=$true
+            $info.UseShellExecute=$false
+            $info.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden
+            $info.RedirectStandardInput=$true
+            $info.RedirectStandardOutput=$true
+            $info.RedirectStandardError=$true
+            if (!$child.Start()) { throw 'Fixture child unavailable' }
+            $discard=$child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+            $session=New-IeCommandSession $state $child
+            if ($fault -ceq 'scheduled') {
+                Assert-Stopped { New-IeCommandSession $state $child } 'already bound command'
+            }
+            $fixtureNow={
+                param($challenge)
+                $observed=New-IeFixtureEvents
+                $list=$observed.listing
+                $read=$observed.reads[0]
+                $list.tool_use_id="list-$challenge"
+                $read.tool_use_id="read-$challenge"
+                $read.tool_input | Add-Member -NotePropertyName itemLimit -NotePropertyValue 1
+                $read.tool_input | Add-Member -NotePropertyName maxOutputCharsPerItem -NotePropertyValue 0
+                [pscustomobject]@{challenge=$challenge;listing=$list;read=$read}
+            }
+            for ($n=1;$n -le $test[1];$n++) {
+                # Service revocations between checks without abandoning the
+                # first read when a review takes longer than a poll.
+                $watch=[Diagnostics.Stopwatch]::StartNew()
+                while (!(Answer-IeCommandQuery $state $session $fixtureNow 50)) {
+                    if ($session.link.closed -or $watch.ElapsedMilliseconds -gt 8000) { throw "Missing $fault observation $n" }
                 }
-                throw 'Missed revocation'
-            }).AddArgument($link).AddArgument($toolRoot)
-            $pending=$worker.BeginInvoke()
-            Assert-Case (Answer-IeHostQuery $state $link 5000) 'initial query'
-            Assert-Case (Answer-IeHostQuery $state $link 5000) 'fresh recheck'
-            if ($failure -ceq 'interrupt') {
-                Receive-IeHostEvent $state ([pscustomobject]@{
-                    session_id=$timer.thread;turn_id=$timer.turn;hook_event_name='Interrupt'
-                })
-                Assert-Case (Answer-IeHostQuery $state $link 5000) 'revoked query'
-            } elseif ($failure -ceq 'disconnect') { $link.CompleteAdding() }
-            $result=$worker.EndInvoke($pending)
-            Assert-Case (!$worker.Streams.Error.Count -and $result.Count -eq 1 -and
-                $result[0] -ceq 'Stopped before acceptance' -and $link.IsAddingCompleted) "command lost host on $failure"
+            }
+            $faultNow={
+                param($challenge)
+                $snapshot=& $fixtureNow $challenge
+                switch ($fault) {
+                    'interrupt' {
+                        Receive-IeHostEvent $state ([pscustomobject]@{
+                            session_id=$state.thread;turn_id=$state.turn;hook_event_name='Interrupt'
+                        })
+                    }
+                    'different-turn' {
+                        $body=Read-IeToolResult $snapshot.read
+                        $body.turns[0].id=$direct.turn
+                        $snapshot.read.tool_response.content[0].text=ConvertTo-Json $body -Depth 12 -Compress
+                    }
+                    'stale-read' { $snapshot.read.tool_use_id='read' }
+                    'stale-view' { $snapshot.challenge='old' }
+                    'after-start' {
+                        $body=Read-IeToolResult $snapshot.read
+                        $body.turns[0].status='completed'
+                        $snapshot.read.tool_response.content[0].text=ConvertTo-Json $body -Depth 12 -Compress
+                    }
+                    default { throw 'Unexpected observation' }
+                }
+                $snapshot
+            }
+            switch ($fault) {
+                'scheduled' {}
+                'direct' {}
+                'silent' {}
+                'wrong-process' {
+                    $session.child=[Diagnostics.Process]::GetCurrentProcess()
+                    try {
+                        if ((Answer-IeCommandQuery $state $session $fixtureNow 8000) -or !$session.link.closed) { throw 'Unrelated process admitted' }
+                    } finally { $session.child.Dispose() }
+                }
+                'disconnect' { Close-IeCommandChannel $session.link }
+                'replay' {
+                    $deadline=@{watch=[Diagnostics.Stopwatch]::StartNew();limit=3000}
+                    $request=Read-IeFrame $session.link $deadline
+                    $old=$request.Replace('IE1|2|','IE1|1|')
+                    $view=$state.active
+                    Write-IeFrame $session.link (@($old,$view.command_id,$view.thread,$view.turn,
+                        $view.project,$view.event,$view.automation_id,$view.current_time_iso) -join '|') $deadline
+                }
+                'malformed' {
+                    $deadline=@{watch=[Diagnostics.Stopwatch]::StartNew();limit=3000}
+                    $request=Read-IeFrame $session.link $deadline
+                    Write-IeFrame $session.link ($request+'|unexpected') $deadline
+                }
+                default {
+                    if ((Answer-IeCommandQuery $state $session $faultNow 3000) -or !$session.link.closed) {
+                        throw 'Missed host revocation'
+                    }
+                }
+            }
+            if (!$child.WaitForExit(5000)) { throw "Fixture child did not exit on $fault" }
+            Assert-Case ($child.ExitCode -eq $test[2]) "child $fault boundary exit $($child.ExitCode)"
         } finally {
-            $link.CompleteAdding()
-            $worker.Dispose()
-            $link.Dispose()
+            if ($session) { Close-IeCommandChannel $session.link }
+            if ($session -and !$child.HasExited -and !$child.WaitForExit(3000)) { $child.Kill(); $child.WaitForExit() }
+            $child.Dispose()
         }
     }
+    $script:originFixture=$timer
     foreach ($fault in @{
         'wrong-command'='Wrong owner command'; 'wrong-turn'='Unverified Invoice Entry turn'
         'nested-time'='Invalid initiating event metadata'

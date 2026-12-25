@@ -1,43 +1,13 @@
 # Development only. This file neither installs a hook nor reads a transcript.
-# The offline host supplies a private in-process link to one command. No
-# live provider is installed. Never take a binding from the shell or disk.
+# Only the isolated fixture child binds the command streams. Redirection alone
+# must never opt in. No live Desktop provider or schedule is configured.
+. "$PSScriptRoot\InvoiceEntryCommand.ps1"
 function Get-IeHostChannel { return $null }
-
-function New-IeHostChannel {
-    # Keep PowerShell from enumerating the collection (which would block).
-    return ,([Collections.Concurrent.BlockingCollection[object]]::new(1))
-}
 
 function Read-IeHostEvidence {
     $link = Get-IeHostChannel
     if ($null -eq $link -or !$env:CODEX_TOOL_CALL_ID -or !$env:CODEX_THREAD_ID) { return $null }
-    # Every check needs its own answer. No previous reply survives a missed
-    # check. Do not put tool results, prompt text or record data on the link.
-    $reply = [Threading.Tasks.TaskCompletionSource[object]]::new()
-    $query = [pscustomobject]@{
-        thread=$env:CODEX_THREAD_ID; command=$env:CODEX_TOOL_CALL_ID; reply=$reply
-    }
-    try {
-        if ($link.IsAddingCompleted) { return $null }
-        if ($link.TryAdd($query) -and $reply.Task.Wait(2000)) { return $reply.Task.Result }
-        $null = $reply.TrySetCanceled()
-        $link.CompleteAdding()
-    } catch [InvalidOperationException] { return $null }
-    return $null
-}
-
-function Answer-IeHostQuery($State,$Link,[int]$WaitMilliseconds=0) {
-    # The host serializes this with Receive-IeHostEvent. Process revocations
-    # first. Never block the event loop waiting for a future request.
-    $query = $null
-    if (!$Link.TryTake([ref]$query,$WaitMilliseconds)) { return $false }
-    $view = $null
-    if (!$Link.IsAddingCompleted -and $query.thread -ceq $State.thread) {
-        $view = Get-IeHostObservation $State $query.command
-    }
-    if ($null -eq $view) { $Link.CompleteAdding() }
-    if (!$query.reply.TrySetResult($view)) { $Link.CompleteAdding() }
-    return $true
+    Request-IeCommandObservation $link
 }
 
 function Read-IeDesktopTurn {
@@ -145,15 +115,7 @@ function Read-IeHeartbeat($Item) {
     [pscustomobject]$values
 }
 
-function ConvertTo-IeTurnObservation($Evidence) {
-    $thread = (Get-PrPickupRooms)['Invoice Entry']
-    $call = $evidence.command
-    if ($evidence -isnot [pscustomobject] -or
-        $call.turn_id -isnot [string] -or !$call.turn_id -or
-        $evidence.reads -isnot [array] -or !$evidence.reads.Count) { throw 'Missing Desktop evidence' }
-    $turn = $call.turn_id
-    Assert-IeHookScope $call PreToolUse Bash $thread $turn
-    $list = $evidence.listing
+function Get-IeActiveProject($List,[string]$Thread,[string]$Turn) {
     Assert-IeHookScope $list PostToolUse mcp__codex_app__list_threads $thread $turn
     $argsList = $list.tool_input
     if ($argsList.mode -isnot [string] -or $argsList.mode -cne 'history' -or
@@ -167,6 +129,58 @@ function ConvertTo-IeTurnObservation($Evidence) {
     Assert-IeRoomRow $rows[0] $thread
     $project = $rows[0].projectId
     if ($project -isnot [string] -or $project -cne '3750c6a8-356e-41b1-b3af-3bdcec5543c3') { throw 'Wrong Desktop project' }
+    $project
+}
+
+function Assert-IeActivePage($Page,$Q,[string]$Thread,[string]$Turn,[string]$Project) {
+    if ($null -ne $q.itemCursor -or ($q.turnLimit -isnot [int] -and $q.turnLimit -isnot [long]) -or
+        $q.turnLimit -ne 1 -or $q.includeTurns -isnot [bool] -or !$q.includeTurns -or
+        ($page.schemaVersion -isnot [int] -and $page.schemaVersion -isnot [long]) -or $page.schemaVersion -ne 1 -or
+        $page.page.order -isnot [string] -or $page.page.order -cne 'newest_first' -or
+        $page.turns -isnot [array] -or $page.turns.Count -ne 1 -or
+        $page.thread.status.type -isnot [string] -or $page.thread.status.type -cne 'active' -or
+        ($null -ne $page.thread.projectId -and
+         ($page.thread.projectId -isnot [string] -or $page.thread.projectId -cne $project))) {
+        throw 'Incomplete active turn'
+    }
+    Assert-IeRoomRow $page.thread $thread
+    $part = $page.turns[0]
+    if ($part.id -isnot [string] -or $part.id -cne $turn -or
+        $part.status -isnot [string] -or $part.status -cne 'inProgress' -or
+        $null -ne $part.completedAt -or $null -ne $part.error) { throw 'Unverified Invoice Entry turn' }
+}
+
+# A supervising host must acquire both results after the challenge. Require
+# distinct host calls and the active room and turn, never a history search for
+# a running command. The process handle and original command are checked apart.
+function Assert-IeCurrentDesktop($State,$Now,[string]$Challenge) {
+    if ($Now -isnot [pscustomobject] -or $Now -is [array] -or
+        $Now.challenge -isnot [string] -or $Now.challenge -cne $Challenge) { throw 'Stale Desktop check' }
+    $list=$Now.listing
+    $read=$Now.read
+    $project=Get-IeActiveProject $list $State.thread $State.turn
+    Assert-IeHookScope $read PostToolUse mcp__codex_app__read_thread $State.thread $State.turn
+    $q=$read.tool_input
+    if (!$State.calls.Add($list.tool_use_id) -or !$State.calls.Add($read.tool_use_id) -or
+        $q.threadId -isnot [string] -or $q.threadId -cne $State.thread -or
+        $q.hostId -isnot [string] -or $q.hostId -cne 'local' -or $null -ne $q.cursor -or
+        $q.includeOutputs -isnot [bool] -or $q.includeOutputs -or
+        ($q.itemLimit -isnot [int] -and $q.itemLimit -isnot [long]) -or $q.itemLimit -ne 1 -or
+        ($q.maxOutputCharsPerItem -isnot [int] -and $q.maxOutputCharsPerItem -isnot [long]) -or
+        $q.maxOutputCharsPerItem -ne 0 -or $project -cne $State.active.project) { throw 'Wrong Desktop check' }
+    Assert-IeActivePage (Read-IeToolResult $read) $q $State.thread $State.turn $project
+}
+
+function ConvertTo-IeTurnObservation($Evidence) {
+    $thread = (Get-PrPickupRooms)['Invoice Entry']
+    $call = $evidence.command
+    if ($evidence -isnot [pscustomobject] -or
+        $call.turn_id -isnot [string] -or !$call.turn_id -or
+        $evidence.reads -isnot [array] -or !$evidence.reads.Count) { throw 'Missing Desktop evidence' }
+    $turn = $call.turn_id
+    Assert-IeHookScope $call PreToolUse Bash $thread $turn
+    $list = $evidence.listing
+    $project=Get-IeActiveProject $list $thread $turn
 
     # A read starts at the latest turn. Follow its item cursors back to the
     # beginning, never its history cursor into a different turn.
@@ -185,21 +199,8 @@ function ConvertTo-IeTurnObservation($Evidence) {
             $q.includeOutputs -isnot [bool]) { throw 'Unexpected Desktop read' }
         $page = Read-IeToolResult $read
         if ($firstPage) {
-            if ($null -ne $q.itemCursor -or ($q.turnLimit -isnot [int] -and $q.turnLimit -isnot [long]) -or
-                $q.turnLimit -ne 1 -or $q.includeTurns -isnot [bool] -or !$q.includeTurns -or
-                ($page.schemaVersion -isnot [int] -and $page.schemaVersion -isnot [long]) -or $page.schemaVersion -ne 1 -or
-                $page.page.order -isnot [string] -or $page.page.order -cne 'newest_first' -or
-                $page.turns -isnot [array] -or $page.turns.Count -ne 1 -or
-                $page.thread.status.type -isnot [string] -or $page.thread.status.type -cne 'active' -or
-                ($null -ne $page.thread.projectId -and
-                 ($page.thread.projectId -isnot [string] -or $page.thread.projectId -cne $project))) {
-                throw 'Incomplete active turn'
-            }
-            Assert-IeRoomRow $page.thread $thread
+            Assert-IeActivePage $page $q $thread $turn $project
             $part = $page.turns[0]
-            if ($part.id -isnot [string] -or $part.id -cne $turn -or
-                $part.status -isnot [string] -or $part.status -cne 'inProgress' -or
-                $null -ne $part.completedAt -or $null -ne $part.error) { throw 'Unverified Invoice Entry turn' }
             $firstPage = $false
         } else {
             if (!$cursor -or $q.itemCursor -isnot [string] -or $q.itemCursor -cne $cursor -or
@@ -261,7 +262,7 @@ function New-IeHostTurn([string]$TurnId) {
     [pscustomobject]@{
         thread=(Get-PrPickupRooms)['Invoice Entry']; turn=$TurnId; closed=$false
         calls=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        listing=$null; reads=[Collections.Generic.List[object]]::new(); active=$null
+        listing=$null; reads=[Collections.Generic.List[object]]::new(); active=$null; boundCommand=$null
     }
 }
 

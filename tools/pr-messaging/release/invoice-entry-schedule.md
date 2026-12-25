@@ -1,6 +1,6 @@
 # Invoice Entry scheduled pickup on OFFICEASSIST
 
-**Development only, December 24, 2026.** Wes approved the five-minute rule for development. The one-time read diagnostic has ended. No recurring Invoice Entry heartbeat is active. Production deployment requires separate approval.
+**Development only, December 25, 2026.** Wes approved the five-minute rule for development. The one-time read diagnostic has ended. No recurring Invoice Entry heartbeat is active. Production deployment requires separate approval.
 
 ## Proposed schedule
 
@@ -70,9 +70,9 @@ A delayed heartbeat first invoked at 8:02 can use the 8:00 opportunity even if i
 
 ### Desktop evidence for the current command
 
-**Development only, December 24.** [InvoiceEntryDesktop.ps1](InvoiceEntryDesktop.ps1) checks the results of `list_threads` and `read_thread` against the command requesting pickup. The [Codex hooks reference](https://learn.chatgpt.com/docs/hooks) documents the tool responses available after a call and the identifiers available before a command. Hook coverage has limits. Parsing those fields alone cannot prove that Desktop supplied them.
+[InvoiceEntryDesktop.ps1](InvoiceEntryDesktop.ps1) checks the results of `list_threads` and `read_thread` against the command requesting pickup. [Codex tool hooks](https://learn.chatgpt.com/docs/hooks#tool-coverage) can supply tool events but have incomplete coverage. The [Interrupt hook](https://learn.chatgpt.com/docs/hooks#interrupt) reports an interrupted main turn. Its timing relative to the next manager write is unverified. The absence of an interruption cannot establish continued authority.
 
-The WVE development chat confirmed a local active room, project ID, newest in-progress turn, direct `userMessage` and continuation pages keyed by thread and turn. A completed command's item ID matched its local tool-call ID. A running command could not be confirmed the same way. Do not use command history for authorization. No OFFICEASSIST hook or automation was installed.
+On December 25, a WVE metadata check during a 16-second local command showed the newest turn in progress. The command ID appeared in history only after exit. Verify process identity from the supervisor's child handle and the original command association. Use Desktop for the current room, project and turn. The observation applies to WVE only.
 
 1. **Host requirement.** A trusted provider must associate the actual local tool results with the exact command in the same session and active turn. The development reader expects `PostToolUse` for the two Desktop tools and `PreToolUse` for the command. Verify these event names, field locations and call ID correlation on OFFICEASSIST before binding them. Revoke the observation on interruption, completion or a change of turn. Never use a prompt, pasted JSON, a user-writable cache or an environment variable alone as authority. Keep the provider unavailable until this is established.
 2. **Room and turn.** Check unarchived local Codex history for the exact active Invoice Entry room in Wiki Files. Request the newest turn only. Follow its item cursors to the first item. Keep ordinary tool outputs off. If the initiating output is needed, limit output to a single item on the earliest page. Reject any unrelated output request, gap, mixed turn, duplicate item or ambiguous initiator. Read the event metadata only from the verified starting item.
@@ -85,9 +85,15 @@ The in-memory collector in [InvoiceEntryDesktop.ps1](InvoiceEntryDesktop.ps1) ac
 
 A matching command completion clears that observation. Another command in the same turn needs fresh results and distinct call IDs. An interrupt, stop, session end, changed turn, conflicting command or malformed event closes the collector. An interrupted action still requires reconciliation under the existing owner rules. Clearing the observation never clears an owner lock or receipt.
 
-The offline test runs the command and simulated host in separate PowerShell runspaces in the same process. The helper asks for a fresh response at each check over a private in-memory channel for that command. In this test a missing reply closes the channel after two seconds. Interruption, disconnect and silence each stop the helper before acceptance. The timeout is a development choice. It does not apply to manager calls or invoice processing.
+[InvoiceEntryCommand.ps1](InvoiceEntryCommand.ps1) connects a supervising process to one Windows PowerShell child through its private input and output streams. The [offline child](../tests/Test-InvoiceEntryCommandChild.ps1) uses a simulated manager. The parent supplies simulated Desktop results. Launching a process or redirecting its input cannot establish Desktop identity.
 
-The host must independently verify the current turn, restrict collection to the reviewed command, process revocations before queries, and close the channel on command termination or connection loss. Discard incomplete state on disconnection. Never recreate a stopped turn from history. The in-process test does not establish that a separate Desktop process can deliver those events. The live provider remains unbound.
+1. The trusted parent must verify the approved command before launch, own its process handle and bind it once through `New-IeCommandSession`. Keep the command channel separate from regular output. No owner tokens, record data or instructions belong on it.
+2. At each boundary the child supplies a new random value, increasing sequence and its process ID. The parent verifies the process against its handle. While waiting for the next question, service lifecycle events and maintain a single pending read. There is no deadline between questions. In development the child waits two seconds for a fresh answer to each individual question. This limit does not time out a manager operation.
+3. After each question the supervisor must independently obtain new local history and newest-turn results. Restrict the turn read to one item, with outputs off and preview length zero. Return the challenge and the two results to `Assert-IeCurrentDesktop` inside the supervisor. Reused tool calls, a wrong project, an inactive room or a changed turn fail verification. The challenge correlates one answer with one request. It cannot authenticate a caller that controls both sides.
+4. Process any interruption before replying. Close on loss of the child, bad data, a missed answer or loss of the host. Never reopen from history. If a write could already have started, retain ownership and reconcile that exact item. A positive check cannot cancel a later write atomically.
+
+**Live integration remains unbound.** The missing capability is a trusted OFFICEASSIST host that can supervise the exact command and independently query its own Desktop session during that command. The available WVE tools do not reach that session. A command hook by itself does not supply this capability. Resume this integration only when a supported host can provide both operations. Do not set up a polling service, reuse the diagnostic ID or infer identity from a shell argument.
+
 
 ### OFFICEASSIST heartbeat format
 
@@ -126,7 +132,7 @@ On December 24, OFFICEASSIST confirmed that `officeassist-morning-email-summary-
 Only references and digests belong in local guard state. Keep original evidence and the decision context in the owner's existing operational records. Neither a digest nor a review flag proves approval. The caller must verify the source, authority, prior actions, checkpoint and stopped status. This integration performs no invoice, payment, filing or email operation.
 
 
-Offline verification in 64-bit Windows PowerShell 5.1 covers [transitions and missed checks](../tests/Test-InvoiceEntryGuard.ps1), [competing processes](../tests/Test-InvoiceEntryGuardRace.ps1) and [receipt and resumption](../tests/Test-InvoiceEntryGuardPickup.ps1). No additional Email Monitor settings check or live collision is needed.
+Offline verification in 64-bit Windows PowerShell 5.1 covers [transitions and missed checks](../tests/Test-InvoiceEntryGuard.ps1), [competing processes](../tests/Test-InvoiceEntryGuardRace.ps1) and [receipt and resumption](../tests/Test-InvoiceEntryGuardPickup.ps1). The pickup test includes the two-process checks for normal direct and scheduled entry, interruption, disconnect, silence, a changed turn after acceptance, a stale answer, the wrong process, replay, a malformed reply, completion after processing starts and a reused Desktop call. No additional Email Monitor settings check or live collision is needed.
 
 ## Before any deployment
 
