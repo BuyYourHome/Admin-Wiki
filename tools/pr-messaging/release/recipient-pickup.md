@@ -2,7 +2,7 @@
 
 Architecture review · December 23, 2026 · Based on `81d1b707` and the OFFICEASSIST report at 10:19 AM EST. This is a design recommendation. It grants no operational authority.
 
-**Keep the shared queue. Let the receiving room check for its next request while it is working. Reserve the dispatcher for getting a room to start checking when it otherwise would not.** Keep the current notification rules in force. Sending a notification when the room's state is unknown would still leave the Capital One hold and the unloaded-room problem unresolved.
+**Keep the shared queue. Let the receiving room check for its next request while it is working. Reserve the dispatcher for getting a room to start checking when it otherwise would not.** Keep the current notification rules in force. A room whose state is unknown still requires verification before a notification.
 
 ## Evidence and limits
 
@@ -33,6 +33,6 @@ For example, if a second request arrives while the room is handling the first, t
 
 The first implementation change should let the owner identify one eligible request before acceptance and recheck before its turn ends. [Get-ProjectRoomWork](../Get-ProjectRoomWork.ps1) currently ranks already accepted or processing work. It cannot authorize pickup of a queued request. Reuse existing snapshots for selection and validate the individual record again before accepting. Avoid a fresh scan of every historical file per item. Changes to Invoice Entry's own procedure belong to its owner.
 
-Treat Capital One separately. Preserve the planned claim and evidence while reconciling the exact attempt. A decision to protect only that record and its dependencies would require reviewing the local journal, permanent hold checks and central eligibility together. The [worker](baseline/Invoke-LowTokenWorker.ps1.in) checks both open journal entries and permanent holds by destination. Either can independently veto a notification. Do not release the hold or replay the request based on a missing central attempt.
+**Updated December 25.** OFFICEASSIST retired the exact Capital One notice without claiming delivery or business completion. Preserve its evidence and protect it from replay. The [guarded pickup build](notified-pickup.md) carries the one remaining Doc Scan hold. Other unverified submissions still protect their destination.
 
 Measure the age of the oldest independent request awaiting receipt, time to first receipt and verified outcomes using the same cohort. Report accepted work, decisions, blocked items and unverified evidence separately. [The progress report](../Measure-ProjectRoomProgress.ps1) can count receipts without recorded attempts. It cannot infer their trigger, business completion or an invoice posting.

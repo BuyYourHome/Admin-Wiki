@@ -140,6 +140,15 @@ try {
     $shadow.destination.task_id=[guid]::NewGuid().ToString()
     $shadow.payload_hash=Get-LtPayloadHash $shadow
     Assert-Case (!(Select-One @()) -and !$stats.reads -and !$stats.opens) 'empty pass makes no Desktop requests'
+    $retiredId = Get-PrRetiredNoticeId
+    $stale = New-Delivery $retiredId 3 'old-notice'
+    $alias = New-Delivery 'dispatch-alias' 4 'different-mail'
+    $alias.dispatch_id=$retiredId
+    $linked = New-Delivery 'linked-request' 5 'source-correction'
+    $linked.payload | Add-Member source_message_id $retiredId
+    $linked.payload_hash=Get-LtPayloadHash $linked
+    Assert-Case (!(Select-One @($stale,$alias,$linked)) -and !$stats.reads) 'retired notice, reused dispatch and dependency never reach Desktop'
+    Assert-Stop { New-PrWorkerPickupIndex -Records @($one) @proof -PlannedAttemptId 'lt-785d0632b11d428481c2ba172bf04e4c' } 'ReservedWorkerAttempt'
     $stats.busy=$ie.task_id
     Assert-Case (!(Select-One @($one,$two)) -and $stats.reads -eq 1 -and !$stats.opens) 'busy room deferred once, no opening'
     Assert-Case ((Select-One @($one,$two,$back)) -ceq $back.message_id) 'independent reverse route survives busy recipient'
@@ -148,7 +157,20 @@ try {
     $stats.unloaded=$ie.task_id
     Assert-Case (!(Select-One @($one)) -and !$stats.opens) 'pending notification prevents opening'
     $stats.pending=$null
-    Assert-Case ((Select-One @($one,$two)) -ceq $two.message_id -and $stats.opens -eq 1) 'new pass rediscovers queued work and selects newest once'
+    $prior = New-Plan $stale
+    $prior.phase='closed'
+    $prior.outcome='RetiredFixture'
+    $doc = New-Plan $stale
+    $doc.message_id=$doc.dispatch_id='held-doc'
+    $doc.destination_task_id='01a07d59-9052-7623-a03c-f2b80b9116e0'
+    $doc.phase='submitted'
+    $journal.entries=@($prior,$doc)
+    $proof.Holds=@([pscustomobject]@{message_id=$doc.message_id;attempt_id=$doc.attempt_id;project_room='Doc Scan';task_id=$doc.destination_task_id})
+    Set-FixtureHoldHash
+    Assert-Case ((Select-One @($one,$two,$stale,$linked)) -ceq $two.message_id -and $stats.opens -eq 1) 'sole Doc Scan hold preserves independent IE pickup and opens only once'
+    $journal.entries=@()
+    $proof.Holds=@()
+    Set-FixtureHoldHash
     Assert-Case ((Select-One @($one,$two,$shadow)) -ceq $one.message_id) 'prior thread duplicate blocked without stalling independent request'
     Assert-Stop { New-PrWorkerPickupIndex -Records @($one,(New-Delivery 'FIRST-ID' 4 'other')) } 'UntrustedInventoryIdentity'
     $held = New-Plan $two

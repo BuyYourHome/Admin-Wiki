@@ -22,12 +22,18 @@ const guarded = [worker,adapter,relay,manager]
 const original = buildReview('OFFICEASSIST').files
 assert.deepEqual(Object.keys(files),Object.keys(original))
 for (const name of Object.keys(files)) {
-  if (![worker,manager,extension,'low-token/Common.ps1','manager-bundle/low-token/Common.ps1'].includes(name))
+  if (![worker,manager,extension,'low-token/Common.ps1','manager-bundle/low-token/Common.ps1',
+      'Message-Integrity.ps1','manager-bundle/Message-Integrity.ps1'].includes(name))
     assert.deepEqual(files[name],original[name])
 }
 assert.match(files['low-token/Invoke-LowTokenWorkerHidden.vbs'].toString(),/^Option Explicit\nWScript\.Quit 87\n/)
 assert.equal(guarded.length+2,summary.guards)
 assert.deepEqual(files['low-token/Common.ps1'],files['manager-bundle/low-token/Common.ps1'])
+assert.deepEqual(files['Message-Integrity.ps1'],files['manager-bundle/Message-Integrity.ps1'])
+const holdPin='3A5109EB719B2602C03188BADD4EB28A9FD4B51E70BC3B10A36CB8B2EE7EBC1F'
+assert.equal(summary.baseline.hold,holdPin)
+assert.ok(files['low-token/Common.ps1'].includes(holdPin.toLowerCase()))
+assert.ok(!original['low-token/Common.ps1'].includes(holdPin.toLowerCase()))
 function ordered(buffer,...anchors) {
   const source = buffer.toString()
   let cursor = 0
@@ -41,6 +47,16 @@ ordered(files[worker],'ObservedOfficeRouteRequired','Assert-PrWorkerPickupBaseli
   'Assert-LtHoldEvidence $cfg','New-PrWorkerPickupIndex -Records $snapshot','Get-LtOrderedCandidates $scoped',
   'Test-LtRecord $r','Test-LtHeld $holds','Get-PrWorkerPickupReason $r','Get-PrWorkerReadiness $cfg',
   'pickup_parent_version','$journal.entries+=@($entry);Save-Journal',"$claim=Invoke-Manager 'ConditionalClaim'")
+for (const entry of [files[manager],owners[local]]) {
+  ordered(entry,'function Write-CentralMessage','Test-PrRetiredNotice $Record.message_id','Write-JsonAtomic',
+    'if ($Action -eq "Send")','Test-PrRetiredNotice $MessageId','New-MessageRecord',
+    'if ($Action -eq "SyncSpool")','Test-PrRetiredNotice $spooled.message_id','Write-CentralMessage -Record $spooled',
+    'if ($Action -eq "Get")','Test-PrRetiredNotice $record.message_id $record.dispatch_id $AttemptId')
+}
+for (const entry of [files['Message-Integrity.ps1'], owners['Message-Integrity.ps1']]) {
+  ordered(entry,'function Get-PrRetiredNoticeId','function Test-PrRetiredNotice','function Test-PrAdministrativeClosure',
+    'CapitalOneNoticeRetired','AdministrativeRetirement','Test-PrMessageHashValid $Record')
+}
 assert.equal(files[worker].toString().split('Get-PrPickupConflictReason $Record $Index').length,3)
 ordered(files[extension],'Assert-LtLockedHolds $r -Capture','Test-LtRecord $r',
   'New-PrWorkerPickupIndex -Records $all','-PlannedAttemptId $AttemptId','Get-PrWorkerPickupReason $r',
@@ -74,6 +90,7 @@ const parse = [
   "  if($errors.Count){throw ($item.name+' '+$errors[0].Message)}",
   "  if($item.guard -and $ast.EndBlock.Statements[0].Extent.Text -cne (\"throw '\"+$item.guard+\"'\")){throw $item.name}",
   "  foreach($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)){",
+  "    if($item.scope -eq 'files' -and $item.name -in 'Message-Integrity.ps1','low-token/Common.ps1' -and $fn.Name -in 'Get-PrRetiredNoticeId','Test-PrRetiredNotice','Test-PrAdministrativeClosure','Get-LtReservations','Test-LtHeld','Test-LtRecord','Test-LtDestinationOutstanding'){. ([scriptblock]::Create($fn.Extent.Text))}",
   "    $defs[$item.scope][$fn.Name]=$true",
   "    if($fn.Name -notmatch '^[a-z]+-Pr' -or ($item.scope -eq 'owners' -and $item.name -notmatch '^release/')){continue}",
   "    foreach($cmd in $fn.Body.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst]},$true)){",
@@ -83,6 +100,12 @@ const parse = [
   "  }",
   "}",
   "foreach($scope in $calls.Keys){foreach($name in $calls[$scope].Keys){if(!$defs[$scope][$name]){throw ('Unresolved '+$scope+' '+$name)}}}",
+  "$holds=@(Get-LtReservations);$ie='01a03956-fa4f-77c1-9ab7-f709e5f1174e'",
+  "if($holds.Count -ne 1 -or $holds[0].project_room -cne 'Doc Scan' -or !(Test-LtHeld $holds 'new' $null $holds[0].task_id 'Doc Scan')){throw 'Lost Doc Scan protection'}",
+  "if(Test-LtHeld $holds 'new' $null $ie 'Invoice Entry'){throw 'Unrelated Invoice Entry notice blocked'}",
+  "if(!(Test-LtHeld $holds 'new' 'lt-785d0632b11d428481c2ba172bf04e4c' $ie 'Invoice Entry')){throw 'Retired attempt reusable'}",
+  "$old=Get-PrRetiredNoticeId",
+  "if(!(Test-LtHeld $holds $old $null $ie 'Invoice Entry') -or (Test-LtRecord ([pscustomobject]@{message_id=$old})) -cne 'AdministrativelyRetired'){throw 'Retired notice reusable'}",
   "Write-Output ('PASS '+$items.Count+' scripts, helper dependencies and six launch guards')"
 ].join('\n')
 for (const host of process.platform==='win32' ? ['powershell.exe','pwsh.exe'] : ['pwsh']) {

@@ -26,6 +26,7 @@ function Get-PrNotifiedPickupReview {
     $Record = $byId[$MessageId]
     if (!$Record -or $Record.message_id -cne $MessageId) { throw 'Missing notification record' }
     $id = $Record.message_id
+    if (Test-PrRetiredNotice $id $Record.dispatch_id $AttemptId) { throw 'RetiredNoticeNoReplay' }
     $room = $Record.destination.project_room
     $source = $Record.source.project_room
     if (!(Test-PrReadinessIdentity $Record) -or $Record.source.machine -cne 'OFFICEASSIST' -or
@@ -99,7 +100,7 @@ function Get-PrNotifiedPickupReview {
             (Test-LtDestinationOutstanding $other)) { throw 'Another central attempt outstanding' }
         if ($other.message_id -cne $id -and $AttemptId -iin $other.attempts.attempt_id) { throw 'Reused central attempt' }
     }
-    $held = @($Holds | ForEach-Object { $_.message_id }) + @($Excluded)
+    $held = @($Holds | ForEach-Object { $_.message_id }) + @($Excluded) + @(Get-PrRetiredNoticeId)
     if ($id -in $held -or $conflicts.ContainsKey($id)) { throw 'Protected or duplicate request' }
     foreach ($link in @($Record.references) + @($Record.payload)) {
         if ($link.message_id -in $held -or $link.source_message_id -in $held -or

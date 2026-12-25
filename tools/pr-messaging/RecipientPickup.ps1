@@ -115,6 +115,7 @@ function Get-PrPickupDependency($r,$ById,$Held,$Conflicts) {
 }
 
 function Get-PrPickupReason($r,$ById,$Held,$Blocks,$Conflicts) {
+    if (Test-PrRetiredNotice $r.message_id $r.dispatch_id $null) { return 'Protected' }
     if ($r.message_id -in $Blocks -or $r.message_id -in $Held) { return 'Protected' }
     foreach ($link in @($r.references) + @($r.payload)) {
         if ($link.message_id -in $Held -or $link.source_message_id -in $Held -or
@@ -160,7 +161,7 @@ function Get-PrPickupPlan {
     $pending = [Collections.Generic.List[object]]::new()
     $protected = [Collections.Generic.List[object]]::new()
     $eligible = [Collections.Generic.List[object]]::new()
-    $held = @($Evidence.Holds | ForEach-Object { $_.message_id }) + @($Blocked)
+    $held = @($Evidence.Holds | ForEach-Object { $_.message_id }) + @($Blocked) + @(Get-PrRetiredNoticeId)
     $blocks = @($Evidence.BlockingMessageIds) + @($Blocked)
     foreach ($r in $Records) {
         if (!$r.message_id -or $byId.ContainsKey($r.message_id)) { throw 'Untrusted pickup inventory' }
@@ -253,6 +254,7 @@ function Confirm-PrPickup($Plan,$Inventory) {
     }
     $path = Get-RecordPath $QueuePath $MessageId
     $record = Read-Record $path
+    if (Test-PrRetiredNotice $record.message_id $record.dispatch_id $null) { throw 'RetiredNoticeNoReplay' }
     if ($record.message_id -cne $MessageId -or $record.dispatch_id -cne $DispatchId -or
         $record.destination.task_id -cne $ActorTaskId -or $record.destination.project_room -cne $ActorProjectRoom -or
         $record.destination.machine -cne $env:COMPUTERNAME -or $record.state -cne 'Queued' -or

@@ -23,6 +23,56 @@ function patch(files,name,anchor,replacement) {
   if (parts.length !== 2) throw Error('Review source change in ' + name + ' near ' + anchor.slice(0,60))
   files[name] = Buffer.from(parts.join(replacement))
 }
+// The reviewed predecessor stays byte-identical. Only the pickup candidate
+// consumes the new OA evidence and the canonical manager's retirement rules.
+function applyPickupRetirement(files,manager) {
+  const evidence = source('../RecipientEvidence.ps1')
+  const integrity = source('../Message-Integrity.ps1')
+  const canonical = source('../Manage-ProjectRoomMessage.ps1')
+  const hold = evidence.match(/'low-token\/holds\.json' = '([A-F0-9]{64})'/)?.[1]
+  const journal = evidence.match(/\$journalPin = '([A-F0-9]{64})'/)?.[1]
+  const config = evidence.match(/'low-token\/config\.json' = '([A-F0-9]{64})'/)?.[1]
+  if (hold !== '3A5109EB719B2602C03188BADD4EB28A9FD4B51E70BC3B10A36CB8B2EE7EBC1F' ||
+      !journal || !config || !source('WorkerPickupBaseline.ps1').includes("'"+journal+"'") ||
+      !source('NotifiedEvidence.ps1').includes("Journal='"+journal+"'") ||
+      !source('NotifiedEvidence.ps1').includes("Config='"+config+"'")) throw Error('Pickup evidence pins disagree')
+  const closure = 'function Test-PrAdministrativeClosure($Record) {'
+  const helpers = part(integrity,'function Get-PrRetiredNoticeId',closure)
+  const retired = part(integrity,"    if($c.disposition -ceq 'CapitalOneNoticeRetired'){",
+    "    if($c.disposition -ceq 'SupersededSyntheticRetired'){")
+  const legacy = "    if($c.disposition -ceq 'ObsoleteRollbackRetired'){"
+  for (const file of ['Message-Integrity.ps1','manager-bundle/Message-Integrity.ps1']) {
+    patch(files,file,closure,helpers+closure)
+    patch(files,file,legacy,retired+legacy)
+  }
+  const first = "    if (!$Record) { return 'MissingTarget' }"
+  const noReplay = part(source('../low-token/Common.ps1'),first,'    if ($MessageId -and $Record.message_id')
+  for (const file of ['low-token/Common.ps1','manager-bundle/low-token/Common.ps1']) {
+    const reservation = part(files[file].toString(),'function Get-LtReservations {',
+      "    [pscustomobject]@{message_id='prmsg-codex-environment-handoff-repair-20261008-doc-scan-001'")
+    if (!reservation.includes("attempt_id='lt-785d0632b11d428481c2ba172bf04e4c'") ||
+        reservation.split('[pscustomobject]').length !== 2) throw Error('Unexpected predecessor reservations')
+    patch(files,file,reservation,'function Get-LtReservations {\n')
+    patch(files,file,'62d75169b867bfd6d5c61b9e8f209fde972d7b5a6c47ea692f75d2e9cbaf3fea',hold.toLowerCase())
+    patch(files,file,first+'\n',noReplay)
+    const held = 'function Test-LtHeld($Holds,$Id,$Attempt,$Task,$Room){'
+    patch(files,file,held,held+'\n    if(Test-PrRetiredNotice $Id $null $Attempt){return $true}')
+  }
+  // Send and sync occur before the manager's ordinary record switch.
+  // Preserve the read-only Get path, including access to retired evidence.
+  for (const [start,end] of [
+    ['$ErrorActionPreference = "Stop"', 'function Get-UtcTimestamp'],
+    ['function Write-CentralMessage {', '    Invoke-WithQueueLock {'],
+    ['if ($Action -eq "Send") {','    $record = New-MessageRecord'],
+    ['        $spooled = Read-Record -Path $_.FullName','        $central = Write-CentralMessage -Record $spooled']
+  ]) {
+    const before = part(files[manager].toString(),start,end)
+    patch(files,manager,before,part(canonical,start,end))
+  }
+  const get = '    if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }'
+  patch(files,manager,get+'\n',part(canonical,get,"    if($record.administrative_closure.disposition -ceq 'SupersededSyntheticRetired' -and"))
+  return {config, journal, hold}
+}
 function buildPickupReview() {
   const {files,summary} = buildReview('OFFICEASSIST')
   if (summary.candidate_sha256 !== previous.candidate_sha256 || summary.enabled || summary.approved)
@@ -30,6 +80,7 @@ function buildPickupReview() {
   const worker = 'low-token/Invoke-LowTokenWorker.ps1'
   const extensions = 'manager-bundle/low-token/Manager.Extensions.ps1'
   const manager = 'manager-bundle/Manage-ProjectRoomMessage.ps1'
+  const baseline = applyPickupRetirement(files,manager)
   const pickup = source('../RecipientPickup.ps1')
   const controls = source('../ProjectRoomDeferrals.psm1')
   const evidence = source('NotifiedEvidence.ps1')
@@ -127,7 +178,7 @@ function buildPickupReview() {
 
   return {files,owners,summary:{machine:'OFFICEASSIST',base:summary.candidate,scope:'AutomaticPickupReview',
     worker_inventory:sha(inventory(files)),owner_inventory:sha(inventory(owners)),...payloadPins(files),
-    guards:6,enabled:false,approved:false,deployable:false}}
+    baseline,guards:6,enabled:false,approved:false,deployable:false}}
 }
 if (require.main === module) console.log(JSON.stringify(buildPickupReview().summary))
 module.exports = {buildPickupReview}

@@ -42,6 +42,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\Message-Integrity.ps1"
 
 function Get-UtcTimestamp { [DateTime]::UtcNow.ToString("o") }
 
@@ -190,6 +191,7 @@ function New-MessageRecord {
 
 function Write-CentralMessage {
     param($Record)
+    if (Test-PrRetiredNotice $Record.message_id $Record.dispatch_id $null) { throw 'RetiredNoticeNoReplay' }
     Invoke-WithQueueLock {
         $path = Get-RecordPath -Root $QueuePath -Id $Record.message_id
         if (Test-Path -LiteralPath $path) {
@@ -234,6 +236,7 @@ if ($Action -eq "Initialize") {
 
 if ($Action -eq "Send") {
     Assert-MessageId -Id $MessageId
+    if (Test-PrRetiredNotice $MessageId $DispatchId $null) { throw 'RetiredNoticeNoReplay' }
     $record = New-MessageRecord
     if (-not $ForceOffline -and (Test-Path -LiteralPath $QueuePath)) {
         Write-CentralMessage -Record $record | ConvertTo-Json -Depth 30
@@ -261,6 +264,10 @@ if ($Action -eq "SyncSpool") {
     $synced = @()
     Get-ChildItem -LiteralPath $SpoolPath -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object {
         $spooled = Read-Record -Path $_.FullName
+        if (Test-PrRetiredNotice $spooled.message_id $spooled.dispatch_id $null) {
+            Write-Warning 'Retired notice preserved in spool. No replay.'
+            return
+        }
         $central = Write-CentralMessage -Record $spooled
         if ($central.payload_hash -ne $spooled.payload_hash) { throw "Central hash mismatch for $($spooled.message_id)." }
         Remove-Item -LiteralPath $_.FullName -Force
@@ -306,7 +313,7 @@ Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath
     if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }
-    if($record.message_id -ieq 'prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001'){throw 'RetiredNoticeNoReplay'}
+    if (Test-PrRetiredNotice $record.message_id $record.dispatch_id $AttemptId) { throw 'RetiredNoticeNoReplay' }
 
     if($record.administrative_closure.disposition -ceq 'SupersededSyntheticRetired' -and $Action -ne 'AdministrativeRetireSyntheticPair'){
         throw 'MessageAdministrativelyRetired'

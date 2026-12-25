@@ -76,12 +76,28 @@ try {
     Assert-Stopped { & $manager -Action AcceptPickup -QueuePath $QueuePath } 'canonical queue'
     $env:COMPUTERNAME='OFFICEASSIST'
     $env:CODEX_THREAD_ID=$rooms[$ie]
+    $retired=Get-PrRetiredNoticeId
+    Assert-Stopped { New-Request $retired 'no-replay' } 'RetiredNoticeNoReplay'
+    Assert-Stopped { & $manager -Action Send -ForceOffline -MessageId 'copy-id' -DispatchId $retired -QueuePath $QueuePath -SpoolPath "$QueuePath\spool" } 'RetiredNoticeNoReplay'
+    Assert-Case (!(Test-Path -LiteralPath "$QueuePath\spool")) 'retired dispatch cannot enter the offline spool'
     $held = New-Request 'held-id' 'source-one'
     $hold = @{project_room=$ie; message_id=$held.message_id; payload_hash=$held.payload_hash}
     $evidence = @{Digest='D'*64; Holds=@($hold); BlockingMessageIds=@('unknown-id')}
     $null=New-Request 'unknown-id' 'source-two'
     $null=New-Request 'duplicate-id' 'source-one'
     $ready=New-Request 'ready-id' 'source-three'
+    $stale=$ready.PSObject.Copy()
+    $stale.message_id=$stale.dispatch_id=$retired
+    Assert-Case ((Get-PrPickupReason $stale @{} @() @() @{}) -ceq 'Protected') 'owner refuses a queued copy even without a room hold'
+    $spool = Join-Path $QueuePath 'spool'
+    # Keep the disposable path within Windows PowerShell 5.1 limits and
+    # prove that the record itself, not the filename, prevents replay.
+    $stalePath=Join-Path $spool 'stale.json'
+    Write-JsonAtomic $stalePath $stale
+    Write-JsonAtomic (Join-Path $spool 'ready-id.json') $ready
+    $sync = & $manager -Action SyncSpool -SpoolPath $spool -QueuePath $QueuePath 3>$null | ConvertFrom-Json
+    Assert-Case ($sync.count -eq 1 -and $sync.message_ids[0] -ceq 'ready-id' -and
+        (Test-Path -LiteralPath $stalePath) -and !(Test-Path -LiteralPath (Get-RecordPath $QueuePath $retired))) 'preserve retired spool evidence and continue unrelated sync'
     $missing = $ready | ConvertTo-Json -Depth 10 | ConvertFrom-Json
     $missing.references[0].outlook_message_id='unavailable'
     Assert-Case (!(Test-PrPickupAuthority $missing)) 'display-only Outlook placeholder cannot prove authority'

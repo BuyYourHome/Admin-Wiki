@@ -1,6 +1,6 @@
 # OFFICEASSIST recipient pickup rollout
 
-Use the [production plan](production-plan.md) for scope. This release lets Email Monitor and Invoice Entry take one eligible request during an existing turn. Keep dispatcher 0.4.16 disabled, both permanent holds intact and the Email Monitor heartbeat unchanged. No worker upgrade, CLI call, room opening, new schedule or synthetic delivery is needed.
+Use the [production plan](production-plan.md) for scope. This release lets Email Monitor and Invoice Entry take one eligible request during an existing turn. Keep dispatcher 0.4.16 disabled, the Doc Scan hold and Capital One retirement intact and the Email Monitor heartbeat unchanged. No worker upgrade, CLI call, room opening, new schedule or synthetic delivery is needed.
 
 ## Before publishing to main
 
@@ -18,7 +18,7 @@ Replace the quoted placeholder with that commit ID. Run this from the reviewed c
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "C:\Codex\Wiki Files\tools\pr-messaging\release\Inspect-RecipientPickup.ps1" -ExpectedCommit 'REVIEWED_40_CHARACTER_COMMIT'
 ```
 
-Save the exit code and JSON locally. For the revision including the development command channel, expect exit 0, `scope=OfficeAssistReadOnly`, the supplied revision, 21 files, 15 parsed scripts, 2 holds and an evidence digest. The comparison checks the disabled task, local installation, registrations, journal and submission evidence. It never reads the central queue or determines chat activity. `approved=false` is expected. A source-only report cannot establish machine readiness.
+Save the exit code and JSON locally. For the revision including the development command channel, expect exit 0, `scope=OfficeAssistReadOnly`, the supplied revision, 22 files, 15 parsed scripts, 1 hold for Doc Scan and an evidence digest. The comparison checks the disabled task, local installation, registrations, journal and submission evidence. It never reads the central queue or determines chat activity. `approved=false` is expected. A source-only report cannot establish machine readiness.
 
 Check both installed Invoice Entry helpers against the reviewed sources. A missing or changed helper is a separate discrepancy. Keep the rollout paused and preserve the owner's copy. The built-in safety check compares both installed skill files to the checkout before any owner pickup. During the disabled rollout keep the two procedures together. A Git update by itself does not authorize traffic.
 

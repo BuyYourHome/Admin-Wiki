@@ -255,6 +255,15 @@ function Test-PrRetirementOriginal($Record,$Pair) {
         $Record.attempts[0].outcome -cne 'NotDelivered')){return $false}
     return (Test-PrMessageHashValid $Record)
 }
+# Retired transport identities remain reserved even if an old queued copy
+# resurfaces. This is distinct from a hold on a whole destination.
+function Get-PrRetiredNoticeId {
+    'prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001'
+}
+function Test-PrRetiredNotice($Id,$Dispatch,$Attempt) {
+    $notice = Get-PrRetiredNoticeId
+    return ($Id -ieq $notice -or $Dispatch -ieq $notice -or $Attempt -ieq 'lt-785d0632b11d428481c2ba172bf04e4c')
+}
 function Test-PrAdministrativeClosure($Record) {
     $c=$Record.administrative_closure
     if(!$c -or $c.schema_version -ne 1 -or
@@ -264,13 +273,20 @@ function Test-PrAdministrativeClosure($Record) {
         $c.business_completion_claimed -isnot [bool] -or $c.business_completion_claimed -ne $false){return $false}
     try{[void][DateTimeOffset]::Parse($c.closed_at_utc)}catch{return $false}
     if($c.disposition -ceq 'CapitalOneNoticeRetired'){
-        return ($Record.message_id -ceq 'prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001' -and $Record.dispatch_id -ceq $Record.message_id -and
+        return ($Record.message_id -ceq (Get-PrRetiredNoticeId) -and $Record.dispatch_id -ceq $Record.message_id -and
             $Record.payload_hash -ceq 'f50f5cf464ba3f9c0929d66018c4b9f00a264e424c85c9b2e48665ffc2f674f6' -and $Record.state -ceq 'Administratively Retired' -and
+            $Record.authoritative -is [bool] -and $Record.authoritative -and
+            $Record.destination.machine -ceq 'OFFICEASSIST' -and $Record.destination.project_room -ceq 'Invoice Entry' -and
             $Record.destination.task_id -ceq '01a03956-fa4f-77c1-9ab7-f709e5f1174e' -and
-            $Record.attempt_count -eq 0 -and @($Record.attempts).Count -eq 0 -and !$Record.receipt -and !$Record.result -and
+            ($Record.attempt_count -is [int] -or $Record.attempt_count -is [long]) -and $Record.attempt_count -eq 0 -and
+            $Record.attempts -is [array] -and $Record.attempts.Count -eq 0 -and
+            $Record.PSObject.Properties['receipt'] -and $null -eq $Record.receipt -and
+            $Record.PSObject.Properties['result'] -and $null -eq $Record.result -and
             $c.before_sha256 -ceq '5E39B94DA464B87B81A2C9309415F2C5376E268DDDB25EF44D972A48E92FAE6D' -and $c.local_attempt_id -ceq 'lt-785d0632b11d428481c2ba172bf04e4c' -and $c.claim_outcome -ceq 'unknown' -and
             $c.actor_task_id -ceq '01a09d84-a309-7591-a790-e770fcb53dee' -and $c.actor_machine -ceq 'OFFICEASSIST' -and
-            $c.original_state -ceq 'Queued' -and $Record.events.Count -eq 2 -and $Record.events[1].event -ceq 'AdministrativeRetirement')
+            $c.original_state -ceq 'Queued' -and $Record.events -is [array] -and $Record.events.Count -eq 2 -and
+            $Record.events[0].event -ceq 'Created' -and $Record.events[1].event -ceq 'AdministrativeRetirement' -and
+            (Test-PrMessageHashValid $Record))
     }
     if($c.disposition -ceq 'SupersededSyntheticRetired'){
         $pair=Get-PrRetirementPair $Record.message_id

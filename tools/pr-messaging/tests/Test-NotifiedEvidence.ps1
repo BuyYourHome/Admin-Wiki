@@ -50,14 +50,15 @@ $clientData = [pscustomobject]@{schema_version=1; registrations=$pins; machine='
 $old = [pscustomobject]@{
     schema_version=2; machine=$cfg.expected_machine; owner=$cfg.owner; generation=$cfg.generation; sid=$cfg.expected_sid
     created_at_utc='2026-01-01T00:00:00Z'; entries=@(
-        (New-EvidenceRow $pins[1] '1' 'planned')
+        (New-EvidenceRow $pins[1] '1' 'closed')
         (New-EvidenceRow $pins[2] '2' 'submitted')
         (New-EvidenceRow $pins[0] '3' 'closed')
     )
 }
+$old.entries[0].outcome='RetiredFixture'
 $old.entries[2].outcome='NotClaimed'
-$reservations = @(foreach ($row in $old.entries[0,1]) {
-    [pscustomobject]@{message_id=$row.message_id; attempt_id=$row.attempt_id; payload_hash=$row.payload_hash; task_id=$row.destination_task_id}
+$reservations = @(foreach ($row in $old.entries[1]) {
+    [pscustomobject]@{message_id=$row.message_id; attempt_id=$row.attempt_id; payload_hash=$row.payload_hash; task_id=$row.destination_task_id; project_room='Doc Scan'}
 })
 $lastJson = '{"message_id":"prior-result","attempt_id":"prior-attempt"}'
 $oldJson = $old | ConvertTo-Json -Depth 10
@@ -100,11 +101,11 @@ try {
     Write-Fixture "$production\submissions\$oldName" $oldMarker
     Write-Fixture $journalPath $oldJson
     $base = Get-PrNotifiedEvidence -ForNormalPickup
-    if ($base.approved -ne $false -or $base.Lock -or $base.Inputs -or $base.Holds.Count -ne 2 -or
-        ($base.UnresolvedMessageIds | Sort-Object) -join '/' -cne 'message-1/message-2' -or
+    if ($base.approved -ne $false -or $base.Lock -or $base.Inputs -or $base.Holds.Count -ne 1 -or
+        ($base.UnresolvedMessageIds | Sort-Object) -join '/' -cne 'message-2' -or
         ($base.BlockingMessageIds | Sort-Object) -join '/' -cne 'message-1/message-2/prior-result') { throw 'Wrong baseline' }
     Assert-Refusal { Assert-PrNotifiedEvidenceCurrent $base } 'Missing.*lock'
-    'PASS original evidence and two retained holds'
+    'PASS retirement stays protected and only Doc Scan remains outstanding'
 
     $added = New-EvidenceRow $pins[0] '4' 'submitted'
     $added.outcome = 'QueuedAwaitingReceipt'
@@ -131,11 +132,11 @@ try {
     try {
         if ($retained.approved -ne $false -or $retained.Digest -ceq $base.Digest -or
             $retained.Inputs.ResultJson -cne $cliJson -or $retained.Inputs.Markers.Count -ne 2 -or
-            $retained.Inputs.Holds.Count -ne 2 -or $retained.Inputs.ConfigHash -cne $testPins.Config) { throw 'Invalid inputs' }
+            $retained.Inputs.Holds.Count -ne 1 -or $retained.Inputs.ConfigHash -cne $testPins.Config) { throw 'Invalid inputs' }
         Assert-PrNotifiedEvidenceCurrent $retained
         $normal = Get-PrNotifiedEvidence -ForNormalPickup
         if ($normal.Digest -cne $retained.Digest -or $normal.Inputs -or
-            ($normal.UnresolvedMessageIds | Sort-Object) -join '/' -cne 'message-1/message-2/message-4/message-5' -or
+            ($normal.UnresolvedMessageIds | Sort-Object) -join '/' -cne 'message-2/message-4/message-5' -or
             ($normal.BlockingMessageIds | Sort-Object) -join '/' -cne 'message-1/message-2/message-4/message-5/message-6/prior-result') {
             throw 'Live extension lost a block'
         }
@@ -161,7 +162,7 @@ try {
     Write-Fixture $journalPath ($alternate | ConvertTo-Json -Depth 10)
     Write-Fixture $resultPath $alternateCli
     $alternateView = Get-PrNotifiedEvidence @argsForTarget
-    if ($alternateView.approved -ne $false -or $alternateView.Holds.Count -ne 2 -or
+    if ($alternateView.approved -ne $false -or $alternateView.Holds.Count -ne 1 -or
         $alternateView.Inputs.ResultJson -cne $alternateCli) { throw 'Second owner did not preserve holds' }
     Write-Fixture $resultPath $cliJson
     Write-Fixture $journalPath ('['+$nowJson+']')
@@ -172,7 +173,7 @@ try {
     Write-Fixture $journalPath ($alternate | ConvertTo-Json -Depth 10)
     Assert-Refusal { Get-PrNotifiedEvidence -ForNormalPickup } 'appended journal'
     $testPins.Task = $pins[0].task_id
-    $current.entries[0].phase = 'closed'
+    $current.entries[0].phase = 'planned'
     Write-Fixture $journalPath ($current | ConvertTo-Json -Depth 10)
     Assert-Refusal { Get-PrNotifiedEvidence @argsForTarget } 'historical journal'
     Write-Fixture $journalPath $nowJson

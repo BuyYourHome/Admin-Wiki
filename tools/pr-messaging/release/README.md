@@ -4,6 +4,8 @@ Current priority is the [Email Monitor and Invoice Entry production plan](produc
 
 Use this directory for the reproducible dispatcher baseline and its guarded successor. Earlier `invoice-pilot` scripts preserve the investigation and historical machine-specific approvals. Never rerun them to rebuild or enable a current release.
 
+**December 25 update.** The two-hold configuration below is historical. The [pickup review](notified-pickup.md) incorporates OFFICEASSIST’s Capital One retirement and preserves the Doc Scan hold. Do not reinstall the historical package to restore service.
+
 ## Verified boundary on December 22, 2026
 
 | System | Evidence | Limit |
@@ -72,7 +74,7 @@ This path adds no polling schedule or second message queue. A session that stays
 2. Check `source_enabled` separately from `enabled`, which applies to the proposal. Both the proposal and rollback must be disabled. The WVE post-pause comparison passed with `source_enabled=false`. The OFFICEASSIST comparison requires its disabled 0.4.16 predecessor. Recheck current host evidence before any transition. A match grants no authority. Other computers need their own profiles.
 
    Read `desktop_control` separately. `DesktopControlUnavailable` or `DesktopHostUnverified` blocks the default route. Even `HostMatchedConnectionUntested` only confirms local prerequisites. The local queue preview is a configuration comparison only. Inspection always reports `activation_verified=false` and does not start a proxy or contact a room.
-3. Before a future authorized switch, reconcile mismatches by exact attempt and verify the local Desktop binding. Retain the owner, one nonoverlapping task, disabled predecessor evidence, both holds and all journals. Install side by side while disabled. Compare registered task XML, descriptor, limit, action, package, pins and evidence after selection. An uncertain write requires readback before another action. Scheduling and business processing need separate clearance.
+3. Before a future authorized switch, reconcile mismatches by exact attempt and verify the local Desktop binding. Retain the owner, one nonoverlapping task, disabled predecessor evidence, current hold and retirement records, and all journals. Install side by side while disabled. Compare registered task XML, descriptor, limit, action, package, pins and evidence after selection. An uncertain write requires readback before another action. Scheduling and business processing need separate clearance.
 4. Measure one supplied snapshot with `Measure-ProjectRoomProgress.ps1 -Records $records`. Report verified Completed messages separately from explicit business actions, pending work, deferred items, terminal exceptions and unknown evidence. Keep the cohort and cutoff constant for comparisons. An incomplete view cannot establish that the queue is clear.
 
 The report's `intake` section splits pending work into messages awaiting a receipt and messages already accepted or processing. Deferred items remain separate. The zero-attempt counts overlap the other totals. A verified receipt can exist without a recorded attempt, including after recipient startup review. It prevents a new notification for that record. A zero-attempt queued record can still have an unresolved local journal entry. Check holds and local evidence before any claim. Neither count establishes Desktop readiness.

@@ -16,6 +16,12 @@ function Expect-Refusal($Pattern) {
     throw "Expected refusal for $Pattern"
 }
 Expect-Status 'SubmissionConfirmed'
+$options.AttemptId='lt-785d0632b11d428481c2ba172bf04e4c'
+Expect-Refusal 'RetiredNoticeNoReplay'
+$options.AttemptId=$attempt
+$r.dispatch_id=Get-PrRetiredNoticeId
+Expect-Refusal 'RetiredNoticeNoReplay'
+$r.dispatch_id=$id
 $other = $r | ConvertTo-Json -Depth 10 | ConvertFrom-Json
 $other.message_id='different-request'
 $other.dispatch_id='different-dispatch'

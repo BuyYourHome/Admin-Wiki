@@ -1,7 +1,7 @@
 # Recipient-only local evidence for the disabled OFFICEASSIST 0.4.16 deployment.
 # Never load installed code, run the CLI, open a room or write transport state.
-# The pins below are the Phase 7M/7N baseline in release/upgrade.cjs. The
-# installed executable is irrelevant to a recipient reading its own inbox.
+# Post-retirement pins supersede the historical upgrade package. The installed
+# executable is irrelevant to a recipient reading its own inbox.
 
 function Get-PrEvidenceHash([byte[]]$Bytes) {
     $sha = [Security.Cryptography.SHA256]::Create()
