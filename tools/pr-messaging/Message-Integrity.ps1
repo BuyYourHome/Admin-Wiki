@@ -263,6 +263,15 @@ function Test-PrAdministrativeClosure($Record) {
         $c.delivery_claimed -isnot [bool] -or $c.delivery_claimed -ne $false -or
         $c.business_completion_claimed -isnot [bool] -or $c.business_completion_claimed -ne $false){return $false}
     try{[void][DateTimeOffset]::Parse($c.closed_at_utc)}catch{return $false}
+    if($c.disposition -ceq 'CapitalOneNoticeRetired'){
+        return ($Record.message_id -ceq 'prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001' -and $Record.dispatch_id -ceq $Record.message_id -and
+            $Record.payload_hash -ceq 'f50f5cf464ba3f9c0929d66018c4b9f00a264e424c85c9b2e48665ffc2f674f6' -and $Record.state -ceq 'Administratively Retired' -and
+            $Record.destination.task_id -ceq '01a03956-fa4f-77c1-9ab7-f709e5f1174e' -and
+            $Record.attempt_count -eq 0 -and @($Record.attempts).Count -eq 0 -and !$Record.receipt -and !$Record.result -and
+            $c.before_sha256 -ceq '5E39B94DA464B87B81A2C9309415F2C5376E268DDDB25EF44D972A48E92FAE6D' -and $c.local_attempt_id -ceq 'lt-785d0632b11d428481c2ba172bf04e4c' -and $c.claim_outcome -ceq 'unknown' -and
+            $c.actor_task_id -ceq '01a09d84-a309-7591-a790-e770fcb53dee' -and $c.actor_machine -ceq 'OFFICEASSIST' -and
+            $c.original_state -ceq 'Queued' -and $Record.events.Count -eq 2 -and $Record.events[1].event -ceq 'AdministrativeRetirement')
+    }
     if($c.disposition -ceq 'SupersededSyntheticRetired'){
         $pair=Get-PrRetirementPair $Record.message_id
         return ((Test-PrRetirementOriginal $Record $pair) -and

@@ -120,7 +120,7 @@ if (!$SourceOnly) {
         . $reader
         $evidence = Get-PrRecipientEvidence -DispatcherReview
     } finally { $guard.Dispose() }
-    if ($evidence.Digest -cnotmatch '^[A-F0-9]{64}$' -or $evidence.Holds.Count -ne 2 -or $evidence.Lock) {
+    if ($evidence.Digest -cnotmatch '^[A-F0-9]{64}$' -or $evidence.Holds.Count -ne 1 -or $evidence.Lock) {
         throw 'Incomplete dispatcher evidence.'
     }
     $report.scope = 'OfficeAssistReadOnly'

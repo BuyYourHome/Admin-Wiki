@@ -204,6 +204,7 @@ function Get-LtOrderedCandidates($Records) {
 }
 function Test-LtRecord($Record,$Client,$Manifests,[string]$Machine,[string]$Mode,[string]$MessageId,$AllRecords=@(),$IntegrityValidity=$null,$DestinationHoldIndex=$null) {
     if (!$Record) { return 'MissingTarget' }
+    if($Record.message_id -ieq 'prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001'){return 'AdministrativelyRetired'}
     if ($MessageId -and $Record.message_id -cne $MessageId) { return 'WrongTarget' }
     if (!(Test-LtRecordIntegrity $Record $IntegrityValidity)) { return 'HashMismatch' }
     if($Record.administrative_closure.disposition -ceq 'SupersededSyntheticRetired'){

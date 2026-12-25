@@ -306,6 +306,7 @@ Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath
     if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }
+    if($record.message_id -ieq 'prmsg-email-monitor-invoice-entry-capitalone-6426-statement-20261212-001'){throw 'RetiredNoticeNoReplay'}
 
     if($record.administrative_closure.disposition -ceq 'SupersededSyntheticRetired' -and $Action -ne 'AdministrativeRetireSyntheticPair'){
         throw 'MessageAdministrativelyRetired'
