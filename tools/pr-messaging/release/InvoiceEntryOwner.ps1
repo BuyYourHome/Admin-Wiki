@@ -336,6 +336,26 @@ function Start-IeReviewedItem($Item,$Origin,$Guard,[string]$Token) {
     $r
 }
 
+# Project only fields from the exact manager Get performed after the write.
+# No email, invoice, authorization details or free text in the handoff.
+function Get-IeStepReadback($Record) {
+    if (!$Record) { return }
+    $receipt=$Record.receipt
+    if (!$env:CODEX_TOOL_CALL_ID -or !$receipt -or $Record.result -or $Record.administrative_closure -or
+        $receipt.message_id -cne $Record.message_id -or $receipt.dispatch_id -cne $Record.dispatch_id -or
+        $receipt.payload_hash -cne $Record.payload_hash) { throw 'Missing exact pickup readback' }
+    [pscustomobject]@{
+        message_id=$Record.message_id; dispatch_id=$Record.dispatch_id; payload_hash=$Record.payload_hash
+        state=$Record.state; version=Get-LtVersion $Record; receipt_version=Get-LtVersion $receipt
+        result=$null; administrative_closure=$null
+        receipt=[pscustomobject]@{
+            message_id=$receipt.message_id; dispatch_id=$receipt.dispatch_id; payload_hash=$receipt.payload_hash
+            project_room=$receipt.project_room; machine=$receipt.machine; task_id=$receipt.task_id
+            accepted_at_utc=$receipt.accepted_at_utc
+        }
+    }
+}
+
 function Invoke-IeOwner {
     [CmdletBinding()]
     param(
@@ -413,6 +433,7 @@ function Invoke-IeOwner {
         return [pscustomobject]@{
             status='Review'; kind=$selection.kind; token=$bound.token; reference=$bound.reference
             message_id=$selection.binding.MessageId; version=$selection.binding.ExpectedVersion
+            state=$selection.record.state; dispatch_id=$selection.binding.DispatchId; payload_hash=$selection.binding.ExpectedHash
             parent_version=$selection.binding.ExpectedRecordVersion; evidence=$selection.evidence
         }
     }
@@ -423,6 +444,7 @@ function Invoke-IeOwner {
     Assert-IeCurrentOrigin $origin
     if ($selection.kind -ceq 'Queued') {
         if ($current.state -cne 'Accepted') { throw 'Expected receipt checkpoint' }
+        $readback=Get-IeStepReadback $current
         $version=Get-LtVersion $current
         $selection.kind='Accepted'
         $selection.binding.ExpectedVersion=$version
@@ -434,6 +456,9 @@ function Invoke-IeOwner {
             status=if ($next.status -ceq 'Acquired') { 'ReceiptVerified' } else { 'Yielded' }
             token=$next.token; reference=$next.reference; message_id=$current.message_id
             state='Accepted'; version=$version; business_action_performed=$false
+            dispatch_id=$current.dispatch_id; payload_hash=$current.payload_hash
+            receipt_version=Get-LtVersion $current.receipt
+            command=$env:CODEX_TOOL_CALL_ID; readback=$readback
         }
     }
     if ($current) {
@@ -443,6 +468,10 @@ function Invoke-IeOwner {
     [pscustomobject]@{
         status='InFlight'; kind=$selection.kind; message_id=$current.message_id
         business_action_performed=$false
+        state=$current.state; dispatch_id=$current.dispatch_id; payload_hash=$current.payload_hash
+        receipt_version=$(if ($current) { Get-LtVersion $current.receipt })
+        command=$env:CODEX_TOOL_CALL_ID
+        readback=$(if ($AcceptedMessageId) { Get-IeStepReadback $current })
         version=if ($current) { Get-LtVersion $current }
     }
 }

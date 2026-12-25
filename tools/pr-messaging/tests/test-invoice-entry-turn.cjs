@@ -1,7 +1,7 @@
 'use strict'
 // No real hosts, command runner, records or schedules.
 const assert=require('node:assert/strict')
-const {readInvoiceTurn}=require('../release/invoice-entry-turn.cjs')
+const {readInvoiceTurn,openInvoiceStep,verifyInvoiceStep}=require('../release/invoice-entry-turn.cjs')
 const {preview}=require('../release/invoice-entry-schedule.cjs')
 const plan=preview()
 const cwd='C:\\Codex\\Wiki Files', threadId=plan.owner_thread
@@ -94,6 +94,35 @@ async function check() {
   await assert.rejects(()=>readInvoiceTurn(fixture(),{...expected,turn:undefined}))
   const expired='9634fdf9-5f18-4e79-9156-a5f2f5531b97'
   await assert.rejects(()=>readInvoiceTurn(fixture({xml:xml.replace('fixture',expired)}),{...initial,automation:expired}))
+  const keys={message_id:'msg-1',dispatch_id:'dispatch-1',payload_hash:'a'.repeat(64)}
+  const queued={...keys,status:'Review',kind:'Queued',state:'Queued',version:'b'.repeat(64)}
+  const receipt={...keys,project_room:'Invoice Entry',task_id:threadId,machine:'OFFICEASSIST',accepted_at_utc:stamp}
+  const response=(state,command,status,letter)=>{
+    const fields={...keys,state,version:letter.repeat(64),receipt_version:'c'.repeat(64)}
+    return {...fields,command,status,business_action_performed:false,
+      readback:{...fields,receipt,result:null,administrative_closure:null}}
+  }
+  const accepted=response('Accepted','prior','ReceiptVerified','d')
+  const processing={...response('Processing','start','InFlight','e'),kind:'Accepted'}
+  const started=()=>fixture({earlier:['review','source','prior'],prior:{id:'start'}})
+  const review=()=>openInvoiceStep(fixture({before:true}),initial,queued)
+  const exit={exit_code:0}
+  for (const [status,value] of [[exit,null],[{exit_code:1},accepted],[{session_id:10},accepted],
+    [exit,{...accepted,readback:null}],[exit,{...accepted,readback:{...accepted.readback,dispatch_id:'other'}}]]) {
+    const start=await review()
+    await assert.rejects(()=>verifyInvoiceStep(fixture(),start,status,value),/Reconcile/)
+    await assert.rejects(()=>verifyInvoiceStep(fixture(),start,exit,accepted),/spent/)
+  }
+  const observe=async()=>verifyInvoiceStep(fixture(),await review(),exit,accepted)
+  const first=await observe()
+  assert.equal(first.status,'ReceiptObserved')
+  const next=await verifyInvoiceStep(started(),first,exit,processing)
+  assert.deepEqual(next,{status:'ProcessingObserved',review_only:true,approved:false})
+  const other=await observe()
+  const changed='f'.repeat(64)
+  await assert.rejects(()=>verifyInvoiceStep(started(),other,exit,{...processing,receipt_version:changed,
+    readback:{...processing.readback,receipt_version:changed}}),/Reconcile/)
+  console.log('PASS one manager transition per observed command. Missing, changed and repeated handoffs stop.')
   console.log('PASS direct and scheduled handoffs require exactly one successful new command, an unchanged turn and a single-use baseline. Metadata only.')
 }
 check().catch(error=>{console.error(error); process.exitCode=1})

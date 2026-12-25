@@ -54,8 +54,24 @@ On December 24 Wes authorized development only of [scheduled owner pickup](invoi
 
 **One command between observations.** The [development reader](invoice-entry-schedule.md#checking-the-previous-command-inside-the-room) and owner guard now compare the full ordered list of command IDs across the receipt handoff. The prior history must remain intact with exactly the successful acceptance command appended. A discrepancy stops this continuation before another queue read. Preserve and reconcile the original receipt. No second acceptance is authorized.
 
-**Remaining dependency.** A trusted OFFICEASSIST host must bind the approved command to its child and independently verify the active room and turn while that child runs. [Two live WVE observations](invoice-entry-schedule.md#command-lifetime-in-development) established communication with a running local command. This Desktop inventory cannot reach the OFFICEASSIST project. Neither console input nor completed history can establish live command authority. Keep normal owner turns available. Recurring pickup requires separate approval, a quiet interval and a distinct schedule binding. Preserve Email Monitor's heartbeat, both holds and all business approvals.
+**Correction to the deployment plan, December 25.** The [owner procedure](recipient-operations.md) requires the correct account, machine and actual thread on each invocation, verified authority, an exact receipt and a safe stopping point. Continuous process supervision was a development choice. The [supervised implementation](invoice-entry-schedule.md#command-lifetime-in-development) still requires its own live host. Keep it unbound. Stop looking for a Desktop socket or repeating checks of completed commands for scheduled owner pickup.
 
+**Current work.** [Checks between commands](invoice-entry-schedule.md#one-operation-at-a-time) now match each individual exit to the exact receipt and record version read back by the manager. Offline checks stopped on a missing reply, wrong record, changed receipt or reused step. The next implementation task is to bind the verified chat and reviewed item to the launch of one local operation. Keep the owner reservation across commands, check direct priority and time at the local write boundary, and refuse another operation when the original outcome is unclear. The observer cannot launch a command or authorize a write. The existing PowerShell entry point still requires its supervised channel. Do not substitute untrusted input for either identity check.
+
+**Production stays separate.** WVE cannot access the OFFICEASSIST Desktop session. Keep normal owner turns available. Recurring pickup requires separate approval, a quiet interval and a distinct schedule binding. Preserve Email Monitor's heartbeat, both holds and all business approvals.
+
+
+## Automatic pickup release checklist
+
+As of December 25, normal active-turn pickup is installed. Automatic Invoice Entry pickup remains in development. The initial 7–12 hour estimate did not cover the missing launch integration. Allow roughly one to two working days of active work to reach a limited pilot if OFFICEASSIST supports the local handoff. That estimate excludes waiting for machine access, approval, a quiet interval and an eligible request. Reassess after the first step. Do not promise a date for unattended operation from offline results.
+
+| Remaining work | What closes it |
+|---|---|
+| 1. Connect the existing chat to one guarded operation | The local launcher obtains current turn evidence itself, verifies the reviewed item and identity, runs a single permitted transition and checks the saved result. No manual transfer of identity or authority. The existing helper still requires a host it does not have. |
+| 2. Prepare the OFFICEASSIST release | Review the outgoing changes and exact revision. Confirm the correct owner, local execution path, protections for direct work and behavior when the room is busy. Confirm duplicate prevention, both holds and recovery without replay. Reuse the completed read and identity checks. |
+| 3. Authorize and run the limited pilot | Wes approves the exact rollout. Publish and install in a quiet window, verify the installed revision and schedule binding, then observe one eligible request through its receipt and verified disposition. Keep the dispatcher disabled. |
+
+After the pilot, decide on routine operation using actual scheduled behavior, direct-work priority, any duplicate activity and the oldest waiting eligible requests. Do not expand to other rooms or batch invoices as part of this release.
 
 ## Release sequence and evidence
 
@@ -76,4 +92,4 @@ If rollout fails, stop using the changed pickup procedure, retain the original r
 - [Recipient design and source inventory](recipient-pickup.md) explains the difference between recording, receiving and notifying. The older Dispatcher README predates the maintenance pause. Use the [registry](../../../Agents%20and%20Automations%20Registry.md) and current machine evidence for deployment status.
 - [Messaging rules](../../../Project%20Room%20Messaging%20Rule.md) govern holds and deferrals. The [delegation contract](../../../Project%20Room%20Delegation%20Contract.md) governs results. [Email Monitor](../../../skills/email-monitor/SKILL.md) and [Invoice Entry](../../../skills/invoice-entry/SKILL.md) own business work. A result is evidence to reconcile against its parent. It cannot authorize an extra send.
 - OFFICEASSIST last reported disabled 0.4.16, a Capital One claim of unknown outcome and a Doc Scan submission without acceptance. WES-VIDEOEDITOR is paused for maintenance. Owner pickup does not require the Desktop socket or restore either notification worker.
-- The initial estimate was 7–12 hours of development. Production readiness depends on verified local deployment, an authorized next-turn mechanism and business evidence. No dispatch, host change or backlog completion follows from publishing code.
+- Production readiness depends on verified local deployment, an authorized next-turn mechanism and business evidence. No dispatch, host change or backlog completion follows from publishing code.

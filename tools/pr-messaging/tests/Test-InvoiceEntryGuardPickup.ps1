@@ -586,6 +586,12 @@ try {
     $queued = Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed
     $script:inject=''
     Assert-Case ($queued.status -ceq 'InFlight' -and $fixtureAccepts -eq 1 -and $fixtureStarts -eq 1) 'queued item accepted and started once'
+    Assert-Case ($receipt.command -ceq $previousCommand -and $queued.command -ceq $env:CODEX_TOOL_CALL_ID -and
+        $receipt.readback.state -ceq 'Accepted' -and $queued.readback.state -ceq 'Processing' -and
+        $receipt.readback.receipt.message_id -ceq $queued.message_id -and $receipt.readback.receipt.task_id -ceq $rooms[$ie] -and
+        $receipt.receipt_version -cmatch '^[a-f0-9]{64}$' -and $receipt.receipt_version -ceq $queued.receipt_version -and
+        $receipt.dispatch_id -and $queued.dispatch_id -ceq $receipt.dispatch_id -and $queued.payload_hash -ceq $receipt.payload_hash -and
+        $queued.state -ceq 'Processing' -and $queued.version -cne $receipt.version) 'same receipt carried across the two verified command results'
     Assert-Stopped { Invoke-IeOwner Begin -Token $receipt.token -AcceptedMessageId $receipt.message_id -EvidenceReviewed } 'Unexpected review phase'
     Assert-Case ((Invoke-IeOwner Checkpoint -Token $receipt.token -Evidence $queued.version).status -ceq 'Released') 'release after verified processing'
 

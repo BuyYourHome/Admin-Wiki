@@ -198,4 +198,54 @@ function readInvocation(event,automation) {
   return stamp
 }
 
-if (typeof module !== 'undefined') module.exports={readInvoiceTurn}
+// Development evidence only. The room takes a fresh observation before a
+// single guarded command. Neither a successful exit nor its reply establishes
+// that the manager committed anything. Compare the exact readback as well.
+const checkpoints=new WeakMap()
+const fingerprint=x=>typeof x==='string' && /^[a-f0-9]{64}$/.test(x)
+const recordId=x=>typeof x==='string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,127}$/.test(x)
+async function openInvoiceStep(tools,expected,review) {
+  const {mode,turn,automation}=expected
+  const {message_id,dispatch_id,payload_hash,version,state}=review
+  if (!turn || state!=='Queued' || review.status!=='Review' || review.kind!=='Queued' ||
+      !recordId(message_id) || !recordId(dispatch_id) ||
+      !fingerprint(payload_hash) || !fingerprint(version)) throw Error('Missing exact queued review')
+  const before=await readInvoiceTurn(tools,{mode,turn,automation})
+  const step=Object.freeze({status:'ReviewObserved',review_only:true,approved:false})
+  checkpoints.set(step,{before,mode,turn,automation,message_id,dispatch_id,payload_hash,version})
+  return step
+}
+
+// The first check consumes the queued review. Its successful result is the
+// only checkpoint for the processing check. A stopped turn cannot resume it.
+async function verifyInvoiceStep(tools,step,exit,reply) {
+  const entry=checkpoints.get(step)
+  checkpoints.delete(step)
+  if (!entry) throw Error('Missing or spent Invoice Entry checkpoint')
+  const {before,mode,turn,automation,message_id,dispatch_id,payload_hash,version}=entry
+  const accepting=step.status==='ReviewObserved'
+  const state=accepting?'Accepted':'Processing'
+  const same=x=>x?.message_id===message_id && x.dispatch_id===dispatch_id && x.payload_hash===payload_hash
+  const command=reply?.command, saved=reply?.readback
+  if (exit?.exit_code!==0 || exit.session_id!=null || typeof command!=='string' || !command.trim())
+    throw Error('Uncertain command. Reconcile the original request.')
+  const after=await readInvoiceTurn(tools,{before,mode,turn,automation,command})
+  if (!same(reply) || !same(saved) || !same(saved.receipt) || saved.result!==null ||
+      saved.administrative_closure!==null || saved.state!==state || reply.state!==state ||
+      reply.status!==(accepting?'ReceiptVerified':'InFlight') || reply.business_action_performed!==false ||
+      !fingerprint(reply.version) || reply.version===version || reply.version!==saved.version ||
+      !fingerprint(reply.receipt_version) || reply.receipt_version!==saved.receipt_version ||
+      (!accepting && (entry.receipt!==reply.receipt_version || reply.kind!=='Accepted' ||
+        entry.accepted_at!==saved.receipt.accepted_at_utc || entry.original===reply.version)) ||
+      saved.receipt.project_room!=='Invoice Entry' || saved.receipt.machine!=='OFFICEASSIST' ||
+      saved.receipt.task_id!==invoiceTarget.thread || typeof saved.receipt.accepted_at_utc!=='string' ||
+      !Number.isFinite(Date.parse(saved.receipt.accepted_at_utc)))
+    throw Error('Uncertain record. Reconcile the original request.')
+  const next=Object.freeze({status:accepting?'ReceiptObserved':'ProcessingObserved',
+    review_only:true,approved:false})
+  if (accepting) checkpoints.set(next,{...entry,before:after,original:version,version:reply.version,
+    receipt:reply.receipt_version,accepted_at:saved.receipt.accepted_at_utc})
+  return next
+}
+
+if (typeof module !== 'undefined') module.exports={readInvoiceTurn,openInvoiceStep,verifyInvoiceStep}

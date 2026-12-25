@@ -89,7 +89,18 @@ In one reader session, retain the original frozen result from `readInvoiceTurn` 
 
 On December 25 both WVE and [OFFICEASSIST](invoice-entry-turn-check.md) confirmed completed command metadata in a direct turn. The [offline fixture](../tests/test-invoice-entry-turn.cjs) covers the reported OFFICEASSIST heartbeat fields, changed commands, multiple pages and a changed turn. The reader has no shell capability. It cannot prove that a different machine ran the intended command or stop a command already underway. Its result always carries `approved=false`. Never feed a model-supplied result to the guard as an authenticated observation.
 
+### One operation at a time
+
+Use the existing owner chat to check the current turn immediately before and after each command. The [owner procedure](recipient-operations.md) requires identity checks on every invocation. A continuously supervised child is one possible implementation. This alternative treats one authorized manager transition and its exact readback as a single operation. It cannot cancel a write after launch.
+
+1. Keep one local owner reservation through the handoff. Check current project, origin, actual turn, approved schedule binding when applicable, window, local identity and the exact reviewed request before starting. A direct request can ask for a yield at a safe boundary. Preserve the separate manager lock and exact version check.
+2. Use `openInvoiceStep` with current Desktop access and the reviewed queued item's IDs, payload hash and version. Keep the result in memory. After the single acceptance command exits, use `verifyInvoiceStep` with its real exit status and private reply. The helper supplies a narrow projection from the canonical Get it already performs. The reader compares command history, request, dispatch, payload, destination, receipt and version. Keep these values out of user reports.
+3. Only a matching receipt can advance this observation to the second command. Require the owner's independent identity, lock, eligibility, version, approval and priority checks again. Verify the processing command in the same turn against the unchanged receipt. A missing reply, intervening command, changed record or lost session consumes the observation. Reconcile the original ID without replay. If a direct request or expiry caused a verified yield, preserve the receipt and end the opportunity.
+4. `ReceiptObserved` and `ProcessingObserved` are read-only findings. An actual business action still needs its own approval and evidence. No code here launches a shell or grants permission to the PowerShell helper. The remaining integration is to bind one approved command at launch, using the live local turn and existing execution controls. Until that integration is verified, keep the launch path unbound.
+
 ### Command lifetime in development
+
+This section describes the separate supervisor implementation. Its live host requirement applies to that implementation only.
 
 The in-memory collector in [InvoiceEntryDesktop.ps1](InvoiceEntryDesktop.ps1) accepts an ordered sequence for one verified Invoice Entry turn. A local history result and every page of the current turn belong to one command. When the command starts, the collector drops the raw results and exposes only a copy of the matched identifiers, event type, status and timing fields. It checks the command ID on every lookup.
 
