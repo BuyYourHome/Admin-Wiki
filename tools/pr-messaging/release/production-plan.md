@@ -4,6 +4,14 @@ Wes approved this scope on December 23, 2026. Start with the two existing OFFICE
 
 On December 25 Wes directed development to continue under the existing authorization without waiting for another instruction between steps. Keep working on independent items when one is blocked. Resume a blocked step when its prerequisite is met. Separate production decisions remain with Wes.
 
+## December 25 coordination with Invoice Entry
+
+Wes is handling Invoice Entry separately in its existing OFFICEASSIST chat. Leave the room, its pickup work and any schedule decisions there. Do not open the room, start a parallel pickup, send a second notification or deploy over direct work from WVE. Keep the dispatcher disabled and both holds intact. Before a coordinated release, check the room's actual progress and any schedule it adopted so only one automatic trigger can act on the same request.
+
+For dispatcher development, rely on the demonstrated deep link to open an unloaded room. Revisit that assumption if a failure or relevant change occurs. Phase 6Z-A opened the room. Phase 6Z-B separately sent one synthetic notification and verified its receipt and result. Opening alone does not start work. The exact durable receipt establishes acceptance.
+
+The worker still needs a supported way to observe the correct Desktop session, idle state and pending notifications. An unavailable count stays unknown. The Capital One hold and open journal entry each independently prevent dispatcher notifications to Invoice Entry. Normal owner pickup of unrelated eligible requests remains available.
+
 ## Release scope
 
 1. **Let each room pick up its own work.** Verify the source and destination, local registrations, holds, journal, immutable request, authorization, dependencies and prior effects. Before acceptance, verify the exact version under the central queue lock. Write one receipt before substantive work.
@@ -29,6 +37,8 @@ At 11:10:29 AM EST the OFFICEASSIST Dispatcher confirmed the same Store build `2
 **Keep the [existing owner procedure](recipient-operations.md) available.** Email Monitor retains its intake and alert duties. Invoice Entry can review independent requests during normal operational turns. A new arrival after its last check has no guaranteed pickup time. Keep protected records and their dependencies out of selection. Preserve both holds and avoid replay.
 
 ### Invoice Entry schedule alternative
+
+The following schedule design and estimates are historical context for the Invoice Entry chat. WVE has no parallel schedule rollout in progress.
 
 On December 24 Wes authorized development only of [scheduled owner pickup](invoice-entry-schedule.md) in the existing OFFICEASSIST Invoice Entry chat. The proposed daily window is 7:45 AM through 11:00 PM Eastern at 15-minute intervals. There are 62 possible starts, including empty checks. The proposed turn uses the installed owner procedure for Email Monitor work. It leaves the dispatcher disabled and requires no live Desktop connection from a worker.
 
@@ -56,12 +66,14 @@ On December 24 Wes authorized development only of [scheduled owner pickup](invoi
 
 **Correction to the deployment plan, December 25.** The [owner procedure](recipient-operations.md) requires the correct account, machine and actual thread on each invocation, verified authority, an exact receipt and a safe stopping point. Continuous process supervision was a development choice. The [supervised implementation](invoice-entry-schedule.md#command-lifetime-in-development) still requires its own live host. Keep it unbound. Stop looking for a Desktop socket or repeating checks of completed commands for scheduled owner pickup.
 
-**Current work.** [Checks between commands](invoice-entry-schedule.md#one-operation-at-a-time) now match each individual exit to the exact receipt and record version read back by the manager. Offline checks stopped on a missing reply, wrong record, changed receipt or reused step. The next implementation task is to bind the verified chat and reviewed item to the launch of one local operation. Keep the owner reservation across commands, check direct priority and time at the local write boundary, and refuse another operation when the original outcome is unclear. The observer cannot launch a command or authorize a write. The existing PowerShell entry point still requires its supervised channel. Do not substitute untrusted input for either identity check.
+**Schedule development handoff.** [Checks between commands](invoice-entry-schedule.md#one-operation-at-a-time) match each individual exit to the exact receipt and record version read back by the manager. Offline checks stopped on a missing reply, wrong record, changed receipt or reused step. Binding the verified chat and reviewed item to the launch of one local operation remains unresolved. Keep the owner reservation across commands, check direct priority and time at the local write boundary, and refuse another operation when the original outcome is unclear. The observer cannot launch a command or authorize a write. The existing PowerShell entry point still requires its supervised channel. Do not substitute untrusted input for either identity check.
 
 **Production stays separate.** WVE cannot access the OFFICEASSIST Desktop session. Keep normal owner turns available. Recurring pickup requires separate approval, a quiet interval and a distinct schedule binding. Preserve Email Monitor's heartbeat, both holds and all business approvals.
 
 
 ## Automatic pickup release checklist
+
+This checklist applies only if the room chooses scheduled pickup and Wes approves deployment. It does not set a dispatcher release date.
 
 As of December 25, normal active-turn pickup is installed. Automatic Invoice Entry pickup remains in development. The initial 7–12 hour estimate did not cover the missing launch integration. Allow roughly one to two working days of active work to reach a limited pilot if OFFICEASSIST supports the local handoff. That estimate excludes waiting for machine access, approval, a quiet interval and an eligible request. Reassess after the first step. Do not promise a date for unattended operation from offline results.
 
