@@ -175,7 +175,7 @@ function buildPickupReview() {
     }
 `+action)
   patch(owners,'RecipientPickup.ps1','Get-PrRecipientEvidence -RetainLock:$write','Get-PrNotifiedEvidence -ForNormalPickup -RetainLock:$write')
-  patch(owners,'RecipientPickup.ps1','-Blocked $BlockingMessageId','-Blocked (@($BlockingMessageId)+@($local.UnresolvedMessageIds))')
+  patch(owners,'RecipientPickup.ps1','$excluded = @($BlockingMessageId)','$excluded = @($BlockingMessageId) + @($local.UnresolvedMessageIds)')
   patch(owners,'RecipientPickup.ps1','            Confirm-PrPickup $plan $inventory',
     '            Assert-PrNotifiedEvidenceCurrent $local\n            Confirm-PrPickup $plan $inventory')
 

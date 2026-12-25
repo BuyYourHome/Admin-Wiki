@@ -53,14 +53,8 @@ function Confirm-PrNotifiedPickup($Local,$Plan,$Inventory,$Transport) {
     # A busy queue can receive independent work between review and the lock.
     # Re-evaluate once against that inventory. Never switch to another item.
     $current = Read-PrPickupInventory
-    $changed = $current.Count -ne $Inventory.Count
-    if (!$changed) {
-        foreach ($key in $current.Keys) {
-            if ($current[$key] -cne $Inventory[$key]) { $changed=$true; break }
-        }
-    }
-    if ($changed) {
-        $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $current)
+    if (!(Test-PrSameInventory $Inventory $current)) {
+        $rows = @(Get-PrPickupRefresh $Inventory $current $record)
         $fresh = Get-PrReviewedNotification $rows $Local
         if ($fresh.status -cne 'SubmissionConfirmed' -or $fresh.record_version -cne $ExpectedVersion -or
             [string]$fresh.parent_version -cne [string]$Plan.parent_version) { throw 'Notification review changed' }

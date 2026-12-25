@@ -28,6 +28,12 @@ On December 23, Wes approved [automatic pickup development](notified-pickup.md) 
 
 OFFICEASSIST reported installing the owner procedures from `e3b90515`. Invoice Entry reported completing three Josh delivery callbacks individually without repeating a send or posting. Its last check found no eligible item. Protected and deferred items still require follow-up. This establishes progress during an active turn. Automatic pickup after the room goes idle remains unverified.
 
+### December 25 pickup changes under development
+
+The revised selector checks queued and previously accepted work against the same dispatch, source, invoice and delivery history. A verified delivery result can cite its original email. A second result for that delivery, a missing parent or a protected dependency stays out of selection. A new independent arrival can wait its turn without interrupting acceptance of the reviewed item.
+
+Offline checks covered a competing claim, changed parent, duplicate return, prior task, retired notice and independent arrival. The full review runs before taking the queue lock. Confirmation checks the inventory and rechecks the affected records under the lock. These changes still require coordinated publication and installation on OFFICEASSIST. They add no automatic trigger.
+
 ### Capital One and Doc Scan retirements on December 25, 2026
 
 The [guarded pickup build](notified-pickup.md) now uses the updated configuration, empty hold register and journal. Preserve the uncertain Capital One claim and the submitted but unaccepted Doc Scan repair notice. Neither retirement establishes delivery or business completion. Never replay either notice, dispatch or attempt. Leave the separate Doc Scan lookup untouched.

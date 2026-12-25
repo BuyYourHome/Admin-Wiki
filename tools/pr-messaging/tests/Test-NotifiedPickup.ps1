@@ -44,6 +44,8 @@ Expect-Refusal 'central attempt outstanding'
 $options.Records=@($r)
 $options.Excluded=@($id)
 Expect-Refusal 'Protected or duplicate'
+$options.Excluded=@($r.dispatch_id)
+Expect-Refusal 'Protected or duplicate'
 $options.Excluded=@()
 $r.parent_message_id='missing-parent'
 $r.payload_hash=Get-LtPayloadHash $r

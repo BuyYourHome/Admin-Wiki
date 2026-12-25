@@ -58,11 +58,16 @@ $old = [pscustomobject]@{
 $old.entries[0].outcome='RetiredFixture'
 $old.entries[1].outcome='RetiredFixture'
 $old.entries[2].outcome='NotClaimed'
+$old.entries[2].dispatch_id='independent-alias'
+$historic = New-EvidenceRow $pins[0] '7' 'closed'
+$historic.outcome='NotClaimed'
+$historic.dispatch_id='historic-alias'
+$old.entries += $historic
 $reservations = @()
-$lastJson = '{"message_id":"prior-result","attempt_id":"prior-attempt"}'
+$lastJson = '{"message_id":"prior-result","attempt_id":"prior-attempt","dispatch_id":"previous-alias"}'
 $oldJson = $old | ConvertTo-Json -Depth 10
-$oldMarker = $old.entries[1] | Select-Object message_id,attempt_id | ConvertTo-Json
-$oldName = $old.entries[1].message_id+'--'+$old.entries[1].attempt_id+'.json'
+$oldMarker = $historic | Select-Object message_id,attempt_id | ConvertTo-Json
+$oldName = $historic.message_id+'--'+$historic.attempt_id+'.json'
 $testPins = [pscustomobject]@{
     Root=$fixture; Task=$pins[0].task_id; Config=(Get-Digest $cfgJson); Journal=(Get-Digest $oldJson); Rows=$old.entries.Count
     Last=(Get-Digest $lastJson); Original=(Get-Digest 'xml'); Markers=(Get-Digest ("xml"+[char]10+$oldName+':'+(Get-Digest $oldMarker)))
@@ -102,7 +107,7 @@ try {
     $base = Get-PrNotifiedEvidence -ForNormalPickup
     if ($base.approved -ne $false -or $base.Lock -or $base.Inputs -or $base.Holds.Count -ne 0 -or
         $base.UnresolvedMessageIds.Count -ne 0 -or
-        ($base.BlockingMessageIds | Sort-Object) -join '/' -cne 'message-1/message-2/prior-result') { throw 'Wrong baseline' }
+        ($base.BlockingMessageIds | Sort-Object) -join '/' -cne 'historic-alias/message-1/message-2/message-7/previous-alias/prior-result') { throw 'Wrong baseline' }
     Assert-Refusal { Assert-PrNotifiedEvidenceCurrent $base } 'Missing.*lock'
     $reservations = @([pscustomobject]@{project_room='Doc Scan'})
     Assert-Refusal { Get-PrNotifiedEvidence -ForNormalPickup } 'Unexpected permanent hold'
@@ -113,6 +118,7 @@ try {
 
     $added = New-EvidenceRow $pins[0] '4' 'submitted'
     $added.outcome = 'QueuedAwaitingReceipt'
+    $added.dispatch_id='target-alias'
     $cliJson = [pscustomobject]@{message_id=$added.message_id; attempt_id=$added.attempt_id; thread_id=$added.destination_task_id} | ConvertTo-Json
     $added.submission_evidence = [pscustomobject]@{
         stderr_sha256=(Get-LtSha256 ''); stdout_sha256=(Get-LtSha256 ($cliJson+[Environment]::NewLine))
@@ -120,7 +126,9 @@ try {
     $current = $oldJson | ConvertFrom-Json
     $closed = New-EvidenceRow $pins[0] '6' 'closed'
     $closed.outcome='Delivered'
-    $current.entries += @($added,(New-EvidenceRow $pins[1] '5' 'unresolved'),$closed)
+    $other = New-EvidenceRow $pins[1] '5' 'unresolved'
+    $other.dispatch_id='other-alias'
+    $current.entries += @($added,$other,$closed)
     $nowJson = $current | ConvertTo-Json -Depth 10
     Write-Fixture $journalPath $nowJson
     $argsForTarget = @{MessageId=$added.message_id; AttemptId=$added.attempt_id}
@@ -132,16 +140,22 @@ try {
     Write-Fixture $markerPath $markerJson
     Assert-Refusal { Get-PrNotifiedEvidence @argsForTarget } 'Unconfirmed'
     Write-Fixture $resultPath $cliJson
+    Write-Fixture $markerPath ($markerJson | ConvertFrom-Json | Add-Member dispatch_id 'wrong-alias' -PassThru | ConvertTo-Json)
+    Assert-Refusal { Get-PrNotifiedEvidence @argsForTarget } 'dispatch mismatch'
+    Write-Fixture $markerPath $markerJson
     $retained = Get-PrNotifiedEvidence @argsForTarget -RetainLock
     try {
         if ($retained.approved -ne $false -or $retained.Digest -ceq $base.Digest -or
             $retained.Inputs.ResultJson -cne $cliJson -or $retained.Inputs.Markers.Count -ne 2 -or
             $retained.Inputs.Holds.Count -ne 0 -or $retained.Inputs.ConfigHash -cne $testPins.Config) { throw 'Invalid inputs' }
         Assert-PrNotifiedEvidenceCurrent $retained
+        if (($retained.UnresolvedMessageIds | Sort-Object) -join '/' -cne 'message-4/message-5/other-alias') {
+            throw 'Specific notification must retain unrelated exclusions without excluding its own dispatch'
+        }
         $normal = Get-PrNotifiedEvidence -ForNormalPickup
         if ($normal.Digest -cne $retained.Digest -or $normal.Inputs -or
-            ($normal.UnresolvedMessageIds | Sort-Object) -join '/' -cne 'message-4/message-5' -or
-            ($normal.BlockingMessageIds | Sort-Object) -join '/' -cne 'message-1/message-2/message-4/message-5/message-6/prior-result') {
+            ($normal.UnresolvedMessageIds | Sort-Object) -join '/' -cne 'message-4/message-5/other-alias/target-alias' -or
+            ($normal.BlockingMessageIds | Sort-Object) -join '/' -cne 'historic-alias/message-1/message-2/message-4/message-5/message-6/message-7/other-alias/previous-alias/prior-result/target-alias') {
             throw 'Live extension lost a block'
         }
         Assert-Refusal { [IO.File]::Open("$production\worker.lock",'Open','ReadWrite','None').Dispose() } 'Open|access'
@@ -161,8 +175,8 @@ try {
     Assert-Refusal { Get-PrNotifiedEvidence @argsForTarget } 'Unconfirmed'
     $alternateCli = $cliJson.Replace($pins[0].task_id,$pins[1].task_id)
     $alternate = $nowJson | ConvertFrom-Json
-    $alternate.entries[3].destination_task_id = $pins[1].task_id
-    $alternate.entries[3].submission_evidence.stdout_sha256 = Get-LtSha256 ($alternateCli+[Environment]::NewLine)
+    $alternate.entries[$testPins.Rows].destination_task_id = $pins[1].task_id
+    $alternate.entries[$testPins.Rows].submission_evidence.stdout_sha256 = Get-LtSha256 ($alternateCli+[Environment]::NewLine)
     Write-Fixture $journalPath ($alternate | ConvertTo-Json -Depth 10)
     Write-Fixture $resultPath $alternateCli
     $alternateView = Get-PrNotifiedEvidence @argsForTarget
@@ -173,7 +187,7 @@ try {
     Assert-Refusal { Get-PrNotifiedEvidence -ForNormalPickup } 'Invalid journal document'
     Write-Fixture $journalPath ($nowJson.Replace($cfg.adapter_sha256,'b'*64))
     Assert-Refusal { Get-PrNotifiedEvidence -ForNormalPickup } 'historical journal'
-    $alternate.entries[3].worker_config_sha256 = 'c'*64
+    $alternate.entries[$testPins.Rows].worker_config_sha256 = 'c'*64
     Write-Fixture $journalPath ($alternate | ConvertTo-Json -Depth 10)
     Assert-Refusal { Get-PrNotifiedEvidence -ForNormalPickup } 'appended journal'
     $testPins.Task = $pins[0].task_id

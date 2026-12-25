@@ -58,7 +58,7 @@ function Read-Plan($Room=$ie,[string[]]$Blocked=@()) {
     $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
     Get-PrPickupPlan $rows $Room $evidence $Blocked
 }
-function Receive-One($Plan,$Inventory,$Owner=$ie,[switch]$NoReview,[string]$OverrideVersion) {
+function Receive-One($Plan,$Inventory,$Owner=$ie,[switch]$NoReview,[string]$OverrideVersion,[string[]]$Excluded=@()) {
     $ActorProjectRoom=$Owner
     $ActorTaskId=$rooms[$Owner]
     $item=$Plan.next_for_review
@@ -69,7 +69,7 @@ function Receive-One($Plan,$Inventory,$Owner=$ie,[switch]$NoReview,[string]$Over
     $ExpectedConfigHash=$Plan.evidence
     $ExpectedRecordVersion=$item.parent_version
     $EvidenceReviewed=!$NoReview
-    Invoke-WithQueueLock { Confirm-PrPickup $Plan $Inventory }
+    Invoke-WithQueueLock { Confirm-PrPickup $Plan $Inventory $evidence $Excluded }
 }
 try {
     & $manager -QueuePath $QueuePath -Action Initialize | Out-Null
@@ -114,6 +114,11 @@ try {
     $emptyProof=@{Digest='D'*64; Holds=@(); BlockingMessageIds=@('unknown-id')}
     $cleanPlan=Get-PrPickupPlan -Records @($ready) -Room $ie -Evidence $emptyProof
     Assert-Case ($cleanPlan.next_for_review.message_id -ceq 'ready-id') 'empty hold register permits unrelated pickup'
+    $alias=$ready.PSObject.Copy()
+    $alias.dispatch_id='unknown-id'
+    Assert-Case ((Get-PrPickupPlan @($alias) $ie $emptyProof).protected[0].reason -ceq 'Protected') 'new message ID cannot reuse a protected dispatch'
+    $alias.dispatch_id='held-alias'
+    Assert-Case ((Get-PrPickupPlan @($alias) $ie $emptyProof @('held-alias')).candidates -eq 0) 'dispatch exclusion applies to owner pickup'
     $before=Read-PrPickupInventory
     Assert-Case ($plan.candidates -eq 1 -and $plan.next_for_review.message_id -ceq 'ready-id' -and
         $plan.protected.Count -eq 3 -and ($plan|ConvertTo-Json -Depth 5) -notmatch 'private fixture detail|source-one') 'independent request beside local holds and duplicate'
@@ -122,23 +127,74 @@ try {
     Assert-Stopped { Receive-One $plan $before -OverrideVersion ('0'*64) } 'selection changed'
     Assert-Stopped { Receive-One $plan $before $em } 'registered owner'
     $null=New-Request 'arrived-later' 'source-four'
-    Assert-Stopped { Receive-One $plan $before } 'Inventory changed'
-    $plan=Read-Plan
-    $current=Read-PrPickupInventory
-    Assert-Case ($plan.candidates -eq 2) 'late arrival discovered in same session'
-    $accepted=Receive-One $plan $current
+    Assert-Case ((Read-Plan).candidates -eq 2) 'late arrival discovered in same session'
+    $now=Read-PrPickupInventory
+    $delta=@(Get-PrPickupRefresh $before $now $plan.next_for_review $evidence.Holds -Queued)
+    Assert-Case ($delta.Count -eq 3 -and 'ready-id' -cin $delta.message_id -and 'arrived-later' -cin $delta.message_id -and
+        'held-id' -cin $delta.message_id) 'confirmation reads only the selection, hold and addition'
+    $ActorProjectRoom=$ie
+    $earlier=$plan.next_for_review.PSObject.Copy()
+    $earlier.created_at_utc=$delta.Where({$_.message_id -ceq 'arrived-later'})[0].created_at_utc
+    Assert-Stopped { Get-PrPickupRefresh $before $now $earlier $evidence.Holds -Queued } 'selection changed'
+    $changedHistory=$before.Clone()
+    $changedHistory['duplicate-id']='changed'
+    Assert-Stopped { Receive-One $plan $changedHistory } 'selection changed'
+    $missingHistory=$before.Clone()
+    $missingHistory['lost-history']='old'
+    Assert-Stopped { Receive-One $plan $missingHistory } 'history missing'
+    Assert-Stopped { Receive-One $plan $before -Excluded @('ready-id') } 'selection changed'
+    $accepted=Receive-One $plan $before
+    $later = Read-Record (Get-RecordPath $QueuePath 'arrived-later')
+    Assert-Case ($accepted.receipt.message_id -ceq 'ready-id' -and $later.state -ceq 'Queued' -and !$later.receipt) 'independent arrival does not displace the reviewed record'
     $saved = & $manager -QueuePath $QueuePath -Action Get -MessageId $plan.next_for_review.message_id | ConvertFrom-Json
     Assert-Case ($accepted.state -eq 'Accepted' -and $accepted.receipt.payload_hash -ceq $saved.payload_hash -and
         (Test-LtAcceptedNotification $saved) -and $saved.events.Count -eq 2 -and $saved.attempt_count -eq 0 -and !$saved.result) 'owner receipt exactly once, zero attempts and no business action'
     Assert-Stopped { Receive-One $plan (Read-PrPickupInventory) } 'version or identity changed'
-    $remaining=(Read-Plan).next_for_review
+    $workArgs=@{ProjectRoom=$ie;Machine='OFFICEASSIST';TaskId=$rooms[$ie]}
+    $selector=Join-Path $toolRoot 'Get-ProjectRoomWork.ps1'
+    $renamed=$saved | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $renamed.dispatch_id=$renamed.receipt.dispatch_id='different-dispatch'
+    $renamed.payload_hash=Get-LtPayloadHash $renamed
+    $renamed.receipt.payload_hash=$renamed.payload_hash
+    $resumable=Get-PrWorkPlan @workArgs -Records @($renamed)
+    $reserved=Get-PrWorkPlan @workArgs -Records @($renamed) -ExcludeCandidateId @($renamed.dispatch_id)
+    Assert-Case ($resumable.next_for_review.message_id -ceq $saved.message_id -and !$reserved.next_for_review -and
+        $reserved.deferred_or_protected[0].reason -ceq 'Dependency') 'dispatch exclusion protects a receipt with a different message ID'
+    foreach ($field in 'invoice_id','invoice_period','invoice_no','delivery_request_id','source_message_ids') {
+        $active=$saved | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        $old=$later | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        $old.destination.task_id=[guid]::NewGuid().ToString()
+        foreach ($row in $active,$old) {
+            $row.payload | Add-Member vendor 'fixture'
+            $row.payload | Add-Member $field 'same-value'
+            $row.payload_hash=Get-LtPayloadHash $row
+        }
+        $active.receipt.payload_hash=$active.payload_hash
+        $prior=Get-PrWorkPlan @workArgs -Records @($active,$old)
+        Assert-Case (!$prior.next_for_review -and $prior.deferred_or_protected.Count -eq 1 -and
+            $prior.deferred_or_protected[0].reason -ceq 'DuplicateRisk') "former task duplicate protected by $field"
+    }
+    $blockedWork=$saved | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $blockedWork.payload | Add-Member source_message_id $repair
+    $blockedWork.payload_hash=Get-LtPayloadHash $blockedWork
+    $blockedWork.receipt.payload_hash=$blockedWork.payload_hash
+    $protectedWork=Get-PrWorkPlan @workArgs -Records @($blockedWork)
+    Assert-Case (!$protectedWork.next_for_review -and $protectedWork.deferred_or_protected[0].reason -ceq 'Dependency') 'accepted work linked to retired repair stays protected'
+    $unclaimed=Read-Plan
+    $remaining=$unclaimed.next_for_review
     $current=Read-PrPickupInventory
     $null=& $manager -QueuePath $QueuePath -Action StartAttempt -MessageId $remaining.message_id -AttemptId 'earlier-claim'
+    Assert-Stopped { Receive-One $unclaimed $current } 'selection changed'
     Assert-Case ((Read-Plan).candidates -eq 0) 'earlier claim prevents pickup'
     $argsForSource=@{QueuePath=$QueuePath;MessageId=$saved.message_id;ActorProjectRoom=$ie;ActorTaskId=$rooms[$ie]}
     $parent = & $manager @argsForSource -Action StartProcessing | ConvertFrom-Json
     $child = New-Request 'child-email' 'source-five' $ie 'request' $parent
+    $originalChild=Read-Plan $em
+    $childInventory=Read-PrPickupInventory
     $parent = & $manager @argsForSource -Action Update -Detail 'Awaiting child-email from Email Monitor' | ConvertFrom-Json
+    $env:CODEX_THREAD_ID=$rooms[$em]
+    Assert-Stopped { Receive-One $originalChild $childInventory $em } 'selection changed|dependency changed'
+    $env:CODEX_THREAD_ID=$rooms[$ie]
     Assert-Case ((Read-Plan $em).next_for_review.message_id -ceq 'child-email') 'monitored wait leaves one child available'
     $binding=@{QueuePath=$QueuePath;ProjectRoom=$ie;MessageId=$parent.message_id;ExpectedHash=$parent.payload_hash}
     $paused=Set-PrWorkDeferral @binding -Reason Approval
@@ -148,9 +204,11 @@ try {
     Assert-Case ($childPlan.candidates -eq 1 -and (Read-Plan $em @($parent.message_id)).candidates -eq 0) 'verified resolution and explicit parent block'
     $env:CODEX_THREAD_ID=$rooms[$em]
     $null=Receive-One $childPlan (Read-PrPickupInventory) $em
+    $emailWork=& $selector -ProjectRoom $em -QueuePath $QueuePath | ConvertFrom-Json
+    Assert-Case ($emailWork.next_for_review.message_id -ceq $child.message_id -and $emailWork.independent_candidates -eq 1) 'only the current owner sees the verified child'
     $done = & $manager -QueuePath $QueuePath -Action Block -MessageId $child.message_id -ActorProjectRoom $em -ActorTaskId $rooms[$em] | ConvertFrom-Json
     $env:CODEX_THREAD_ID=$rooms[$ie]
-    $reply=New-Request 'reply-email' 'source-six' $em 'result' $done
+    $reply=New-Request 'reply-email' 'source-three' $em 'result' $done
     $callback=Read-Plan
     Assert-Case ($callback.next_for_review.message_id -ceq $reply.message_id) 'verified result of blocked delivery can return without repeating send'
     $badReturn = $reply | ConvertTo-Json -Depth 10 | ConvertFrom-Json
@@ -158,8 +216,21 @@ try {
     $badReturn.payload_hash=Get-LtPayloadHash $badReturn
     $candidate=Get-PrPickupPlan @($held,$done,$badReturn) $ie $evidence
     Assert-Case (!$candidate.candidates -and 'Dependency' -in $candidate.protected.reason) 'unrelated parent fingerprint withheld'
+    $callbackInventory=Read-PrPickupInventory
     $null=New-Request 'duplicate-return' 'source-seven' $em 'result' $done
+    Assert-Stopped { Receive-One $callback $callbackInventory } 'selection changed'
+    Assert-Case (!(Read-Record (Get-RecordPath $QueuePath 'reply-email')).receipt) 'late duplicate leaves the original unaccepted'
     Assert-Case ((Read-Plan).candidates -eq 0) 'multiple returns for one parent protected'
+    $acceptedReply= & $manager -QueuePath $QueuePath -Action Accept -MessageId $reply.message_id -ActorProjectRoom $ie -ActorTaskId $rooms[$ie] | ConvertFrom-Json
+    $withoutParent=Get-PrWorkPlan @workArgs -Records @($acceptedReply)
+    Assert-Case (!$withoutParent.next_for_review -and $withoutParent.deferred_or_protected[0].reason -ceq 'Dependency') 'a result requires its parent during received-work review'
+    $valid=Get-PrWorkPlan @workArgs -Records @($acceptedReply,$parent,$done) -BlockingMessageId @($parent.message_id)
+    Assert-Case ($valid.next_for_review.message_id -ceq $reply.message_id -and $valid.independent_candidates -eq 1) 'verified callback sharing the original email is not a repeat send'
+    $heldParent=Get-PrWorkPlan @workArgs -Records @($acceptedReply,$done) -BlockingMessageId @($done.message_id)
+    Assert-Case (!$heldParent.next_for_review) 'explicitly excluded delivery parent protects the callback'
+    $withDuplicate=& $selector -ProjectRoom $ie -QueuePath $QueuePath | ConvertFrom-Json
+    Assert-Case ($withDuplicate.next_for_review.message_id -ceq $parent.message_id -and
+        $withDuplicate.deferred_or_protected.Count -eq 1 -and $withDuplicate.deferred_or_protected[0].reason -ceq 'DuplicateRisk') 'same-parent return held without hiding healthy processing'
     Assert-Case ((Get-LtVersion $held) -ceq (Get-LtVersion (Read-Record (Get-RecordPath $QueuePath $held.message_id)))) 'original hold unchanged'
 } finally {
     $env:COMPUTERNAME=$oldMachine

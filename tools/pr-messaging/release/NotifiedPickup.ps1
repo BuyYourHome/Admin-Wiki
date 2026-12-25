@@ -101,12 +101,9 @@ function Get-PrNotifiedPickupReview {
         if ($other.message_id -cne $id -and $AttemptId -iin $other.attempts.attempt_id) { throw 'Reused central attempt' }
     }
     $held = @($Holds | ForEach-Object { $_.message_id }) + @($Excluded) + @(Get-PrRetiredNoticeId) + @(Get-PrRetiredRepairId)
-    if ($id -in $held -or $conflicts.ContainsKey($id)) { throw 'Protected or duplicate request' }
-    foreach ($link in @($Record.references) + @($Record.payload)) {
-        if ($link.message_id -in $held -or $link.source_message_id -in $held -or
-            $link.parent_message_id -in $held -or $link.dispatch_id -in $held -or
-            @($link.source_message_ids | Where-Object { $_ -in $held }).Count) { throw 'Protected dependency' }
-    }
+    $protected = Get-PrPickupProtection $Record $held @()
+    if ($protected -ceq 'Dependency') { throw 'Protected dependency' }
+    if ($protected -or $conflicts.ContainsKey($id)) { throw 'Protected or duplicate request' }
     if (Get-PrPickupDependency $Record $byId $held $conflicts) { throw 'Unverified dependency' }
     $entries = @(foreach ($row in $Journal.entries) {
         if ($row.attempt_id -ieq $AttemptId) { $row; continue }

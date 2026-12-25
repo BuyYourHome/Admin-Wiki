@@ -117,31 +117,47 @@ function Assert-PrEvidenceRelease([string]$Release, [hashtable]$Checked) {
     return $json
 }
 
+function Get-PrOptionalEvidenceId($Entry,[string]$Name) {
+    # Older marker and CLI files omit dispatch_id. StrictMode still applies.
+    if ($Entry -is [Collections.IDictionary]) { $value = $Entry[$Name] }
+    elseif ($null -ne $Entry -and $Entry.PSObject.Properties[$Name]) { $value = $Entry.$Name }
+    else { return }
+    if ($null -eq $value) { return }
+    if ($value -isnot [string] -or !$value.Trim()) { throw "Invalid submission evidence $Name" }
+    $value
+}
+
 function Get-PrEvidenceBlocks($Journal,$Holds,$Markers,$Last) {
     # The pinned journal includes thousands of rejected claim plans. Do not
     # treat NotClaimed alone as a submission. Any positive evidence wins.
     $blocked = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $open = @{}
-    foreach ($row in $Journal.entries) {
-        if ($row.phase -cne 'closed') { $open.Add($row.attempt_id,$row) }
-        if ($row.phase -cne 'closed' -or $row.outcome -cne 'NotClaimed' -or
-            $null -ne $row.submission_started_at_utc -or $null -ne $row.submission_completed_at_utc -or
-            $null -ne $row.submission_evidence) {
-            [void]$blocked.Add($row.message_id)
-        }
-    }
-    if ($open.Count -ne 0 -or $Holds -isnot [array] -or $Holds.Count -ne 0) { throw 'Unreconciled local reservations' }
-    foreach ($hold in $Holds) {
-        $row = $open[$hold.attempt_id]
-        if (!$row -or $row.message_id -cne $hold.message_id -or $row.dispatch_id -cne $hold.message_id -or
-            $row.destination_task_id -cne $hold.task_id -or $row.payload_hash -cne $hold.payload_hash) {
-            throw 'Hold and journal disagree'
-        }
-        $open.Remove($hold.attempt_id)
-    }
+    if ($Holds -isnot [array] -or $Holds.Count -ne 0) { throw 'Unreconciled local reservations' }
+    $submitted = @{}
     foreach ($entry in @($Markers) + @($Last)) {
         if ([string]::IsNullOrWhiteSpace($entry.message_id)) { throw 'Unidentified submission evidence' }
         [void]$blocked.Add($entry.message_id)
+        $dispatch = Get-PrOptionalEvidenceId $entry 'dispatch_id'
+        if ($dispatch) { [void]$blocked.Add($dispatch) }
+        $attempt = Get-PrOptionalEvidenceId $entry 'attempt_id'
+        if ($attempt) {
+            if ($submitted.ContainsKey($attempt) -and $submitted[$attempt] -ine $entry.message_id) {
+                throw 'Conflicting submission evidence'
+            }
+            $submitted[$attempt] = $entry.message_id
+        }
+    }
+    foreach ($row in $Journal.entries) {
+        if ($row.phase -cne 'closed') { throw 'Unreconciled local reservations' }
+        # Recover a legacy marker's dispatch ID from its own attempt only.
+        if ($row.outcome -cne 'NotClaimed' -or
+            $null -ne $row.submission_started_at_utc -or $null -ne $row.submission_completed_at_utc -or
+            $null -ne $row.submission_evidence -or
+            ($submitted.Count -and $blocked.Contains($row.message_id) -and
+             (Get-PrOptionalEvidenceId $row 'attempt_id') -and $submitted[$row.attempt_id] -ieq $row.message_id)) {
+            [void]$blocked.Add($row.message_id)
+            $dispatch = Get-PrOptionalEvidenceId $row 'dispatch_id'
+            if ($dispatch) { [void]$blocked.Add($dispatch) }
+        }
     }
     $blocked
 }

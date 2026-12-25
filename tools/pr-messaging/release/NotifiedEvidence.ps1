@@ -168,7 +168,6 @@ function Get-PrNotifiedEvidence {
                 throw 'Duplicate or invalid journal attempt'
             }
             $byAttempt.Add($row.attempt_id,$row)
-            if ($row.phase -cne 'closed') { [void]$unresolved.Add($row.message_id) }
             if ($i -lt $context.Rows) { continue }
             if ($row.message_id -isnot [string] -or $row.message_id -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{2,127}\z' -or
                 $row.dispatch_id -isnot [string] -or $row.dispatch_id -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{2,127}\z' -or
@@ -190,8 +189,13 @@ function Get-PrNotifiedEvidence {
                 $null -ne $row.submission_evidence) {
                 [void]$blocks.Add($row.message_id)
                 [void]$blocks.Add($row.dispatch_id)
-                if ($row.outcome -isnot [string] -or $row.outcome -cne 'Delivered') {
+                if ($row.phase -cne 'closed' -or $row.outcome -isnot [string] -or $row.outcome -cne 'Delivered') {
                     [void]$unresolved.Add($row.message_id)
+                    # The owner must be able to review its own confirmed
+                    # notification even when message and dispatch IDs differ.
+                    if ($ForNormalPickup -or $row.attempt_id -cne $AttemptId) {
+                        [void]$unresolved.Add($row.dispatch_id)
+                    }
                 }
             }
         }
@@ -212,7 +216,19 @@ function Get-PrNotifiedEvidence {
                 throw 'Unjournaled notification evidence'
             }
             [void]$blocks.Add($file.message_id)
-            if ($suffix.ContainsKey($attempt) -and $row.outcome -cne 'Delivered') { [void]$unresolved.Add($file.message_id) }
+            $dispatch = Get-PrOptionalEvidenceId $row 'dispatch_id'
+            $declared = Get-PrOptionalEvidenceId $file 'dispatch_id'
+            if ($dispatch) { [void]$blocks.Add($dispatch) }
+            if ($declared) { [void]$blocks.Add($declared) }
+            if ($suffix.ContainsKey($attempt) -and $row.outcome -cne 'Delivered') {
+                [void]$unresolved.Add($file.message_id)
+                if ($ForNormalPickup -or $attempt -cne $AttemptId) {
+                    [void]$unresolved.Add($dispatch)
+                    if ($declared) { [void]$unresolved.Add($declared) }
+                } elseif ($declared -and $declared -cne $dispatch) {
+                    throw 'Notification dispatch mismatch'
+                }
+            }
             if ($key.StartsWith('submissions\',[StringComparison]::Ordinal)) {
                 $name = [IO.Path]::GetFileName($key)
                 if ($name -cne ($file.message_id+'--'+$attempt+'.json')) { throw 'Submission marker name mismatch' }

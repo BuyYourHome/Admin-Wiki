@@ -177,7 +177,6 @@ function Read-IeSelection($Directory,[string[]]$Blocked,[string[]]$DirectKeys,[s
     $byId = @{}
     $resumeBlocks = @($excluded) + $held + @($local.BlockingMessageIds)
     if ($DirectKeys.Count) { $wanted = @(Get-IeDirectKeys $DirectKeys) }
-    $deniedLinks = @($held + $excluded)
     foreach ($row in $rows) {
         $byId.Add($row.message_id,$row)
         if ($row.destination.project_room -ine 'Invoice Entry') { continue }
@@ -198,23 +197,6 @@ function Read-IeSelection($Directory,[string[]]$Blocked,[string[]]$DirectKeys,[s
     if ($DirectKeys.Count) {
         return [pscustomobject]@{status='Review';kind='Direct';keys=$DirectKeys;evidence=$local.Digest}
     }
-    # Resolve protected parents before choosing resumable work. Keep unrelated
-    # records in the duplicate index even when they can never be selected.
-    foreach ($row in $rows) {
-        if ($row.state -cnotin 'Accepted','Processing' -or !(Test-IeRoute $row)) { continue }
-        try {
-            if (!(Test-PrPickupAuthority $row) -or
-                (Get-PrPickupDependency $row $byId $deniedLinks @{})) { $resumeBlocks += $row.message_id }
-            foreach ($link in @($row.references) + @($row.payload)) {
-                if ($link.message_id -in $deniedLinks -or $link.source_message_id -in $deniedLinks -or
-                    $link.parent_message_id -in $deniedLinks -or $link.dispatch_id -in $deniedLinks -or
-                    @($link.source_message_ids | Where-Object { $_ -in $deniedLinks }).Count) {
-                    $resumeBlocks += $row.message_id
-                    break
-                }
-            }
-        } catch { $resumeBlocks += $row.message_id }
-    }
     if (!$plan -or $excluded.Count -ne $Blocked.Count) { $plan = Read-IePickupPlan $excluded }
     if ($plan.evidence -cne $local.Digest) { throw 'Changed local pickup evidence' }
     $next = $plan.next_for_review
@@ -227,7 +209,9 @@ function Read-IeSelection($Directory,[string[]]$Blocked,[string[]]$DirectKeys,[s
         $next = $null
     }
     if (!$next) {
-        $work = Get-PrWorkPlan -Records $rows -ProjectRoom 'Invoice Entry' -Machine OFFICEASSIST -TaskId $env:CODEX_THREAD_ID -BlockingMessageId $resumeBlocks
+        # Other receipts remain available as parent evidence. Only actual
+        # exclusions or holds should protect their dependent records too.
+        $work = Get-PrWorkPlan -Records $rows -ProjectRoom 'Invoice Entry' -Machine OFFICEASSIST -TaskId $env:CODEX_THREAD_ID -BlockingMessageId (@($excluded) + $held) -ExcludeCandidateId $resumeBlocks
         $next = $work.next_for_review
         if (!$next) {
             return [pscustomobject]@{status='NoSelection';evidence=$plan.evidence;protected=$plan.protected.Count;set_aside=$work.deferred_or_protected.Count}

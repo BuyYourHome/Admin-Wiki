@@ -74,6 +74,40 @@ function Get-PrPickupKeys($r) {
     }
 }
 
+# One index for queued intake, the worker and already received work. Include
+# prior tasks and completed records as duplicate evidence, never as candidates.
+function New-PrPickupIndex([object[]]$Records) {
+    $rooms = Get-PrPickupRooms
+    $keys = [hashtable]::new([StringComparer]::Ordinal)
+    $index = @{byId=@{}; conflicts=@{}}
+    foreach ($item in $Records) {
+        $id = $item.message_id
+        if ($id -isnot [string] -or !$id.Trim() -or $index.byId.ContainsKey($id)) { throw 'UntrustedInventoryIdentity' }
+        $index.byId.Add($id,$item)
+        if ($item.destination.machine -ine 'OFFICEASSIST' -or $item.destination.project_room -notin $rooms.Keys) { continue }
+        foreach ($key in (Get-PrPickupKeys $item)) {
+            $name = $item.destination.project_room.ToLowerInvariant() + '/' + $key
+            if (!$keys.ContainsKey($name)) { $keys.Add($name,$id) }
+            elseif ($keys[$name] -cne $id) {
+                $index.conflicts[$keys[$name]] = $true
+                $index.conflicts[$id] = $true
+            }
+        }
+    }
+    $index
+}
+
+function Get-PrPickupProtection($r,$Held,$Blocks) {
+    if ((Test-PrRetiredNotice $r.message_id $r.dispatch_id $null) -or
+        $r.message_id -in $Blocks -or $r.dispatch_id -in $Blocks -or
+        $r.message_id -in $Held -or $r.dispatch_id -in $Held) { return 'Protected' }
+    foreach ($link in @($r.references) + @($r.payload)) {
+        if ($link.message_id -in $Held -or $link.source_message_id -in $Held -or
+            $link.parent_message_id -in $Held -or $link.dispatch_id -in $Held -or
+            @($link.source_message_ids | Where-Object { $_ -in $Held }).Count) { return 'Dependency' }
+    }
+}
+
 function Get-PrPickupDependency($r,$ById,$Held,$Conflicts) {
     $p = $r.payload
     if ($p.supersedes_delivery_request_id -or $p.supersedes_message_id -or
@@ -84,6 +118,7 @@ function Get-PrPickupDependency($r,$ById,$Held,$Conflicts) {
     }
     $parent = $ById[$r.parent_message_id]
     if (!$parent -or $parent.message_id -cne $r.parent_message_id -or $parent.message_id -in $Held -or
+        $parent.dispatch_id -in $Held -or (Test-PrRetiredNotice $parent.message_id $parent.dispatch_id $null) -or
         $Conflicts.ContainsKey($parent.message_id) -or
         $parent.authoritative -isnot [bool] -or !$parent.authoritative -or $parent.administrative_closure -or
         $parent.payload.synthetic_test -or $parent.source.machine -cne 'OFFICEASSIST' -or
@@ -115,13 +150,8 @@ function Get-PrPickupDependency($r,$ById,$Held,$Conflicts) {
 }
 
 function Get-PrPickupReason($r,$ById,$Held,$Blocks,$Conflicts) {
-    if (Test-PrRetiredNotice $r.message_id $r.dispatch_id $null) { return 'Protected' }
-    if ($r.message_id -in $Blocks -or $r.message_id -in $Held) { return 'Protected' }
-    foreach ($link in @($r.references) + @($r.payload)) {
-        if ($link.message_id -in $Held -or $link.source_message_id -in $Held -or
-            $link.parent_message_id -in $Held -or $link.dispatch_id -in $Held -or
-            @($link.source_message_ids | Where-Object { $_ -in $Held }).Count) { return 'Dependency' }
-    }
+    $protected = Get-PrPickupProtection $r $Held $Blocks
+    if ($protected) { return $protected }
     if ($r.state -cne 'Queued' -or $r.receipt -or $r.result -or $r.administrative_closure -or
         ($r.attempt_count -isnot [int] -and $r.attempt_count -isnot [long]) -or $r.attempt_count -ne 0 -or
         ($r.max_attempts -isnot [int] -and $r.max_attempts -isnot [long]) -or $r.max_attempts -lt 1 -or
@@ -155,27 +185,15 @@ function Get-PrPickupPlan {
     $rooms = Get-PrPickupRooms
     if ($Room -cnotin $rooms.Keys -or !$Evidence.Digest -or $Evidence.Holds -isnot [array]) { throw 'Incomplete pickup evidence' }
     $other = if ($Room -ceq 'Invoice Entry') { 'Email Monitor' } else { 'Invoice Entry' }
-    $byId = @{}
-    $keys = [hashtable]::new([StringComparer]::Ordinal)
-    $conflicts = @{}
+    $index = New-PrPickupIndex $Records
+    $byId = $index.byId
+    $conflicts = $index.conflicts
     $pending = [Collections.Generic.List[object]]::new()
     $protected = [Collections.Generic.List[object]]::new()
     $eligible = [Collections.Generic.List[object]]::new()
     $held = @($Evidence.Holds | ForEach-Object { $_.message_id }) + @($Blocked) + @(Get-PrRetiredNoticeId) + @(Get-PrRetiredRepairId)
     $blocks = @($Evidence.BlockingMessageIds) + @($Blocked)
     foreach ($r in $Records) {
-        if (!$r.message_id -or $byId.ContainsKey($r.message_id)) { throw 'Untrusted pickup inventory' }
-        $byId.Add($r.message_id,$r)
-        # Include prior tasks and prior outcomes in the duplicate index.
-        if ($r.destination.machine -ine 'OFFICEASSIST' -or $r.destination.project_room -notin $rooms.Keys) { continue }
-        foreach ($key in (Get-PrPickupKeys $r)) {
-            $key = $r.destination.project_room.ToLowerInvariant() + '/' + $key
-            if (!$keys.ContainsKey($key)) { $keys.Add($key,$r.message_id) }
-            elseif ($keys[$key] -cne $r.message_id) {
-                $conflicts[$r.message_id] = $true
-                $conflicts[$keys[$key]] = $true
-            }
-        }
         if ($r.destination.task_id -is [string] -and $r.destination.machine -is [string] -and
             $r.source.task_id -is [string] -and $r.source.machine -is [string] -and
             $r.destination.project_room -is [string] -and $r.source.project_room -is [string] -and
@@ -230,24 +248,66 @@ function Read-PrPickupInventory {
     $index
 }
 
+function Test-PrSameInventory($Before,$Current) {
+    if ($Current.Count -ne $Before.Count) { return $false }
+    foreach ($id in $Current.Keys) {
+        if ($Before[$id] -cne $Current[$id]) { return $false }
+    }
+    return $true
+}
+
 function Assert-PrPickupInventory($Before) {
-    $current = Read-PrPickupInventory
-    if ($current.Count -ne $Before.Count) { throw 'Inventory changed. Refresh pickup.' }
-    foreach ($id in $current.Keys) {
-        if ($Before[$id] -cne $current[$id]) { throw 'Inventory changed. Refresh pickup.' }
+    if (!(Test-PrSameInventory $Before (Read-PrPickupInventory))) { throw 'Inventory changed. Refresh pickup.' }
+}
+
+function Get-PrPickupRefresh($Before,$Current,$Item,[object[]]$Holds=@(),[switch]$Queued) {
+    # The complete plan already checked every older record. Only a pure
+    # addition can reuse it. A new duplicate can affect the item or its parent.
+    foreach ($id in $Before.Keys) {
+        if (!$Current.ContainsKey($id)) { throw 'Pickup history missing. Refresh pickup.' }
+        if ($Before[$id] -cne $Current[$id]) { throw 'Pickup selection changed. Refresh pickup.' }
+    }
+    $scope = @{}
+    foreach ($id in @($Item.message_id,$Item.parent_message_id) + @($Holds | ForEach-Object { $_.message_id })) {
+        if ($id -and $Before.ContainsKey($id)) { $scope[$id] = $Current[$id] }
+    }
+    foreach ($id in $Current.Keys) {
+        if (!$Before.ContainsKey($id)) { $scope[$id] = $Current[$id] }
+    }
+    foreach ($row in (Get-PrPickupRecords -Root $QueuePath -Inventory $scope -Partial)) {
+        # A newly visible active or completed parent could unblock older work.
+        # A backdated arrival could require its own parent to determine order.
+        if ($Queued -and !$Before.ContainsKey($row.message_id) -and
+            ($row.state -cne 'Queued' -or ($row.destination.project_room -ceq $ActorProjectRoom -and
+            [DateTimeOffset]$row.created_at_utc -le [DateTimeOffset]$Item.created_at_utc))) {
+            throw 'Pickup selection changed. Refresh pickup.'
+        }
+        $row
     }
 }
 
-function Confirm-PrPickup($Plan,$Inventory) {
-    # Already inside the manager's exclusive lock. A new record, changed
-    # dependency or competing claim invalidates the decision before any write.
+function Assert-PrReviewedPickup($Plan) {
     $item = $Plan.next_for_review
-    if (!$EvidenceReviewed -or !$item -or $MessageId -cne $item.message_id -or
+    if (!$EvidenceReviewed -or !$item -or $Plan.room -cne $ActorProjectRoom -or $MessageId -cne $item.message_id -or
         $ExpectedHash -cne $item.payload_hash -or $DispatchId -cne $item.dispatch_id -or
         $ExpectedVersion -cne $item.version -or $ExpectedConfigHash -cne $Plan.evidence -or
         [string]$ExpectedRecordVersion -cne [string]$item.parent_version) { throw 'Pickup selection changed or unreviewed' }
-    Assert-PrPickupInventory $Inventory
+}
+
+function Confirm-PrPickup($Plan,$Inventory,$LocalEvidence,[string[]]$Excluded=@()) {
+    # Already inside the manager's exclusive lock. Recheck at most once,
+    # before the write, and never substitute the new head of the queue.
     Assert-PrPickupOwner $ActorProjectRoom $ActorTaskId $env:COMPUTERNAME
+    Assert-PrReviewedPickup $Plan
+    $item = $Plan.next_for_review
+    $current = Read-PrPickupInventory
+    if (!(Test-PrSameInventory $Inventory $current)) {
+        if (!$LocalEvidence -or $LocalEvidence.Digest -cne $Plan.evidence) { throw 'Inventory changed. Refresh pickup.' }
+        $freshRows = @(Get-PrPickupRefresh $Inventory $current $item $LocalEvidence.Holds -Queued)
+        $fresh = Get-PrPickupPlan -Records $freshRows -Room $ActorProjectRoom -Evidence $LocalEvidence -Blocked $Excluded
+        Assert-PrReviewedPickup $fresh
+        Assert-PrPickupInventory $current
+    }
     if ($item.parent_message_id) {
         $parent = Read-Record (Get-RecordPath $QueuePath $item.parent_message_id)
         if ((Get-LtVersion $parent) -cne $item.parent_version) { throw 'Pickup dependency changed' }
@@ -292,12 +352,13 @@ function Invoke-PrPickup {
             $owner.generation -cne '0.4.0') { throw 'Unexpected transport ownership' }
         $inventory = Read-PrPickupInventory
         $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
-        $plan = Get-PrPickupPlan -Records $rows -Room $ActorProjectRoom -Evidence $local -Blocked $BlockingMessageId
+        $excluded = @($BlockingMessageId)
+        $plan = Get-PrPickupPlan -Records $rows -Room $ActorProjectRoom -Evidence $local -Blocked $excluded
         if (!$write) { Assert-PrPickupInventory $inventory; return $plan }
         if (!$local.Lock) { throw 'Missing local evidence lock' }
         Invoke-WithQueueLock {
             if ((Get-LtVersion (Read-LtJson $path)) -cne (Get-LtVersion $owner)) { throw 'Transport owner changed' }
-            Confirm-PrPickup $plan $inventory
+            Confirm-PrPickup $plan $inventory $local $excluded
         }
     } finally { if ($local.Lock) { $local.Lock.Dispose() } }
 }

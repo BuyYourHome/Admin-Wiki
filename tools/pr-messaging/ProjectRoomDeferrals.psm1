@@ -201,7 +201,8 @@ function Get-PrWorkPlan {
         [Parameter(Mandatory)][string]$ProjectRoom,
         [Parameter(Mandatory)][string]$TaskId,
         [Parameter(Mandatory)][string]$Machine,
-        [string[]]$BlockingMessageId = @()
+        [string[]]$BlockingMessageId = @(),
+        [string[]]$ExcludeCandidateId = @()
     )
     # Return review candidates only. Never claim, accept, resume, send, or perform an action.
     $pending = [Collections.Generic.List[object]]::new()
@@ -209,6 +210,19 @@ function Get-PrWorkPlan {
     $byKey = [hashtable]::new([StringComparer]::Ordinal)
     $byId = @{}
     $eligible = [Collections.Generic.List[object]]::new()
+    $pair = $Machine -ceq 'OFFICEASSIST' -and $ProjectRoom -cin 'Invoice Entry','Email Monitor'
+    if ($pair) {
+        # Keep this import local to the review. Other rooms and Dashboard
+        # continue to use the general selector without loading pickup code.
+        . "$PSScriptRoot\RecipientPickup.ps1"
+        $rooms = Get-PrPickupRooms
+        $pair = $TaskId -ceq $rooms[$ProjectRoom]
+    }
+    if ($pair) {
+        $peer = if ($ProjectRoom -ceq 'Email Monitor') { 'Invoice Entry' } else { 'Email Monitor' }
+        $index = New-PrPickupIndex $Records
+        $held = @($BlockingMessageId) + @(Get-PrRetiredNoticeId) + @(Get-PrRetiredRepairId)
+    }
     foreach ($r in $Records) {
         if ($r.destination.machine -cne $Machine -or $r.destination.task_id -cne $TaskId -or
             $r.destination.project_room -cne $ProjectRoom) { continue }
@@ -244,13 +258,29 @@ function Get-PrWorkPlan {
     foreach ($p in $pending) {
         $r = $p.record
         $row = $p.row
-        if ($r.message_id -in $BlockingMessageId) { $row.reason = 'Dependency' }
-        foreach ($key in $p.keys) {
-            if ($byKey[$key] -ne $r.message_id) { $row.reason = 'DuplicateRisk'; break }
+        if ($r.message_id -in $ExcludeCandidateId -or $r.dispatch_id -in $ExcludeCandidateId -or
+            $r.message_id -in $BlockingMessageId) {
+            $row.reason = 'Dependency'
+        } elseif ($pair -and $r.source.project_room -ieq $peer) {
+            # A result shares its source with the original request. Compare
+            # returns by their parent and delivery instead of treating the
+            # returned evidence as a second request to perform the action.
+            try {
+                if ($r.source.machine -cne $Machine -or $r.source.project_room -cne $peer -or
+                    $r.source.task_id -cne $rooms[$peer] -or $r.message_type -cnotin 'request','decision','result') {
+                    $row.reason = 'Evidence'
+                } elseif (Get-PrPickupProtection $r $held @()) { $row.reason = 'Dependency' }
+                elseif ($index.conflicts.ContainsKey($r.message_id)) { $row.reason = 'DuplicateRisk' }
+                elseif (Get-PrPickupDependency $r $index.byId $held $index.conflicts) { $row.reason = 'Dependency' }
+                elseif (!(Test-PrPickupAuthority $r)) { $row.reason = 'Approval' }
+            } catch { $row.reason = 'Evidence' }
+        } else {
+            foreach ($key in $p.keys) {
+                if ($byKey[$key] -ne $r.message_id) { $row.reason = 'DuplicateRisk'; break }
+            }
+            if ($r.parent_message_id -and $byId.ContainsKey($r.parent_message_id) -and
+                !(Test-LtCompleted $byId[$r.parent_message_id])) { $row.reason = 'Dependency' }
         }
-        # A linked correction is review-only while its local parent is unresolved.
-        if ($r.parent_message_id -and $byId.ContainsKey($r.parent_message_id) -and
-            !(Test-LtCompleted $byId[$r.parent_message_id])) { $row.reason = 'Dependency' }
         if ($row.reason) { $review.Add($row) } else { $eligible.Add($row) }
     }
     $ordered = @($eligible | Sort-Object @{Expression={if ($_.state -ceq 'Processing') {0} else {1}}},created,message_id)
@@ -340,12 +370,12 @@ function Test-PrPickupParent($Record) {
 # Cache only in this process and invalidate on any file change. Never reuse a
 # caller's objects or treat cached data as authority to write a receipt.
 function Get-PrPickupRecords {
-    param([string]$Root, [hashtable]$Inventory)
+    param([string]$Root, [hashtable]$Inventory, [switch]$Partial)
     $next = @{}
-    if ($script:pickupRoot -cne $Root) { $script:pickupCache = @{} }
+    if (!$Partial -and $script:pickupRoot -cne $Root) { $script:pickupCache = @{} }
     foreach ($id in $Inventory.Keys) {
         Assert-LtId $id
-        $prior = $script:pickupCache[$id]
+        $prior = if (!$Partial) { $script:pickupCache[$id] }
         if (!$prior -or $prior.stamp -cne $Inventory[$id]) {
             $path = Join-Path (Join-Path $Root 'records') "$id.json"
             $prior = @{stamp=$Inventory[$id]; text=[IO.File]::ReadAllText($path,[Text.UTF8Encoding]::new($false,$true))}
@@ -357,8 +387,11 @@ function Get-PrPickupRecords {
         if ($record.destination.machine -ieq 'OFFICEASSIST' -and
             $record.destination.project_room -in 'Email Monitor','Invoice Entry') { $record }
     }
-    $script:pickupCache = $next
-    $script:pickupRoot = $Root
+    # A narrow confirmation must neither trust nor evict the full snapshot.
+    if (!$Partial) {
+        $script:pickupCache = $next
+        $script:pickupRoot = $Root
+    }
 }
 
 Export-ModuleMember -Function Get-PrDeferredAttention, Get-PrWorkPlan, Set-PrWorkDeferral, Find-PrWorkReference, Test-PrClosedException, Get-PrWorkKeys, Get-PrOwnerWorkKeys, Get-PrPickupRecords, Test-PrPickupParent

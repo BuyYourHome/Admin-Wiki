@@ -65,23 +65,10 @@ function New-PrWorkerPickupIndex {
         $LastResult, [string]$PlannedAttemptId, [string]$ConfigHash, [string[]]$Excluded = @()
     )
     $rooms = Get-PrPickupRooms
-    $keys = [hashtable]::new([StringComparer]::Ordinal)
-    $index = @{byId=@{}; conflicts=@{}}
-    foreach ($item in $Records) {
-        $id = $item.message_id
-        if ($id -isnot [string] -or !$id.Trim() -or $index.byId.ContainsKey($id)) { throw 'UntrustedInventoryIdentity' }
-        if ($PlannedAttemptId -and $PlannedAttemptId -iin $item.attempts.attempt_id) { throw 'ReusedWorkerAttempt' }
-        $index.byId.Add($id,$item)
-        # Include former tasks and completed history. Owner keys preserve exact
-        # Outlook IDs and use separate keys for a callback and its parent.
-        if ($item.destination.machine -ine 'OFFICEASSIST' -or $item.destination.project_room -notin $rooms.Keys) { continue }
-        foreach ($key in (Get-PrPickupKeys $item)) {
-            $name = $item.destination.project_room.ToLowerInvariant() + '/' + $key
-            if (!$keys.ContainsKey($name)) { $keys.Add($name,$id) }
-            elseif ($keys[$name] -cne $id) {
-                $index.conflicts[$keys[$name]] = $true
-                $index.conflicts[$id] = $true
-            }
+    $index = New-PrPickupIndex $Records
+    if ($PlannedAttemptId) {
+        foreach ($item in $Records) {
+            if ($PlannedAttemptId -iin $item.attempts.attempt_id) { throw 'ReusedWorkerAttempt' }
         }
     }
     # The recipient reuses the identity and duplicate index after submission.
@@ -126,6 +113,7 @@ function New-PrWorkerPickupIndex {
         if ($row.phase -cne 'closed') {
             if (!$index.deferred.ContainsKey($row.destination_task_id)) { $index.deferred[$row.destination_task_id]='DestinationOutstanding' }
             $index.held += $row.message_id
+            if ($row.dispatch_id -and $row.dispatch_id -ine $row.message_id) { $index.held += $row.dispatch_id }
         } elseif ($row.outcome -ceq 'NotClaimed' -and $clean) { continue }
         $index.blocked[$row.message_id] = $true
         if ($row.dispatch_id) { $index.blocked[$row.dispatch_id] = $true }
@@ -139,12 +127,19 @@ function New-PrWorkerPickupIndex {
             throw 'ConflictingWorkerSubmission'
         }
         $index.blocked[$marker.message_id] = $true
+        if ($row.dispatch_id) { $index.blocked[$row.dispatch_id] = $true }
+        if ($marker.dispatch_id) { $index.blocked[$marker.dispatch_id] = $true }
     }
     if ($null -ne $LastResult) {
         if (!$LastResult.message_id -or !$LastResult.attempt_id -or $LastResult.attempt_id -ieq $PlannedAttemptId) {
             throw 'ConflictingPreviousResult'
         }
         $index.blocked[$LastResult.message_id] = $true
+        if ($LastResult.dispatch_id) { $index.blocked[$LastResult.dispatch_id] = $true }
+        $lastRow = $entries[$LastResult.attempt_id]
+        if ($lastRow -and $lastRow.message_id -ceq $LastResult.message_id -and $lastRow.dispatch_id) {
+            $index.blocked[$lastRow.dispatch_id] = $true
+        }
     }
     $index
 }

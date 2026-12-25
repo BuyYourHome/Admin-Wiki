@@ -195,6 +195,9 @@ try {
     Assert-Case ((Select-One @($one,$two)) -ceq $two.message_id) 'clean rejected claim does not imply submission'
     $proof.Markers=@([pscustomobject]@{attempt_id=$held.attempt_id;message_id=$held.message_id;arguments=@('queue','--thread',$ie.task_id,'--message','sample')})
     Assert-Case ((Select-One @($one,$two)) -ceq $one.message_id) 'prior permanent marker protects that message'
+    $alias = New-Delivery 'reused-alias' 4 'other-mail'
+    $alias.dispatch_id = $two.dispatch_id
+    Assert-Case ((Select-One @($one,$alias)) -ceq $one.message_id) 'a legacy marker protects the same dispatch under a new message ID'
     $proof.Markers=@()
     $proof.LastResult=$held
     Assert-Case ((Select-One @($one,$two)) -ceq $one.message_id) 'prior CLI result protects that message'

@@ -31,6 +31,30 @@ $ids = @(Get-PrEvidenceBlocks $journal $holds $markers $last)
 if ($ids.Count -ne 6 -or ($ids | Sort-Object) -join '/' -cne 'claim-evidence/first/prior/prior-marker/prior-result/second') {
     throw 'Wrong protected record set'
 }
+$prior = New-EvidenceRow 'prior' 'closed' 'Delivered'
+$prior.dispatch_id='delivery-alias'
+$legacy = New-EvidenceRow 'old-marker'
+$legacy.dispatch_id='marker-alias'
+$clean = New-EvidenceRow 'old-marker'
+$clean.attempt_id='other-plan'
+$clean.dispatch_id='clean-alias'
+$result = New-EvidenceRow 'old-result'
+$result.dispatch_id='result-alias'
+$proof = @(
+    [pscustomobject]@{message_id=$legacy.message_id; attempt_id=$legacy.attempt_id}
+    @{message_id='extra'; dispatch_id='extra-alias'}
+)
+$inputRows = @{entries=@($prior,$legacy,$clean,$result)}
+$legacyLast = @{message_id=$result.message_id; attempt_id=$result.attempt_id}
+$protected = @(Get-PrEvidenceBlocks $inputRows @() $proof $legacyLast)
+if (($protected | Sort-Object) -join '/' -cne 'delivery-alias/extra/extra-alias/marker-alias/old-marker/old-result/prior/result-alias') {
+    throw 'Wrong journal, marker or result alias exclusions'
+}
+$explicitLast = [pscustomobject]@{message_id='last'; dispatch_id='last-alias'}
+if ('last-alias' -notin @(Get-PrEvidenceBlocks $inputRows @() @() $explicitLast)) { throw 'Lost CLI dispatch identity' }
+Assert-Refusal { Get-PrEvidenceBlocks $inputRows @() $proof @{message_id='wrong';attempt_id=$legacy.attempt_id} } 'Conflicting submission evidence'
+Assert-Refusal { Get-PrEvidenceBlocks $inputRows @() @() @{message_id='last';dispatch_id=@('last-alias')} } 'Invalid submission evidence'
+'PASS legacy submission aliases and independent NotClaimed plans.'
 $journal.entries[4].submission_evidence=$false
 if ('claim-evidence' -notin @(Get-PrEvidenceBlocks $journal $holds $markers $last)) {
     throw 'Malformed submission evidence must remain protected'

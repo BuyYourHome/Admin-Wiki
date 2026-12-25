@@ -33,7 +33,7 @@ $plan
 
 1. If `next_for_review` is empty, leave every protected item alone. Include pending waits and already accepted work in the owner's review. Use `Get-ProjectRoomWork.ps1 -ProjectRoom $room` for previously accepted work. Exclude known waiting IDs there. An empty pickup list does not establish an empty backlog.
 2. Verify this exact route, message and dispatch IDs, immutable hash, authorization evidence, original source and current state. Review the actual email, packet or delivery request as allowed by the owner's skill. Check the same invoice, period, source, delivery ID, parent, related corrections and external effects in the existing logs. A decision requires the original authorized decision maker. Check the package's own hash separately. Stop for a business-wide hold. A transport hold never authorizes work on the held record or its dependencies.
-3. For a callback, read the parent by ID, check the request hash, final disposition and delivery evidence. For an outgoing email request, verify the complete saved package, attachments, sender, recipients and specific authority. An authorized intake can still require a separate business approval.
+3. For a callback, read the parent by ID, check the request hash, final disposition and delivery evidence. A verified callback may cite the original email. Set aside competing callbacks for the same parent or delivery and reconcile the evidence without repeating the send. For an outgoing email request, verify the complete saved package, attachments, sender, recipients and specific authority. An authorized intake can still require a separate business approval.
 4. If this item cannot be verified, leave it unaccepted. Preserve the reason, source and next action in the owner's existing operational records. Add the ID to `$excluded` and review again with that collection. Reuse the exclusions for acceptance. Surface an existing protected reference via `Get-ProjectRoomWork.ps1 -ProjectRoom $room -Reference <ref>` and the exact manager `Get` when needed. Never edit a queued item to clear a conflict.
 
 ## Accept one reviewed item
@@ -58,7 +58,9 @@ if (!$accepted.receipt -or $saved.state -cne 'Accepted' -or
     $saved.receipt.accepted_at_utc -ne $accepted.receipt.accepted_at_utc) { throw 'Reconcile the original receipt' }
 ```
 
-On a stale review, refresh before making a new decision. On a timeout, failed write, missing output or readback discrepancy, reconcile the exact original ID and prior effects before any continuation. Never repeat the write on uncertainty or fall back to ordinary `Accept`. A late notification for an accepted ID returns its existing status. Resume verified outstanding obligations without repeating work.
+If a later, independent request arrives during confirmation, finish the reviewed request first. Leave the new arrival queued for the next check. If the manager reports changed or missing history, a changed selection or a changed dependency before writing, refresh the review. Never transfer approval to a replacement item.
+
+On a timeout, failed write, missing output or readback discrepancy, reconcile the exact original ID and prior effects before any continuation. Never repeat the write on uncertainty or fall back to ordinary `Accept`. A late notification for an accepted ID returns its existing status. Resume verified outstanding obligations without repeating work.
 
 ## Finish or set aside
 
