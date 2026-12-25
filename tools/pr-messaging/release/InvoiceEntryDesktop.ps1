@@ -1,7 +1,44 @@
 # Development only. This file neither installs a hook nor reads a transcript.
-# A real provider must answer each call from the live host, including checks
-# within a command. Do not read a script argument or a cached JSON file here.
-function Read-IeHostEvidence { return $null }
+# The offline host supplies a private in-process link to one command. No
+# live provider is installed. Never take a binding from the shell or disk.
+function Get-IeHostChannel { return $null }
+
+function New-IeHostChannel {
+    # Keep PowerShell from enumerating the collection (which would block).
+    return ,([Collections.Concurrent.BlockingCollection[object]]::new(1))
+}
+
+function Read-IeHostEvidence {
+    $link = Get-IeHostChannel
+    if ($null -eq $link -or !$env:CODEX_TOOL_CALL_ID -or !$env:CODEX_THREAD_ID) { return $null }
+    # Every check needs its own answer. No previous reply survives a missed
+    # check. Do not put tool results, prompt text or record data on the link.
+    $reply = [Threading.Tasks.TaskCompletionSource[object]]::new()
+    $query = [pscustomobject]@{
+        thread=$env:CODEX_THREAD_ID; command=$env:CODEX_TOOL_CALL_ID; reply=$reply
+    }
+    try {
+        if ($link.IsAddingCompleted) { return $null }
+        if ($link.TryAdd($query) -and $reply.Task.Wait(2000)) { return $reply.Task.Result }
+        $null = $reply.TrySetCanceled()
+        $link.CompleteAdding()
+    } catch [InvalidOperationException] { return $null }
+    return $null
+}
+
+function Answer-IeHostQuery($State,$Link,[int]$WaitMilliseconds=0) {
+    # The host serializes this with Receive-IeHostEvent. Process revocations
+    # first. Never block the event loop waiting for a future request.
+    $query = $null
+    if (!$Link.TryTake([ref]$query,$WaitMilliseconds)) { return $false }
+    $view = $null
+    if (!$Link.IsAddingCompleted -and $query.thread -ceq $State.thread) {
+        $view = Get-IeHostObservation $State $query.command
+    }
+    if ($null -eq $view) { $Link.CompleteAdding() }
+    if (!$query.reply.TrySetResult($view)) { $Link.CompleteAdding() }
+    return $true
+}
 
 function Read-IeDesktopTurn {
     $observation = Read-IeHostEvidence
@@ -48,6 +85,66 @@ function Assert-IeRoomRow($Row,[string]$Thread) {
     }
 }
 
+function Read-IeHeartbeat($Item) {
+    # Only the host's named initiating item has this format. A matching tag
+    # in a prompt, later tool response or an instruction block has no authority.
+    if ($Item.PSObject.Properties.Name -cnotcontains 'name' -or
+        $Item.PSObject.Properties.Name -cnotcontains 'namespace' -or
+        $Item.name -isnot [string] -or $Item.name -cne 'automation_run' -or
+        $Item.namespace -isnot [string] -or $Item.namespace -cne 'agent' -or
+        $Item.type -iin 'userMessage','agentMessage' -or $Item.output -isnot [pscustomobject] -or
+        $Item.PSObject.Properties.Name -cnotcontains 'output' -or
+        $Item.output.PSObject.Properties.Name -cnotcontains 'text' -or
+        $Item.output.text -isnot [string] -or !$Item.output.text -or $Item.output.text.Length -gt 20000 -or
+        $Item.outputTruncated -or $Item.output.truncated -or $Item.output.textTruncated -or $Item.truncated) {
+        throw 'Incomplete heartbeat event'
+    }
+    # Accept sibling metadata elements or one automation_run wrapper. Never
+    # resolve external content or return raw parser errors to the caller.
+    $settings = [Xml.XmlReaderSettings]::new()
+    $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $settings.MaxCharactersInDocument = 20100
+    $settings.IgnoreWhitespace = $true
+    $source = [IO.StringReader]::new('<root>' + $Item.output.text + '</root>')
+    $reader = $null
+    try {
+        $reader = [Xml.XmlReader]::Create($source,$settings)
+        $doc = [Xml.XmlDocument]::new()
+        $doc.XmlResolver = $null
+        $doc.Load($reader)
+        $root = $doc.DocumentElement
+        $wrapper = $root.SelectNodes('.//*[local-name()="automation_run"]')
+        if ($wrapper.Count) {
+            if ($wrapper.Count -ne 1 -or $root.psbase.ChildNodes.Count -ne 1 -or
+                $wrapper[0].psbase.ParentNode -ne $root -or $wrapper[0].psbase.NamespaceURI -or
+                $wrapper[0].psbase.HasAttributes) { throw 'Unexpected wrapper' }
+            $root = $wrapper[0]
+        }
+        if ($root.SelectNodes('./node()[not(self::*)]').Count) { throw 'Mixed envelope' }
+        $values = @{}
+        foreach ($key in 'automation_id','current_time_iso') {
+            $nodes = $root.SelectNodes(".//*[local-name()='$key']")
+            if (!$nodes.Count -and $key -ceq 'current_time_iso') { continue }
+            if ($nodes.Count -ne 1 -or $nodes[0].psbase.ParentNode -ne $root -or
+                $nodes[0].psbase.NamespaceURI -or $nodes[0].psbase.HasAttributes -or
+                $nodes[0].psbase.ChildNodes.Count -ne 1 -or
+                $nodes[0].psbase.FirstChild.NodeType -ne [Xml.XmlNodeType]::Text) { throw 'Invalid field' }
+            $values[$key]=$nodes[0].psbase.InnerText
+        }
+        if ($values.automation_id -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\z') { throw 'Invalid schedule' }
+    } catch { throw 'Invalid heartbeat envelope' }
+    finally {
+        if ($reader) { $reader.Dispose() }
+        $source.Dispose()
+    }
+    if ($null -ne $values.current_time_iso) {
+        try { $null = ConvertFrom-IeInvocationTime $values.current_time_iso }
+        catch { throw 'Expected an offset-qualified event time' }
+    }
+    [pscustomobject]$values
+}
+
 function ConvertTo-IeTurnObservation($Evidence) {
     $thread = (Get-PrPickupRooms)['Invoice Entry']
     $call = $evidence.command
@@ -85,7 +182,7 @@ function ConvertTo-IeTurnObservation($Evidence) {
         $q = $read.tool_input
         if (!$calls.Add($read.tool_use_id) -or $q.threadId -isnot [string] -or $q.threadId -cne $thread -or
             $q.hostId -isnot [string] -or $q.hostId -cne 'local' -or $null -ne $q.cursor -or
-            $q.includeOutputs -isnot [bool] -or $q.includeOutputs) { throw 'Unexpected Desktop read' }
+            $q.includeOutputs -isnot [bool]) { throw 'Unexpected Desktop read' }
         $page = Read-IeToolResult $read
         if ($firstPage) {
             if ($null -ne $q.itemCursor -or ($q.turnLimit -isnot [int] -and $q.turnLimit -isnot [long]) -or
@@ -111,10 +208,17 @@ function ConvertTo-IeTurnObservation($Evidence) {
             $part = $page
         }
         if ($part.items -isnot [array] -or !$part.items.Count) { throw 'Missing turn items' }
+        # When output is necessary, restrict it to the one initiating item.
+        if ($q.includeOutputs -and (($q.itemLimit -isnot [int] -and $q.itemLimit -isnot [long]) -or
+            $q.itemLimit -ne 1 -or $part.items.Count -ne 1 -or
+            $null -ne $part.nextItemCursor -or $part.items[0].name -cne 'automation_run' -or
+            $part.items[0].namespace -cne 'agent')) { throw 'Unexpected Desktop output' }
         foreach ($item in $part.items) {
+            $namedHeartbeat = $item.name -ceq 'automation_run' -and $item.namespace -ceq 'agent'
             if ($item.id -isnot [string] -or !$item.id -or !$ids.Add($item.id) -or
-                $item.type -isnot [string] -or !$item.type) { throw 'Invalid or repeated turn item' }
-            if ($item.type -cin 'userMessage','automation_run') {
+                (($item.type -isnot [string] -or !$item.type) -and
+                 (!$namedHeartbeat -or $null -ne $item.type))) { throw 'Invalid or repeated turn item' }
+            if ($item.type -cin 'userMessage','automation_run' -or $item.name -ieq 'automation_run') {
                 if ($null -ne $initiator) { throw 'Ambiguous initiating event' }
                 $initiator = $item
             }
@@ -127,19 +231,25 @@ function ConvertTo-IeTurnObservation($Evidence) {
     if ($null -ne $cursor -or !$initiator -or $initiator.id -cne $part.items[0].id) {
         throw 'Incomplete initiating event'
     }
-    # Proposed automation shape only. Never parse prompt text as event fields.
+    $eventType='userMessage'
+    $metadata=$null
     if ($initiator.type -ceq 'userMessage') {
-        if ($initiator.content -isnot [array] -or !$initiator.content.Count) { throw 'Missing direct event' }
+        if ($initiator.content -isnot [array] -or !$initiator.content.Count -or
+            $null -ne $initiator.name -or $null -ne $initiator.namespace -or $null -ne $initiator.output -or
+            $null -ne $initiator.automation_id -or $null -ne $initiator.current_time_iso -or
+            $null -ne $initiator.due_utc) { throw 'Ambiguous direct turn' }
         foreach ($entry in $initiator.content) {
             if ($entry.type -isnot [string] -or $entry.type -cne 'text') { throw 'Ambiguous direct turn' }
         }
-    }
-    foreach ($value in $initiator.automation_id,$initiator.current_time_iso,$initiator.due_utc) {
-        if ($null -ne $value -and $value -isnot [string]) { throw 'Invalid initiating event metadata' }
+    } else {
+        if ($null -ne $initiator.automation_id -or $null -ne $initiator.current_time_iso -or
+            $null -ne $initiator.due_utc) { throw 'Invalid initiating event metadata' }
+        $metadata=Read-IeHeartbeat $initiator
+        $eventType='automation_run'
     }
     [pscustomobject]@{
-        command_id=$call.tool_use_id;thread=$thread;turn=$turn;project=$project;status='inProgress';event=$initiator.type
-        automation_id=$initiator.automation_id;current_time_iso=$initiator.current_time_iso;due_utc=$initiator.due_utc
+        command_id=$call.tool_use_id;thread=$thread;turn=$turn;project=$project;status='inProgress';event=$eventType
+        automation_id=$metadata.automation_id;current_time_iso=$metadata.current_time_iso;due_utc=$null
     }
 }
 

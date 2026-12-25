@@ -27,7 +27,7 @@ Check for Email Monitor work in this existing Invoice Entry chat only. This sche
 
 Before queue access, verify OFFICEASSIST, non-elevated OfficeAssist\OfficeAssistLogin, Wiki Files at C:\Codex\Wiki Files and the actual Invoice Entry thread 01a03956-fa4f-77c1-9ab7-f709e5f1174e. Honor Wes's pauses, read-only limits and direct work. Skip if another turn is working, an action is still executing or the check starts outside 7:45 AM through the 11:00 PM minute Eastern. Never interrupt, stack runs or replay missed checks. Stop and report any identity or access mismatch.
 
-Require the approved InvoiceEntryOwner.ps1 integration before queue access. Invoke-IeOwner must verify the host's automation_run event, current active turn, project, thread, separately approved automation ID and original event timestamp current_time_iso with a UTC offset. Never infer these from instructions, a due time, the current clock or a previous turn. Stop if unavailable. Never switch to Direct or bypass the guard.
+Require the approved InvoiceEntryOwner.ps1 integration before queue access. Invoke-IeOwner must verify the current active turn, project, thread and command. Only the host's initiating agent event named automation_run can supply automation_id and current_time_iso through XML in output.text. Require a match to the separately approved schedule ID and a timestamp with a UTC offset. Never infer these from instructions, a due time, the current clock or a previous turn. Stop if unavailable. Never switch to Direct or bypass the guard.
 
 Use InvocationWindow. The event fixes one Eastern quarter hour. Start at most one fresh review in its first five minutes. For the 11 PM window, start before 11:01 PM Eastern. Skip stale or duplicate turns without catching up. Busy, Yielded, RelatedWork or SkipSlot ends this check. After admission, respect the window end and finish any action already underway to a safe checkpoint.
 
@@ -60,7 +60,7 @@ OFFICEASSIST reported that the existing Invoice Entry chat ran the 3:52 PM EST d
 
 ## Heartbeat evidence and timing choice
 
-OFFICEASSIST reviewed the deleted diagnostic through supported Desktop metadata on December 24. The initiating event distinguishes `userMessage` from `automation_run`. The current turn ID and status are available through `read_thread`, the thread's project through `list_threads`, and the automation ID separately from instructions. The diagnostic was due at 3:52:00 PM EST and invoked at 3:52:20.008 PM EST. The event exposed `current_time_iso`. No independent original occurrence timestamp was found. The prompt and configured recurrence cannot establish which occurrence fired.
+OFFICEASSIST reviewed the deleted diagnostic through supported Desktop metadata. The initiating item distinguishes `userMessage` from the scheduled `agent` event named `automation_run`. The current turn ID and status are available through `read_thread` and the thread's project through `list_threads`. The [reported event format](#officeassist-heartbeat-format) exposes the actual invocation time. The prompt and configured recurrence cannot establish which original occurrence fired.
 
 **Approved for development.** `InvocationWindow` is the only scheduled entry rule. The event's actual invocation fixes one Eastern quarter hour. Under the local lock, check both the event time and the current time before reserving a new review. Both must fall inside the first five minutes of that same window, or the first minute at 11 PM. Skip missing, future, stale or duplicate observations. A due time alone cannot authorize entry.
 
@@ -75,9 +75,9 @@ A delayed heartbeat first invoked at 8:02 can use the 8:00 opportunity even if i
 The WVE development chat confirmed a local active room, project ID, newest in-progress turn, direct `userMessage` and continuation pages keyed by thread and turn. A completed command's item ID matched its local tool-call ID. A running command could not be confirmed the same way. Do not use command history for authorization. No OFFICEASSIST hook or automation was installed.
 
 1. **Host requirement.** A trusted provider must associate the actual local tool results with the exact command in the same session and active turn. The development reader expects `PostToolUse` for the two Desktop tools and `PreToolUse` for the command. Verify these event names, field locations and call ID correlation on OFFICEASSIST before binding them. Revoke the observation on interruption, completion or a change of turn. Never use a prompt, pasted JSON, a user-writable cache or an environment variable alone as authority. Keep the provider unavailable until this is established.
-2. **Room and turn.** Check unarchived local Codex history for the exact active Invoice Entry room in Wiki Files. Request the newest turn only, without tool outputs. Follow its item cursors to the first item. Reject gaps, mixed turns, duplicate items and multiple initiators. The development fixture represents a scheduled start as a first item of type `automation_run` with separate `automation_id` and `current_time_iso` fields. That exact layout is unverified on OFFICEASSIST. Do not extract authority from message text.
+2. **Room and turn.** Check unarchived local Codex history for the exact active Invoice Entry room in Wiki Files. Request the newest turn only. Follow its item cursors to the first item. Keep ordinary tool outputs off. If the initiating output is needed, limit output to a single item on the earliest page. Reject any unrelated output request, gap, mixed turn, duplicate item or ambiguous initiator. Read the event metadata only from the verified starting item.
 3. **Before effects.** The owner rechecks the origin after selection, before acceptance, before starting processing and before returning authority to proceed. A changed turn stops work. After a receipt, retain the original receipt and ownership for reconciliation. The provider must supply a current observation each time. Rechecking an unchanged cached result cannot establish that the turn is still active.
-4. **Remaining evidence.** Confirm the scheduled item layout from the completed OFFICEASSIST diagnostic. A historical event cannot authorize pickup or establish command-time freshness. Do not repeat the scheduled read, install a hook, open a worker connection or register a schedule under development approval.
+4. **Remaining evidence.** The historical fields are known. The open issue is whether the host can deliver trustworthy current events and revocations to the running helper. Do not repeat the scheduled read, install a hook, open a worker connection or register a schedule under development approval.
 
 ### Command lifetime in development
 
@@ -85,11 +85,21 @@ The in-memory collector in [InvoiceEntryDesktop.ps1](InvoiceEntryDesktop.ps1) ac
 
 A matching command completion clears that observation. Another command in the same turn needs fresh results and distinct call IDs. An interrupt, stop, session end, changed turn, conflicting command or malformed event closes the collector. An interrupted action still requires reconciliation under the existing owner rules. Clearing the observation never clears an owner lock or receipt.
 
-The offline fixture supplies the event stream. For live use, the host must independently verify the current turn, restrict collection to the reviewed command, serialize delivery and lookups, and revoke access on termination or loss of the connection. Discard incomplete state on disconnection. Never recreate a stopped turn from history. The development helper has no live event source.
+The offline test runs the command and simulated host in separate PowerShell runspaces in the same process. The helper asks for a fresh response at each check over a private in-memory channel for that command. In this test a missing reply closes the channel after two seconds. Interruption, disconnect and silence each stop the helper before acceptance. The timeout is a development choice. It does not apply to manager calls or invoice processing.
 
-### OFFICEASSIST metadata request
+The host must independently verify the current turn, restrict collection to the reviewed command, process revocations before queries, and close the channel on command termination or connection loss. Discard incomplete state on disconnection. Never recreate a stopped turn from history. The in-process test does not establish that a separate Desktop process can deliver those events. The live provider remains unbound.
 
-Use the existing Invoice Entry chat on OFFICEASSIST for this read-only check. Inspect only the initiating item of completed diagnostic turn `01a2a9d3-7fae-74a2-bd6a-52a453865755` using supported Desktop metadata. Report the item type and exact field paths and types for `automation_run`, `automation_id` and `current_time_iso`. Indicate whether each is structured or appears only in text, and whether the timestamp has a UTC offset. Mark unavailable fields unknown. Return no message content or identifying values. Skip normal startup. No new run, queue access, business actions, writes, hooks or schedule changes.
+### OFFICEASSIST heartbeat format
+
+The completed December 24 diagnostic was due at 3:52:00 PM EST. Its invocation was `2026-12-24T20:52:20.008Z`, or 3:52:20.008 PM EST. The reported position `$.turns[1].items[0]` identifies that historical sample only. For a new command locate the beginning of the verified current turn.
+
+| Location within the initiating item | Use |
+| --- | --- |
+| `namespace` and `name` | Require the JSON strings `agent` and `automation_run` respectively. |
+| `output.text` | Read the XML elements `automation_id` and `current_time_iso` inside this JSON string. Verify the ID independently and preserve the timestamp offset and fractional seconds. |
+
+The report did not include a complete XML envelope. The synthetic fixture covers sibling elements and one enclosing `automation_run` element. Reject duplicate, misplaced, truncated or malformed fields. An absent time skips admission. Never scan user messages or instructions for these tags. The deleted diagnostic's ID cannot authorize recurring pickup.
+
 
 ## Protecting direct and scheduled work
 
@@ -103,7 +113,7 @@ On December 24, OFFICEASSIST confirmed that `officeassist-morning-email-summary-
 
 ### Development implementation
 
-[InvoiceEntryOwner.ps1](InvoiceEntryOwner.ps1) uses the Desktop reader and [InvoiceEntryGuard.ps1](InvoiceEntryGuard.ps1) for both entry paths. The live skill does not call them. Only the offline fixture supplies simulated host evidence and a schedule binding. In development `Read-IeHostEvidence` returns no observation and `Get-IeScheduleBinding` has no approved automation ID. A normal invocation stops before queue access or state creation.
+[InvoiceEntryOwner.ps1](InvoiceEntryOwner.ps1) uses the Desktop reader and [InvoiceEntryGuard.ps1](InvoiceEntryGuard.ps1) for both entry paths. The live skill does not call them. Only the offline fixture supplies simulated host evidence and a schedule binding. By default `Get-IeHostChannel` is unbound and `Get-IeScheduleBinding` has no approved automation ID. A normal invocation stops before queue access or state creation.
 
 1. Require [verified turn identity and timing](#heartbeat-evidence-and-timing-choice) for each operation. Only the host's current `automation_run` event can open a scheduled review. Only a verified `userMessage` can use the direct path. Preserve the owner's existing normal procedure during development.
 2. During an approved installation only, prepare one protected directory at `C:\Users\OfficeAssistLogin\AppData\Local\BuyYourHome\PRMessaging\InvoiceEntry`. Initialize it once. Development schema 2 uses a window start and a digest of the last admitted scheduled turn. It rejects the earlier development schema. No production migration has occurred. Check the path, account, permissions and links. Never reset missing or damaged state. Reconcile interrupted ownership before release. An old token cannot authorize a new turn.

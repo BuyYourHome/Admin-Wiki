@@ -157,9 +157,16 @@ try {
         $listed = $room + @{projectId=$f.project;status='active'}
         $readArgs = @{hostId='local';threadId=$f.thread;includeOutputs=$false;includeTurns=$true;turnLimit=1}
         $listArgs = @{hostId='local';mode='history';source='codex';archived=$false}
-        $initial = @{
-            id='trigger';type=$f.event;automation_id=$f.automation_id;current_time_iso=$f.current_time_iso
-            due_utc=$f.due_utc;content=@(@{type='text';text='untrusted fixture text'})
+        if ($f.event -ceq 'automation_run') {
+            $fields = "<automation_id>$($f.automation_id)</automation_id>"
+            if ($null -ne $f.current_time_iso) { $fields += "<current_time_iso>$($f.current_time_iso)</current_time_iso>" }
+            $initial = @{
+                id='trigger';type='toolCall';namespace='agent';name='automation_run'
+                output=@{text="<automation_run>$fields<instructions>untrusted fixture text</instructions></automation_run>"}
+            }
+        } else {
+            $initial = @{id='trigger';type=$f.event;content=@(@{type='text';text='untrusted fixture text'})}
+            if ($f.automation_id) { $initial.automation_id=$f.automation_id }
         }
         $part = @{id=$f.turn;status=$f.status;items=@($initial,@{id='other';type='reasoning'})}
         $result = @{
@@ -173,11 +180,29 @@ try {
             'wrong-command' { $command.tool_use_id='old-command' }
             'wrong-turn' { $part.id=[guid]::NewGuid().ToString() }
             'nested-time' { $initial.current_time_iso=@{text='untrusted fixture text'} }
+            'wrong-namespace' { $initial.namespace='other' }
+            'wrong-name' { $initial.name='other' }
+            'message-with-tags' { $initial.type='agentMessage' }
+            'user-with-tags' { $initial.type='userMessage' }
+            'due-property' { $initial.due_utc='2026-12-24T20:45:00Z' }
+            'missing-body' { $initial.output=$null }
+            'truncated' { $initial.output.truncated=$true }
+            'flat' { $initial.Remove('type'); $initial.output.text=$fields }
+            'bad-xml' { $initial.output.text='<automation_run>private fixture detail' }
+            'doctype' { $initial.output.text='<!DOCTYPE test>'+$fields }
+            'dup-id' { $initial.output.text=$fields+'<automation_id>offline-ie</automation_id>' }
+            'dup-time' { $initial.output.text=$fields+'<current_time_iso>2027-01-04T15:30:00Z</current_time_iso>' }
+            'prompt-tag' { $initial.output.text="<instructions>$fields</instructions>" }
+            'mixed-time' { $initial.output.text=$fields+'<instructions><current_time_iso>ignore</current_time_iso></instructions>' }
+            'wrong-wrapper' { $initial.output.text="<userMessage>$fields</userMessage>" }
+            'namespaced' { $initial.output.text='<automation_id xmlns="example">offline-ie</automation_id>' }
+            'legacy' { $part.items[0]=@{id='trigger';type='automation_run';automation_id='offline-ie'} }
+            'extra-output' { $readArgs.includeOutputs=$true }
+            'misplaced' { $part.items=@($part.items[1],$initial) }
             'wrong-project' { $listed.projectId=[guid]::NewGuid().ToString() }
             'two-events' { $part.items+=@{id='second';type='userMessage'} }
             'text-only' {
-                $initial.type='agentMessage'
-                $initial.content[0].text='{"type":"automation_run","automation_id":"offline-ie"}'
+                $part.items[0]=@{id='trigger';type='agentMessage';content=@(@{type='text';text=$initial.output.text})}
             }
             'paged' { $part.items=@($part.items[1]); $part.nextItemCursor='earlier' }
             'gap' { $part.nextItemCursor='missing' }
@@ -189,7 +214,9 @@ try {
         if ($script:inject -cin 'paged','wrong-page') {
             $previous = @{threadId=$f.thread;turnId=$f.turn;items=@($initial);nextItemCursor=$null}
             if ($script:inject -ceq 'wrong-page') { $previous.turnId='other' }
-            $tail = @(New-IeTestHook mcp__codex_app__read_thread 'previous' ($readArgs+@{itemCursor='earlier'}) $previous)
+            $olderArgs=$readArgs+@{itemCursor='earlier';itemLimit=1}
+            $olderArgs.includeOutputs=$true
+            $tail = @(New-IeTestHook mcp__codex_app__read_thread 'previous' $olderArgs $previous)
         }
         [pscustomobject]@{command=$command;listing=$list;reads=(@($read)+$tail)}
     }
@@ -260,9 +287,77 @@ try {
         & $manager @localQueue -Action $Action @Arguments -ActorProjectRoom $ie -ActorTaskId $rooms[$ie] | ConvertFrom-Json
     }
     $script:originFixture = $timer
+    # The deleted diagnostic supplies a timestamp and field paths only.
+    # An active synthetic turn checks the projection, never replay the old turn.
+    $timer.current_time_iso='2026-12-24T20:52:20.008Z'
+    $timer.automation_id='9634fdf9-5f18-4e79-9156-a5f2f5531b97'
+    $observed=Read-IeDesktopTurn
+    Assert-Case ($observed.event -ceq 'automation_run' -and $observed.automation_id -ceq $timer.automation_id -and
+        $observed.current_time_iso -ceq $timer.current_time_iso -and
+        (ConvertFrom-IeInvocationTime $observed.current_time_iso).Millisecond -eq 8) 'OFFICEASSIST field paths and UTC milliseconds'
+    Assert-Stopped { Invoke-IeOwner Review } 'Unbound or unexpected'
+    $timer.automation_id='offline-ie'
+    $script:inject='flat'
+    $parsed=Get-IeTurnOrigin
+    Assert-Case ($parsed.slot_utc -ceq '2026-12-24T20:45:00Z') 'actual timestamp selects the original quarter, not an index'
+    $script:clock=$parsed.invoked
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot') 'diagnostic time outside first five minutes'
+    # Exercise the live-in-memory read path in a second runspace. Interrupt
+    # AFTER a successful recheck and BEFORE the next acceptance check. Also
+    # verify that a host which goes silent cannot leave a usable reply.
+    $timer.current_time_iso='2027-01-04T15:30:01.008Z'
+    $script:inject='paged'
+    foreach ($failure in 'interrupt','disconnect','silent') {
+        $state=Start-IeTestCommand (New-IeFixtureEvents)
+        $link=New-IeHostChannel
+        $worker=[PowerShell]::Create()
+        try {
+            $null=$worker.AddScript({
+                param($channel,$root)
+                $ErrorActionPreference='Stop'
+                . "$root\release\InvoiceEntryOwner.ps1"
+                function Get-IeHostChannel { return ,$channel }
+                function Get-IeScheduleBinding { [pscustomobject]@{automation_id='offline-ie';timing='InvocationWindow'} }
+                function Invoke-IeManager { throw 'Unexpected manager call' }
+                $origin=Get-IeTurnOrigin
+                if ($origin.mode -cne 'Scheduled' -or $origin.invoked.Millisecond -ne 8) { throw 'Incorrect origin' }
+                Assert-IeCurrentOrigin $origin
+                $item=[pscustomobject]@{kind='Queued';binding=@{MessageId='local-only'}}
+                try { Start-IeReviewedItem $item $origin }
+                catch {
+                    if ($_.Exception.Message -notlike 'Unverified Invoice Entry turn*') { throw }
+                    if ($null -ne (Read-IeDesktopTurn)) { throw 'Stale observation' }
+                    return 'Stopped before acceptance'
+                }
+                throw 'Missed revocation'
+            }).AddArgument($link).AddArgument($toolRoot)
+            $pending=$worker.BeginInvoke()
+            Assert-Case (Answer-IeHostQuery $state $link 5000) 'initial query'
+            Assert-Case (Answer-IeHostQuery $state $link 5000) 'fresh recheck'
+            if ($failure -ceq 'interrupt') {
+                Receive-IeHostEvent $state ([pscustomobject]@{
+                    session_id=$timer.thread;turn_id=$timer.turn;hook_event_name='Interrupt'
+                })
+                Assert-Case (Answer-IeHostQuery $state $link 5000) 'revoked query'
+            } elseif ($failure -ceq 'disconnect') { $link.CompleteAdding() }
+            $result=$worker.EndInvoke($pending)
+            Assert-Case (!$worker.Streams.Error.Count -and $result.Count -eq 1 -and
+                $result[0] -ceq 'Stopped before acceptance' -and $link.IsAddingCompleted) "command lost host on $failure"
+        } finally {
+            $link.CompleteAdding()
+            $worker.Dispose()
+            $link.Dispose()
+        }
+    }
     foreach ($fault in @{
         'wrong-command'='Wrong owner command'; 'wrong-turn'='Unverified Invoice Entry turn'
         'nested-time'='Invalid initiating event metadata'
+        'wrong-namespace'='Incomplete heartbeat event'; 'wrong-name'='Incomplete initiating event'
+        'message-with-tags'='Incomplete heartbeat event'; 'user-with-tags'='Ambiguous direct turn'
+        'due-property'='Invalid initiating event metadata'
+        'missing-body'='Incomplete heartbeat event'; 'truncated'='Incomplete heartbeat event'
+        'legacy'='Invalid initiating event metadata'; 'extra-output'='Unexpected Desktop output'
+        'misplaced'='Incomplete initiating event'
         'remote'='Wrong Desktop room'; 'wrong-project'='Wrong Desktop project'
         'two-events'='Ambiguous initiating event'; 'text-only'='Incomplete initiating event'
         'gap'='Incomplete initiating event'; 'wrong-page'='Wrong turn page'; 'read-error'='Incomplete Desktop result'
@@ -270,6 +365,11 @@ try {
         $script:inject=$fault.Key
         Assert-Stopped { Invoke-IeOwner Review } $fault.Value
     }
+    foreach ($badXml in 'bad-xml','doctype','dup-id','dup-time','prompt-tag','mixed-time','wrong-wrapper','namespaced') {
+        $script:inject=$badXml
+        Assert-Stopped { Invoke-IeOwner Review } '^Invalid heartbeat envelope$'
+    }
+    $timer.current_time_iso=$null
     $script:inject=''
     Assert-Case (!$fixtureReads -and !$fixtureAccepts -and !$fixtureStarts) 'invalid host evidence refused before queue access'
 
@@ -417,11 +517,9 @@ try {
     $count = $fixtureReads
     $timer.turn = [guid]::NewGuid().ToString()
     $script:clock = [DateTimeOffset]'2027-01-04T16:46:00Z'
-    $timer.due_utc = '2027-01-04T16:45:00Z'
     $timer.current_time_iso = $null
-    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $count -eq $fixtureReads) 'due time alone never admits a scheduled session'
+    Assert-Case ((Invoke-IeOwner Review).status -ceq 'SkipSlot' -and $count -eq $fixtureReads) 'no admission from clock without invocation'
     $timer.current_time_iso = '2027-01-04T11:45:20.008-05:00'
-    $timer.due_utc = $null
     $policyFixture.timing='OriginalDue'
     Assert-Stopped { Invoke-IeOwner Review } 'Unbound or unexpected'
     $policyFixture.timing='InvocationWindow'
@@ -436,9 +534,6 @@ try {
     $timer.automation_id = $policyFixture.automation_id = '9634fdf9-5f18-4e79-9156-a5f2f5531b97'
     Assert-Stopped { Invoke-IeOwner Review } 'Unbound or unexpected'
     $timer.automation_id = $policyFixture.automation_id = 'offline-ie'
-    $timer.due_utc = '2027-01-04T16:30:00Z'
-    Assert-Stopped { Invoke-IeOwner Review } 'Conflicting occurrence evidence'
-    $timer.due_utc = $null
     $timer.current_time_iso = '2027-01-04T16:45:20'
     Assert-Stopped { Invoke-IeOwner Review } 'offset-qualified'
     foreach ($stamp in $null,'2027-01-04T16:47:00Z','2027-01-04T16:30:01Z') {
