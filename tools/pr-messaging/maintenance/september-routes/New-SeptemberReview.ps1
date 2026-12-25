@@ -24,6 +24,21 @@ $integrity=Add-ReviewHook $integrity 'function Test-PrRetiredNotice($Id,$Dispatc
 $integrity=Add-ReviewHook $integrity '    try{[void][DateTimeOffset]::Parse($c.closed_at_utc)}catch{return $false}' "    if(`$c.disposition -ceq 'SeptemberRouteSuperseded'){return Test-PrSeptemberClosure `$Record}"
 $integrity+="`n"+[IO.File]::ReadAllText("$PSScriptRoot/SeptemberRoutes.ps1")
 $claim=Add-ReviewHook $claim 'foreach ($record in $candidates) {' '    if(Test-PrSeptemberIdentity $record.message_id $record.dispatch_id){$skipCounts.administrative_closure++;continue}'
+$manager=$manager.Replace('"AdministrativeRetireSyntheticPair",','"AdministrativeRetireSeptemberRoute", "AdministrativeRetireSyntheticPair",')
+$entry=@'
+if ($Action -eq 'AdministrativeRetireSeptemberRoute') {
+    . "$PSScriptRoot/low-token/Common.ps1"
+    . "$PSScriptRoot/RecipientPickup.ps1"
+    . "$PSScriptRoot/RecipientEvidence.ps1"
+    . "$PSScriptRoot/SeptemberTransaction.ps1"
+    . "$PSScriptRoot/SeptemberManager.ps1"
+    Invoke-PrSeptemberRetirement | ConvertTo-Json -Depth 6 -Compress
+    return
+}
+'@
+$anchor='if ($Action -in ''ReviewPickup'',''AcceptPickup'') {'
+if ($manager.Split($anchor,[StringSplitOptions]::None).Count -ne 2) { throw 'September manager anchor mismatch' }
+$manager=$manager.Replace($anchor,$entry+"`n"+$anchor)
 $folder=[IO.Directory]::CreateTempSubdirectory('SeptemberReview-').FullName
 $null=[IO.Directory]::CreateDirectory("$folder/low-token")
 $files=@{
@@ -32,6 +47,9 @@ $files=@{
     'Claim-ProjectRoomDispatch.ps1'=$claim
     'low-token/Common.ps1'=[IO.File]::ReadAllText("$source/low-token/Common.ps1")
     'RecipientPickup.ps1'=[IO.File]::ReadAllText("$source/RecipientPickup.ps1")
+    'RecipientEvidence.ps1'=[IO.File]::ReadAllText("$source/RecipientEvidence.ps1")
+    'SeptemberTransaction.ps1'=[IO.File]::ReadAllText("$PSScriptRoot/SeptemberTransaction.ps1")
+    'SeptemberManager.ps1'=[IO.File]::ReadAllText("$PSScriptRoot/SeptemberManager.ps1")
 }
 foreach($name in $files.Keys){
     $err=$null
