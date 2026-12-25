@@ -25,6 +25,17 @@ function Get-PrReviewedNotification($Rows,$Local) {
     Get-PrNotifiedPickupReview -Records $Rows -Excluded $excluded @inputs
 }
 
+function Get-PrNotificationPlan($Rows,$Local,$Transport) {
+    $matches = @($Rows | Where-Object message_id -CEQ $MessageId)
+    if ($matches.Count -ne 1) { throw 'Missing or duplicate notification' }
+    Assert-PrNotificationRoute $matches[0]
+    $plan = Get-PrReviewedNotification $Rows $Local
+    if ($plan.status -ceq 'SubmissionConfirmed') {
+        $plan | Add-Member evidence (Get-LtVersion @($Transport,$Local.Digest,@($BlockingMessageId)))
+    }
+    $plan
+}
+
 function Confirm-PrNotifiedPickup($Local,$Plan,$Inventory,$Transport) {
     # Run only under both locks, local first then central. The local worker
     # retains its journal until its next recovery pass sees the receipt.
@@ -114,15 +125,16 @@ function Invoke-PrNotifiedPickup {
     $local = Get-PrNotifiedEvidence -MessageId $MessageId -AttemptId $AttemptId -RetainLock:$write
     try {
         $transport = Read-PrNotificationOwner
+        if (!$write) {
+            return Read-PrPickupView {
+                param($records)
+                Get-PrNotificationPlan $records $local $transport
+            }
+        }
         $inventory = Read-PrPickupInventory
         $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
-        $matches = @($rows | Where-Object message_id -CEQ $MessageId)
-        if ($matches.Count -ne 1) { throw 'Missing or duplicate notification' }
-        Assert-PrNotificationRoute $matches[0]
-        $plan = Get-PrReviewedNotification $rows $local
+        $plan = Get-PrNotificationPlan $rows $local $transport
         if ($plan.status -cne 'SubmissionConfirmed') { return $plan }
-        $plan | Add-Member evidence (Get-LtVersion @($transport,$local.Digest,@($BlockingMessageId)))
-        if (!$write) { Assert-PrPickupInventory $inventory; return $plan }
         Invoke-WithQueueLock { Confirm-PrNotifiedPickup $local $plan $inventory $transport }
     } finally { if ($local.Lock) { $local.Lock.Dispose() } }
 }

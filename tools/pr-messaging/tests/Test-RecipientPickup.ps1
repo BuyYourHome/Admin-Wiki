@@ -54,9 +54,20 @@ function New-Request($Id,$Mail,$Source=$em,$Type='request',$Parent=$null) {
     & $manager @argsForMessage -Action Send | ConvertFrom-Json
 }
 function Read-Plan($Room=$ie,[string[]]$Blocked=@()) {
-    $inventory = Read-PrPickupInventory
-    $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
-    Get-PrPickupPlan $rows $Room $evidence $Blocked
+    Read-PrPickupView {
+        param($records)
+        Get-PrPickupPlan $records $Room $evidence $Blocked
+    }
+}
+function Read-DuringChange($First,$Second,$Last=$Second,$Room=$ie) {
+    # Only the directory listing changes. Use the manager's real reader
+    # and confirm that no intermediate selection escapes the review.
+    $listings = [Collections.Queue]::new()
+    foreach ($listing in $First,$Second,$Last) { $listings.Enqueue($listing) }
+    function Read-PrPickupInventory { $listings.Dequeue() }
+    $output = @(Read-Plan $Room)
+    if ($listings.Count -or $output.Count -ne 1) { throw 'Expected exactly one refreshed report' }
+    $output[0]
 }
 function Receive-One($Plan,$Inventory,$Owner=$ie,[switch]$NoReview,[string]$OverrideVersion,[string[]]$Excluded=@()) {
     $ActorProjectRoom=$Owner
@@ -129,6 +140,14 @@ try {
     $null=New-Request 'arrived-later' 'source-four'
     Assert-Case ((Read-Plan).candidates -eq 2) 'late arrival discovered in same session'
     $now=Read-PrPickupInventory
+    $during=Read-DuringChange $before $now
+    Assert-Case ($during.candidates -eq 2 -and $during.next_for_review.message_id -ceq 'ready-id') 'arrival during review counted once and original remains first'
+    $emptyBefore=$before.Clone()
+    $emptyBefore.Remove('ready-id')
+    $during=Read-DuringChange $emptyBefore $before
+    Assert-Case ($during.candidates -eq 1 -and $during.next_for_review.message_id -ceq 'ready-id') 'arrival during empty review is visible'
+    Assert-Stopped { Read-DuringChange $emptyBefore $before $now } 'Inventory changed'
+    Assert-Stopped { Read-DuringChange $now $before } 'history missing'
     $delta=@(Get-PrPickupRefresh $before $now $plan.next_for_review $evidence.Holds -Queued)
     Assert-Case ($delta.Count -eq 3 -and 'ready-id' -cin $delta.message_id -and 'arrived-later' -cin $delta.message_id -and
         'held-id' -cin $delta.message_id) 'confirmation reads only the selection, hold and addition'
@@ -184,6 +203,8 @@ try {
     $remaining=$unclaimed.next_for_review
     $current=Read-PrPickupInventory
     $null=& $manager -QueuePath $QueuePath -Action StartAttempt -MessageId $remaining.message_id -AttemptId 'earlier-claim'
+    $afterClaim=Read-DuringChange $current (Read-PrPickupInventory)
+    Assert-Case (!$afterClaim.next_for_review -and !$afterClaim.candidates) 'claim during review removes stale suggestion'
     Assert-Stopped { Receive-One $unclaimed $current } 'selection changed'
     Assert-Case ((Read-Plan).candidates -eq 0) 'earlier claim prevents pickup'
     $argsForSource=@{QueuePath=$QueuePath;MessageId=$saved.message_id;ActorProjectRoom=$ie;ActorTaskId=$rooms[$ie]}
@@ -218,6 +239,8 @@ try {
     Assert-Case (!$candidate.candidates -and 'Dependency' -in $candidate.protected.reason) 'unrelated parent fingerprint withheld'
     $callbackInventory=Read-PrPickupInventory
     $null=New-Request 'duplicate-return' 'source-seven' $em 'result' $done
+    $afterDuplicate=Read-DuringChange $callbackInventory (Read-PrPickupInventory)
+    Assert-Case (!$afterDuplicate.next_for_review -and 'DuplicateRisk' -in $afterDuplicate.protected.reason) 'new callback invalidates original selection before review returns'
     Assert-Stopped { Receive-One $callback $callbackInventory } 'selection changed'
     Assert-Case (!(Read-Record (Get-RecordPath $QueuePath 'reply-email')).receipt) 'late duplicate leaves the original unaccepted'
     Assert-Case ((Read-Plan).candidates -eq 0) 'multiple returns for one parent protected'

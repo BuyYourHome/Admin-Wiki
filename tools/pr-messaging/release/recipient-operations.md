@@ -8,6 +8,8 @@ On a normal operational turn, after resolving or deferring each item, and once m
 
 Use the same PowerShell session where possible so unchanged files can be reused. Follow the owner's approved share-access rules. Verify the account and machine **in each invocation**, including individual reads and writes. Use the actual thread environment, never set it. Any uncertainty about the owner or shared evidence stops pickup. A single questionable request stays untouched while independent work continues.
 
+During a read-only review the manager can refresh once if work arrives or changes. It reads the changed files and checks the full selection again. If history disappears or the inventory changes again, the review stops without reporting a candidate or an empty queue. Check again at the next safe opportunity. Never repeat a write on that basis.
+
 ## Review
 
 Use 64-bit Windows PowerShell 5.1 as non-elevated `OfficeAssist\OfficeAssistLogin`. Run the following from `C:\Codex\Wiki Files`. In separate invocations repeat the identity guard and supply the exact previously reviewed values. Never substitute a new selection into an approval.

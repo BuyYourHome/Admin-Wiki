@@ -260,6 +260,32 @@ function Assert-PrPickupInventory($Before) {
     if (!(Test-PrSameInventory $Before (Read-PrPickupInventory))) { throw 'Inventory changed. Refresh pickup.' }
 }
 
+function Read-PrPickupView([scriptblock]$Select) {
+    # Read-only selectors only. Never repeat acceptance, a lock or a business
+    # operation. Keep the first result private until its inventory is stable.
+    $inventory = Read-PrPickupInventory
+    $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
+    $view = & $Select $rows
+    $current = Read-PrPickupInventory
+    if (Test-PrSameInventory $inventory $current) { return $view }
+
+    # Reuse unchanged rows. Recalculate the entire selection so an arrival
+    # that matches an old invoice or parent cannot slip past the full index.
+    foreach ($id in $inventory.Keys) {
+        if (!$current.ContainsKey($id)) { throw 'Pickup history missing. Refresh pickup.' }
+    }
+    $changed = @{}
+    foreach ($id in $current.Keys) {
+        if ($inventory[$id] -cne $current[$id]) { $changed[$id] = $current[$id] }
+    }
+    $updated = @(foreach ($row in $rows) {
+        if (!$changed.ContainsKey($row.message_id)) { $row }
+    }) + @(Get-PrPickupRecords -Root $QueuePath -Inventory $changed -Partial)
+    $view = & $Select $updated
+    Assert-PrPickupInventory $current
+    $view
+}
+
 function Get-PrPickupRefresh($Before,$Current,$Item,[object[]]$Holds=@(),[switch]$Queued) {
     # The complete plan already checked every older record. Only a pure
     # addition can reuse it. A new duplicate can affect the item or its parent.
@@ -350,11 +376,16 @@ function Invoke-PrPickup {
             $owner.task_id -cne '01a09d84-a309-7591-a790-e770fcb53dee' -or $owner.mode -cne 'Live' -or
             $owner.sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
             $owner.generation -cne '0.4.0') { throw 'Unexpected transport ownership' }
+        $excluded = @($BlockingMessageId)
+        if (!$write) {
+            return Read-PrPickupView {
+                param($records)
+                Get-PrPickupPlan -Records $records -Room $ActorProjectRoom -Evidence $local -Blocked $excluded
+            }
+        }
         $inventory = Read-PrPickupInventory
         $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
-        $excluded = @($BlockingMessageId)
         $plan = Get-PrPickupPlan -Records $rows -Room $ActorProjectRoom -Evidence $local -Blocked $excluded
-        if (!$write) { Assert-PrPickupInventory $inventory; return $plan }
         if (!$local.Lock) { throw 'Missing local evidence lock' }
         Invoke-WithQueueLock {
             if ((Get-LtVersion (Read-LtJson $path)) -cne (Get-LtVersion $owner)) { throw 'Transport owner changed' }

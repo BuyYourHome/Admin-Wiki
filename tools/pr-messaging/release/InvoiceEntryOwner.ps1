@@ -120,10 +120,7 @@ function Invoke-IeManager([string]$Action,[hashtable]$Arguments) {
 
 function Read-IeInventory {
     $QueuePath = '\\WES-VIDEOEDITOR\BYH-PRMessaging$'
-    $inventory = Read-PrPickupInventory
-    $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
-    Assert-PrPickupInventory $inventory
-    $rows
+    Read-PrPickupView { param($records) $records }
 }
 
 function Test-IeRoute($Record) {

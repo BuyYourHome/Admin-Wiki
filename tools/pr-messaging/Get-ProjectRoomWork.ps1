@@ -18,10 +18,10 @@ if (!$Reference -and $env:COMPUTERNAME -ceq 'OFFICEASSIST' -and $ProjectRoom -ci
     if ($env:CODEX_THREAD_ID -ceq (Get-PrPickupRooms)[$ProjectRoom]) {
         # Inspect both directions once so the original parent and former
         # tasks inform the decision. Only the current owner's rows can return.
-        $inventory = Read-PrPickupInventory
-        $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
-        $plan = Get-PrWorkPlan -Records $rows -ProjectRoom $ProjectRoom -TaskId $env:CODEX_THREAD_ID -Machine $env:COMPUTERNAME -BlockingMessageId $BlockingMessageId
-        Assert-PrPickupInventory $inventory
+        $plan = Read-PrPickupView {
+            param($records)
+            Get-PrWorkPlan -Records $records -ProjectRoom $ProjectRoom -TaskId $env:CODEX_THREAD_ID -Machine $env:COMPUTERNAME -BlockingMessageId $BlockingMessageId
+        }
         $plan | ConvertTo-Json -Depth 5
         return
     }
