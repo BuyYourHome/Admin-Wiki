@@ -255,7 +255,7 @@
     state.transactionAttentionError = "";
     renderModePanel(state.selectedRoom, getModePanel(state.selectedRoom?.name, state.selectedMode));
     try {
-      const response = await fetch("__dashboard-transaction-attention", { headers: { Accept: "application/json" } });
+      const response = await fetch("__dashboard-transaction-attention", { cache: "no-store", headers: { Accept: "application/json" } });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.ok !== true) {
         throw new Error(result.message || `Transaction attention load failed (${response.status}).`);
@@ -926,7 +926,7 @@
     if (room?.name === "Dashboard" && state.selectedMode === "Bridge Test" && !state.bridgeTestLoaded && !state.bridgeTestLoading) {
       loadBridgeTestState();
     }
-    if (room?.name === "Dashboard" && state.selectedMode === "Transaction Attention" && !state.transactionAttentionLoaded && !state.transactionAttentionLoading) {
+    if (room?.name === "Dashboard" && state.selectedMode === "Transaction Attention" && !state.transactionAttentionLoaded && !state.transactionAttentionLoading && !state.transactionAttentionError) {
       loadTransactionAttention();
     }
 
@@ -1269,7 +1269,7 @@
         header.append(label, refreshButton);
         card.append(header);
 
-        if (state.transactionAttentionLoading && !state.transactionAttention) {
+        if (state.transactionAttentionLoading) {
           const loading = document.createElement("p");
           loading.textContent = "Reading sanitized attention states from the authoritative Project Room queue...";
           card.append(loading);
@@ -1284,6 +1284,14 @@
         }
 
         const data = state.transactionAttention || { counts: {}, items: [] };
+        const workflows = document.createElement("div");
+        workflows.className = "wes-attention";
+        try {
+          window.renderProjectRoomWorkflows(workflows, data.workflows);
+        } catch {
+          workflows.textContent = "Workflow status unavailable. Existing message reviews are shown below.";
+        }
+        card.append(workflows);
         const counts = data.counts || {};
         const summary = document.createElement("div");
         summary.className = "transaction-attention-summary";

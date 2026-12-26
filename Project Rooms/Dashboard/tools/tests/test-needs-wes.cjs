@@ -11,7 +11,7 @@ class Element {
     this.textContent = '';
   }
   append(...items) { this.children.push(...items); }
-  replaceChildren() { this.children = []; }
+  replaceChildren(...items) { this.children = items; }
   querySelector(tag) { return this.children.find(child => child.tag === tag); }
   addEventListener(name, fn) { this.listeners[name] = fn; }
   setAttribute() {}
@@ -42,9 +42,10 @@ class Element {
   };
   let reads = 0;
   const copies = [];
+  const window = {};
   const clipboard = { writeText: async value => { copies.push(value); } };
   vm.runInNewContext(fs.readFileSync(path.join(site, 'needs-wes.js'), 'utf8'), {
-    navigator: { clipboard },
+    window, navigator: { clipboard },
     document: { getElementById: id => nodes[id], createElement: tag => new Element(tag) },
     fetch: async (route, options) => {
       reads++;
@@ -67,6 +68,8 @@ class Element {
 
   // Older hosts may still have the approval feed but no deferred-work report.
   assert.match(nodes.wesDeferredSummary.textContent, /unknown/);
+  const workflowHeading = () => nodes.wesWorkflows.children[0].children[0].textContent;
+  assert.match(workflowHeading(), /unknown/, 'Older hosts may omit workflows');
   const deferred = {
     room: 'Sample Room', machine: 'FIXTURE', ref: '0123456789abcdef', reason: 'Source missing',
     priority: 'routine', scope: 'item', createdAt: '2026-12-18T06:30:00Z', dueAt: null,
@@ -194,6 +197,84 @@ class Element {
   assert.equal(descendants('wesDeferredGroups').length, 0);
   assert.match(nodes.wesAttentionStatus.textContent, /1 pending decision\b/);
 
+  // Workflow context uses the root destination, even when the user, current
+  // owner and next room are all different. No raw queue identifiers belong here.
+  const waiting = {
+    status: 'WaitingForWes', attention: true, origin: 'Email Monitor', owner: 'Email Monitor',
+    next: ['Wes'], rootRoom: 'Invoice Entry', machine: 'OFFICEASSIST', messages: 3, ref: '243657893486adf0',
+    workflow_id: 'wf-private', payload: 'private fixture text', outlook_link: 'https://example.invalid'
+  };
+  const done = { ...waiting, ref: 'abcdea1234567890', status: 'Completed', attention: false, next: [], messages: 6 };
+  const active = { ...waiting, ref: 'aaaaaa1234567890', status: 'Processing', attention: false, next: ['Invoice Entry'] };
+  const issue = { ...waiting, ref: 'bbbbbb1234567890', status: 'Exception', next: ['Email Monitor'] };
+  const workflowFeed = { status: 'available', total: 4, completed: 1, untracked: 12, items: [active, done, issue, waiting] };
+  data.workflows = workflowFeed;
+  await nodes.wesAttentionRefresh.listeners.click();
+  const workflowReads = reads;
+  assert.match(nodes.wesAttentionStatus.textContent, /1 pending decision\b/, 'Approval counts stay separate');
+  assert.match(workflowHeading(), /4 tracked.*1 waiting for Wes.*1 for review.*1 in progress.*1 completed/);
+  const workflowGroups = nodes.wesWorkflows.children[0].children.filter(node => node.tag === 'details');
+  assert.equal(workflowGroups.length, 4);
+  assert.match(workflowGroups[0].children[0].textContent, /Waiting for Wes/);
+  assert.equal(descendants('wesWorkflows').filter(node => node.tag === 'article').length, 0);
+  for (const group of workflowGroups) {
+    group.open = true;
+    group.listeners.toggle();
+    group.listeners.toggle();
+  }
+  const workflowNodes = descendants('wesWorkflows');
+  assert.equal(workflowNodes.filter(node => node.tag === 'article').length, 4);
+  assert.ok(workflowNodes.every(node => !['a', 'input', 'form'].includes(node.tag)));
+  const workflowReport = workflowNodes.map(node => [node.textContent, node.value].join(' ')).join(' ');
+  assert.match(workflowReport, /6 messages.*untracked messages.*12/i);
+  assert.doesNotMatch(workflowReport, /private|https:/);
+  const previewWorkflow = locate(workflowGroups[0], 'textarea');
+  const copyWorkflow = locate(workflowGroups[0], 'button');
+  assert.ok(previewWorkflow.readOnly);
+  const reviewText = previewWorkflow.value;
+  assert.match(reviewText, /Invoice Entry on OFFICEASSIST.*Get-ProjectRoomWork.ps1 -ProjectRoom "Invoice Entry" -Reference 243657893486adf0/);
+  assert.match(reviewText, /originating email.*no authority/);
+  clipboard.writeText = async value => { copies.push(value); };
+  previewWorkflow.value = 'changed text';
+  await copyWorkflow.listeners.click();
+  assert.equal(copies.at(-1), reviewText);
+  clipboard.writeText = async () => { throw new Error('blocked'); };
+  await copyWorkflow.listeners.click();
+  assert.equal(previewWorkflow.value, reviewText);
+  assert.ok(previewWorkflow.focused && previewWorkflow.selected);
+  const otherPanel = new Element('div');
+  window.renderProjectRoomWorkflows(otherPanel, workflowFeed);
+  assert.equal(otherPanel.children[0].children[0].textContent, workflowHeading());
+  assert.equal(reads, workflowReads, 'Both views use the supplied snapshot. Review makes no request.');
+  data.workflows = { ...workflowFeed, items: [waiting, waiting, { ...done, machine: 'bad"target' }, { ...active, ref: 'raw-id' }] };
+  await nodes.wesAttentionRefresh.listeners.click();
+  assert.match(workflowHeading(), /Partial report \(0 shown\)/, 'Ambiguous references are withheld');
+  assert.equal(descendants('wesWorkflows').filter(node => node.tag === 'button').length, 0);
+  data.workflows = { status: 'partial', total: 1, completed: 0, untracked: 12, items: [
+    { ...waiting, status: 'Unverified', ref: null, owner: null, rootRoom: null, machine: null, next: [] }
+  ] };
+  await nodes.wesAttentionRefresh.listeners.click();
+  assert.match(workflowHeading(), /Partial report \(1 shown\)/);
+  const partialGroup = nodes.wesWorkflows.children[0].children[1];
+  partialGroup.open = true;
+  partialGroup.listeners.toggle();
+  assert.equal(locate(partialGroup, 'button'), undefined);
+  data.workflows = { status: 'available', total: 0, completed: 0, untracked: 10, items: [] };
+  await nodes.wesAttentionRefresh.listeners.click();
+  assert.match(workflowHeading(), /0 tracked/);
+  data.workflows = { ...workflowFeed, status: 'unavailable' };
+  await nodes.wesAttentionRefresh.listeners.click();
+  assert.match(workflowHeading(), /unknown/);
+  assert.match(nodes.wesAttentionStatus.textContent, /1 pending decision\b/);
+
+  const tracked = { classification: 'wes-decision', state: 'Needs Wes', messageId: waiting.ref, workflowRef: waiting.ref,
+    destinationRoom: 'Invoice Entry', destinationMachine: 'OFFICEASSIST' };
+  data.items = [tracked, { ...tracked, messageId: 'Unverified', workflowRef: null, destinationRoom: null }];
+  await nodes.wesAttentionRefresh.listeners.click();
+  const prompts = descendants('wesAttentionGroups').filter(node => node.tag === 'textarea');
+  assert.equal(prompts.length, 1, 'No owner prompt for an unverified target');
+  assert.ok(prompts[0].value.includes('Get-ProjectRoomWork.ps1 -ProjectRoom "Invoice Entry" -Reference ' + waiting.ref));
+
   data = { ok: true, emailApprovalFeed: 'not-initialized', items: [] };
   await nodes.wesAttentionRefresh.listeners.click();
   assert.equal(nodes.wesApprovedSection.hidden, true);
@@ -203,8 +284,9 @@ class Element {
   data = null;
   await nodes.wesAttentionRefresh.listeners.click();
   assert.match(nodes.wesAttentionStatus.textContent, /unknown, not empty/);
+  assert.match(workflowHeading(), /unknown/);
   assert.match(nodes.wesDeferredSummary.textContent, /unknown/);
   assert.equal(nodes.wesApprovedSection.hidden, true);
   assert.equal(nodes.wesAttentionRefresh.disabled, false);
-  console.log('Passed approval, awaiting send, blockers, deferred rooms, owner review prompts, clipboard fallback, priority, age, Eastern due time, privacy, read-only refresh and incomplete feeds.');
+  console.log('Passed approval, awaiting send, blockers, deferred rooms, workflows, owner review prompts, clipboard fallback, priority, age, Eastern due time, privacy, read-only refresh and incomplete feeds.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -9,6 +9,124 @@
     return node;
   };
 
+  const isRoom = value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9 .&()/,_-]{0,79}$/.test(value);
+  const isMachine = value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(value);
+  const isRef = value => typeof value === "string" && /^[a-f0-9]{16}$/.test(value);
+  const workflowLabels = new Map([
+    ["Queued", "Queued"], ["Delivery Attempted", "Delivery attempted"], ["Accepted", "Accepted"],
+    ["Processing", "Processing"], ["InProgress", "In progress"], ["Exception", "Exception"],
+    ["WaitingForWes", "Waiting for Wes"], ["AwaitingResult", "Waiting for a result"],
+    ["Unverified", "Unverified"], ["Completed", "Completed"]
+  ]);
+
+  function workflowRow(item) {
+    const row = document.createElement("article");
+    row.className = "wes-request";
+    row.append(text("h4", [workflowLabels.get(item.status), item.ref].filter(Boolean).join(" · ")));
+    row.append(text("p", [
+      item.messages + (item.messages === 1 ? " message" : " messages"),
+      "Started by " + (item.origin || "unknown room"), "Owner " + (item.owner || "unknown")
+    ].join(" · "), "wes-request-meta"));
+    if (item.next.length) row.append(text("p", "Next action with " + item.next.join(", ")));
+    if (item.status === "Unverified" || !item.ref || !item.rootRoom || !item.machine) {
+      row.append(text("p", "The original request could not be uniquely verified.", "wes-request-meta"));
+      return row;
+    }
+    // The lookup is scoped to the original destination. The current owner or
+    // next room may differ, so neither can safely substitute for that destination.
+    const destination = item.rootRoom + " on " + item.machine;
+    const prompt = 'Review only in the registered ' + destination + ' chat. Run Get-ProjectRoomWork.ps1 -ProjectRoom "' +
+      item.rootRoom + '" -Reference ' + item.ref + '. Stop unless the original request is uniquely verified. ' +
+      'Check linked messages and prior actions. Show Wes the originating email or document context, current owner, ' +
+      'and any decision still needed. This review grants no authority to approve, send, retry, replay or change records.';
+    const review = document.createElement("details");
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.value = prompt;
+    field.setAttribute("aria-label", "Review workflow " + item.ref + " in " + destination);
+    const copy = text("button", "Copy review request");
+    copy.type = "button";
+    const outcome = text("p", "", "wes-request-meta");
+    outcome.setAttribute("role", "status");
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(prompt);
+        outcome.textContent = "Copied. Paste into " + destination + ". Nothing was sent or approved.";
+      } catch {
+        field.value = prompt;
+        field.focus();
+        field.select();
+        outcome.textContent = "Copy the selected text. Nothing was sent or approved.";
+      }
+    });
+    review.append(text("summary", "Review context in " + destination), field, copy, outcome);
+    row.append(review);
+    return row;
+  }
+
+  // Each attention view reuses its supplied snapshot, without extra reads. Message
+  // counts and email approvals stay separate from these end-to-end workflows.
+  function renderProjectRoomWorkflows(container, feed) {
+    const panel = document.createElement("details");
+    panel.className = "wes-deferred";
+    const heading = text("summary", "Workflows · Status unknown");
+    panel.append(heading);
+    container.replaceChildren(panel);
+    if (!["available", "partial"].includes(feed?.status) || !Array.isArray(feed.items)) {
+      panel.append(text("p", "Workflow status is unavailable. Refresh requests to check again."));
+      return;
+    }
+    const count = n => Number.isSafeInteger(n) && n >= 0;
+    const groups = [
+      { label: "Waiting for Wes", rows: [] }, { label: "For review", rows: [] },
+      { label: "In progress", rows: [] }, { label: "Completed", rows: [] }
+    ];
+    const refs = new Map();
+    for (const item of feed.items) {
+      if (isRef(item?.ref)) refs.set(item.ref, (refs.get(item.ref) || 0) + 1);
+    }
+    let partial = feed.status === "partial" || feed.items.length !== feed.total || !count(feed.untracked);
+    for (const item of feed.items) {
+      if (!workflowLabels.has(item?.status) || typeof item.attention !== "boolean" ||
+          !count(item.messages) || !item.messages || !Array.isArray(item.next) || !item.next.every(isRoom) ||
+          ![item.origin, item.owner, item.rootRoom].every(name => name == null || isRoom(name)) ||
+          (item.machine != null && !isMachine(item.machine)) ||
+          (item.ref != null && refs.get(item.ref) !== 1)) {
+        partial = true;
+        continue;
+      }
+      if (item.status === "Unverified" || !item.ref || !item.origin || !item.owner || !item.rootRoom || !item.machine) {
+        partial = true;
+        groups[1].rows.push({ status: "Unverified", messages: item.messages, next: [] });
+      } else if (item.status === "WaitingForWes" || item.next.includes("Wes")) groups[0].rows.push(item);
+      else if (item.attention || ["Exception", "AwaitingResult"].includes(item.status)) groups[1].rows.push(item);
+      else if (item.status === "Completed") groups[3].rows.push(item);
+      else groups[2].rows.push(item);
+    }
+    partial ||= feed.completed !== groups[3].rows.length;
+    const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
+    const summary = [partial ? "Workflows · Partial report (" + total + " shown)" : "Workflows · " + total + " tracked"];
+    for (const group of groups) {
+      if (!group.rows.length) continue;
+      const section = document.createElement("details");
+      summary.push(group.rows.length + " " + group.label[0].toLowerCase() + group.label.slice(1));
+      section.append(text("summary", group.label + " (" + group.rows.length + ")"));
+      let rendered = false;
+      section.addEventListener("toggle", () => {
+        if (!section.open || rendered) return;
+        rendered = true;
+        for (const item of group.rows) section.append(workflowRow(item));
+      });
+      panel.append(section);
+    }
+    heading.textContent = summary.join(" · ");
+    const note = "Each workflow counts once across linked messages. Approval requests are counted separately.";
+    const coverage = count(feed.untracked) ? " Untracked messages · " + feed.untracked : "";
+    panel.append(text("p", (partial ? "Some records could not be verified. Counts may be incomplete. " : "") +
+      note + coverage, "wes-request-meta"));
+  }
+  window.renderProjectRoomWorkflows = renderProjectRoomWorkflows;
+
   function renderGroups(target, items, decisions) {
     target.replaceChildren();
     const groups = new Map();
@@ -29,14 +147,16 @@
         const decisionDetail = item.exactDecision || item.blocker;
         if (decisionDetail) row.append(text("p", decisionDetail));
         row.append(text("p", item.nextAction || "Owning Project Room review required."));
-        if (decisions) {
+        if (decisions && (!("workflowRef" in item) || (isRef(item.workflowRef) && isRoom(item.destinationRoom)))) {
           const review = document.createElement("button");
           review.type = "button";
           review.textContent = "Review request";
           const detail = document.createElement("div");
           detail.hidden = true;
           detail.append(text("p", "Awaiting confirmation in the owning chat. No approval or send has been recorded."));
-          const request = item.emailApprovalId ? `email approval ${item.emailApprovalId}` : `central request ${item.messageId}`;
+          const request = item.workflowRef
+            ? `only the unique match from Get-ProjectRoomWork.ps1 -ProjectRoom "${room}" -Reference ${item.workflowRef}`
+            : item.emailApprovalId ? `email approval ${item.emailApprovalId}` : `central request ${item.messageId}`;
           const prompt = `Review ${request} in ${room} on ${item.destinationMachine || "its registered machine"}. Verify the current record and whether it is already resolved. Show the exact action, sender/recipients and attachment when applicable, and ask me a specific YES/NO question only if approval is genuinely required. Do not send, retry, or approve anything from this review request.`;
           const field = document.createElement("textarea");
           field.readOnly = true;
@@ -70,7 +190,7 @@
       });
       target.append(section);
     });
-    if (!items.length) target.append(text("p", decisions ? "No pending decisions in the returned attention records." : "No blockers in the returned attention records."));
+    if (!items.length) target.append(text("p", decisions ? "No separate message approvals or decisions in this snapshot." : "No blockers in the returned attention records."));
   }
 
   // Reuse the attention snapshot. Opening a room never polls a worker or a queue.
@@ -90,8 +210,7 @@
 
   // Only the opaque reference and owner belong in a copied request.
   function addOwnerReview(row, { room, machine, ref, scope }, count) {
-    if (count !== 1 || scope === "system" || !/^[A-Za-z0-9][A-Za-z0-9 .&()/,_-]{0,79}$/.test(room) ||
-        !machine || !/^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(machine)) {
+    if (count !== 1 || scope === "system" || !isRoom(room) || !isMachine(machine)) {
       row.append(text("p", "Review requires one message with a known owning room and machine.", "wes-request-meta"));
       return;
     }
@@ -182,7 +301,7 @@
       const count = item?.count ?? 1;
       if (!item || !["room", "reason", "nextAction"].every(key => typeof item[key] === "string" && item[key].trim()) ||
           (item.machine != null && typeof item.machine !== "string") ||
-          typeof item.ref !== "string" || !/^[a-f0-9]{16}$/.test(item.ref) ||
+          !isRef(item.ref) ||
           !Object.hasOwn(priority, item.priority) || !Object.hasOwn(scope, item.scope) ||
           !Number.isSafeInteger(count) || count < 1) {
         partial = true;
@@ -245,6 +364,8 @@
   async function load() {
     refresh.disabled = true;
     status.textContent = "Checking current attention records...";
+    const workflows = byId("wesWorkflows");
+    workflows.replaceChildren(text("p", "Checking workflows…"));
     deferredStatus("Checking status…");
     const approvedSection = byId("wesApprovedSection");
     const feedStatus = byId("wesEmailApprovalStatus");
@@ -270,20 +391,26 @@
       }
       renderGroups(byId("wesSystemGroups"), blockers, false);
       byId("wesSystemSummary").textContent = `System and workflow blockers (${blockers.length})`;
-      status.textContent = `${decisions.length} pending decision${decisions.length === 1 ? "" : "s"} | Snapshot ${data.generatedAtUtc || "time unavailable"}`;
+      status.textContent = `Message approvals and requests · ${decisions.length} pending decision${decisions.length === 1 ? "" : "s"} | Workflows counted separately | Snapshot ${data.generatedAtUtc || "time unavailable"}`;
       if (data.emailApprovalFeed !== "available") {
         feedStatus.textContent = data.emailApprovalFeed === "not-initialized"
           ? "Email approval tracking has not reported any status yet. This does not confirm that there are no approvals."
           : "Email approval tracking is unavailable. Some decisions or approved sends may be missing.";
         feedStatus.hidden = false;
       }
-      // A missing or malformed deferral feed must not hide approval requests.
+      // A missing or malformed optional feed must not hide approval requests.
+      try {
+        renderProjectRoomWorkflows(workflows, data.workflows);
+      } catch {
+        renderProjectRoomWorkflows(workflows, null);
+      }
       try {
         renderDeferrals(data.deferrals, data.generatedAtUtc);
       } catch {
         deferredStatus("Status unknown", "The deferred work report could not be displayed.");
       }
     } catch (error) {
+      renderProjectRoomWorkflows(workflows, null);
       deferredStatus("Status unknown", "The attention service is unavailable.");
       status.textContent = `Requests unavailable: ${error.message}. Queue status is unknown, not empty.`;
       byId("wesSystemSummary").textContent = "System and workflow blockers (unavailable)";

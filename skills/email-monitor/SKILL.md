@@ -21,6 +21,16 @@ Use the canonical manager's `ReviewPickup`, exact `Get` and guarded `AcceptPicku
 
 During this rollout the dispatcher is disabled and both permanent holds remain binding. For this pair the durable request is the handoff. Do not invoke the embedded dispatcher, open a room, make a task-message call, start an attempt or retry a handoff. This takes precedence over direct notification instructions elsewhere in this skill. Quiet periods outside the old dispatcher window do not prevent an active owner from reading its own inbox.
 
+### One timecard through final delivery
+
+After coordinated installation of this revision in both OFFICEASSIST rooms, use `tools\pr-messaging\release\workflow-tracking.md` for new timecard invoices. Import `tools\pr-messaging\ProjectRoomWorkflow.psm1`. Preserve untracked history. Never recreate a handoff to add tracking.
+
+1. For one verified worker, period and invoice, reconcile the original source and prior handoffs first. For a new intake append `New-PrWorkflowReference -MessageId $id -DispatchId $dispatch -RootCompletionOwner Destination` to the evidence references before serialization. Keep ownership until Invoice Entry accepts the exact intake. Retain the root, Workflow ID and Outlook source locator in existing operational records. Ask IE to verify any additional source belongs to the same invoice before linking it. Never group by sender, subject or dates alone.
+2. Each new handoff gets distinct message and dispatch IDs. Keep the same `workflow_id` in one `pr-workflow-v1` reference. Keep `transaction_id` specific to its original duplicate check. Use the required Email Monitor sender with `-ValidateOnly` first, then the normal creation and readback procedure. Preserve authorization and actual source references separately. Keep all internal tracking out of outgoing email.
+3. For each tracked draft or final delivery, preserve the existing email, approval and Sent Items checks. Record the delivery outcome before returning its seven-field `result`. Append `New-PrWorkflowReference` using the fresh delivery record as `-ParentRecord` and its Workflow ID. Set `ParentMessageId` to that request and retain the separate reference containing its `message_id` and `payload_hash`. Preserve `delivery_request_id`. An uncertain send stays protected.
+4. For Wes's actual reply, independently verify the sender, the reply's link to the exact Sent Items copy, the worker, period, current draft version and attachment hashes against the IE packet. Use `New-PrTimecardDecisionReference` as documented in the tracking guide with the current authoritative records. Parent the new `decision` to the draft delivery request. Include the reply's own source and exact scope. Preserve a correction or refusal as such. The link grants no approval.
+5. When the draft, reply, authority or dependency cannot be verified, retain that exception for owner review with the originating email context and continue unrelated work. Never infer consent from a callback, silence or an accuracy check. No extra polling, wake-up, resend or schedule.
+
 ## Inputs
 
 Before using this skill, have:

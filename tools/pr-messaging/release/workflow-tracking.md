@@ -19,17 +19,17 @@ Email Monitor originates the workflow and owns intake until Invoice Entry accept
 | Step | Direction | Immediate parent | Action |
 |---|---|---|---|
 | 1 | EM to IE | None | Route the original timecard with source evidence. IE accepts and keeps the root in Processing. |
-| 2 | IE to EM | 1 | Request delivery of the draft to Wes. Require a separate result. |
+| 2 | IE to EM | 1 | Request delivery of a draft requiring Wes's decision. Use the worker's approved recipients and require a separate result. |
 | 3 | EM to IE | 2 | Return the verified draft delivery evidence. IE reconciles the result and records its wait for Wes. |
 | 4 | EM to IE | 2 | Route Wes's actual reply about the exact draft as a decision, with its own source evidence. IE checks the decision and its scope. |
-| 5 | IE to EM | 4 | After approval, request the authorized final delivery to Wes and Jenny. Require a separate result. |
+| 5 | IE to EM | 4 | After approval, request the authorized final delivery to the recipients specified for this invoice. Require a separate result. |
 | 6 | EM to IE | 5 | Return verified final delivery evidence. IE reconciles it, finishes the decision and closes the original request after all required work. |
 
 Six messages describe one workflow. WVE stores each handoff before notification and verifies the immediate parent and root when adding a linked message. It does no invoice work. The original email, Wes's reply, and the actual sends have separate evidence. Delivery confirmation cannot grant approval. A correction or denial changes what IE may do next. It never implicitly authorizes step 5.
 
 Multiple timecard emails can support the same worker and period. Have IE verify the common invoice and source identities first. Preserve separate source references and explicitly link any additional handoffs. Never merge records by sender, dates, subject or amount alone. Historical records stay unchanged.
 
-## Sender integration for review
+## Sender integration
 
 Use the [workflow module](../ProjectRoomWorkflow.psm1) before the sender serializes references. The following example only builds reference objects. All input records and identifiers must come from the sender's reviewed context.
 
@@ -48,6 +48,30 @@ $draftReferences = @($deliveryEvidence) + @($draft)
 - A root with `-RootCompletionOwner Source -RequireResult` keeps the original room accountable through its own reconciliation of the returned result. Use `Destination` for an accepted transfer of completion responsibility. A child's sender cannot change the root's assignment.
 - After the draft callback is reconciled, the destination owner can use the existing manager's `Update` on the root with `PR-WORKFLOW/1 WaitingForWes <draft-request-message-id>`. Supply the actual actor room and task, current `ExpectedHash` and exact current `ExpectedVersion` from `Get-LtVersion`. The manager checks the owner and snapshot while locked. The summary requires paired owner evidence and an earlier verified callback. A later linked decision hands review back to IE. The wait is informational. Use existing deferral controls when work must be held.
 - Offline records remain pending until published. The manager rechecks the root and parent under the queue lock. A recognized invalid link stays in the spool and a partial sync reports a hashed reference. Reconcile it individually. A host or write failure still stops the operation. Never resend because a callback is missing or a submission is uncertain.
+
+### Link a reply to a draft
+
+Use this path only for a draft that explicitly requests Wes's decision. A routine accuracy check or an update with no reply required follows the worker's existing rules. Email Monitor must verify the actual sender and the reply chain, resolve the original sent copy, and check its exact attachment against the current IE packet. An email conversation ID alone is insufficient. A mail header's Internet Message-ID and a connector's Sent Items ID may differ. Use the same identifier as the verified callback after resolving the original.
+
+```powershell
+# Use one fresh authoritative snapshot including the root, both directions
+# and all related decisions and returns. This function makes no queue calls.
+$reply = @{
+    Records = $snapshot
+    WorkflowId = $workflowId
+    DeliveryMessageId = $draftDelivery.message_id
+    VerifiedSentMessageId = $matchedSentItemId
+    ReplySender = $verifiedSenderAddress
+    SentDraftHash = $sentAttachmentSha256
+    CurrentDraftHash = $currentPacketDraftSha256
+    MessageId = $newDecisionId
+    DispatchId = $newDecisionDispatch
+}
+$decisionLink = New-PrTimecardDecisionReference @reply
+$decisionReferences = @($actualReplyEvidence) + @($decisionLink)
+```
+
+The helper compares supplied evidence, the latest recorded wait, registered rooms and verified return. It cannot inspect Outlook or the Teams packet. It returns a reference only. Keep the exact reply and its scope as separate evidence. Use `ParentMessageId` of the draft delivery request, validate the actual handoff with Email Monitor's sender and read back the saved record. IE independently reviews approval, correction or denial against the current packet before acting. If a reply arrives before IE records the wait, preserve it for reconciliation with that exact draft. Do not lose it, assume assent or issue another draft. Continue unrelated work.
 
 ## Read-only Dashboard input
 
@@ -69,10 +93,12 @@ The original counts still measure messages. The optional summary returns one row
 | Unverified | Evidence is incomplete, contradictory or out of order. Keep independent workflows visible. |
 | Completed | The owner's final result closes the recorded sequence after its dependencies. This statement covers recorded message outcomes only. Verify filing, posting, payment and any other business effects independently. |
 
-Check `status`, `unverified` and `untracked_rows` before interpreting counts. A partial snapshot cannot establish an empty backlog. Future steps that have never been recorded cannot be inferred. Dashboard display and adoption by the two production rooms remain separate rollout work.
+Check `status`, `unverified` and `untracked_rows` before interpreting counts. A partial snapshot cannot establish an empty backlog. Future steps that have never been recorded cannot be inferred.
+
+In Dashboard, open **Workflows** under **Needs Wes** or **Transaction Attention**. The same snapshot supplies separate workflow and message counts. A single issue can appear in both views. Never add the totals together. The workflow list groups verified records by who acts next and separates items needing review from finished work. Copy the review request into the registered room shown for the original intake to retrieve context. The button only copies text. The original receiving room may differ from the room that acts next. Missing evidence or a former chat disables that lookup. Older untracked messages remain outside the workflow totals.
 
 ## Verification and rollout boundary
 
-The [timecard test](../tests/Test-WorkflowTimecard.ps1) uses a disposable local manager, the actual sender's validation-only path and pickup checks. The [binding test](../tests/Test-WorkflowBinding.ps1) covers repeats, offline publication, retained ownership and rejected links. Both avoid the live queue, email and business actions.
+The [timecard test](../tests/Test-WorkflowTimecard.ps1) uses a disposable local manager, the actual sender's validation-only path, pickup checks and Dashboard's reader. It checks a six-message invoice, mismatched replies, owner lookup, privacy and a former task. The [binding test](../tests/Test-WorkflowBinding.ps1) covers repeats, offline publication, retained ownership and rejected links. Both avoid the live queue, email and business actions.
 
 Follow the [production plan](production-plan.md) for any later publication and coordinated owner rollout. Preserve prior workflows, both retired notices, disabled dispatch and existing approval gates. For reversal, stop adding new links and keep the reader available for already tracked records. Never edit immutable references or recreate messages to remove a link.

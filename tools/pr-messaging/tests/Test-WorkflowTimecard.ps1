@@ -25,6 +25,17 @@ function Read-CaseRecords {
     Get-ChildItem -LiteralPath (Join-Path $paths.QueuePath 'records') -Filter '*.json' -File |
         ForEach-Object { Read-LtJson $_.FullName }
 }
+function Read-CaseDashboard {
+    $repo = [IO.Path]::GetFullPath("$toolRoot\..\..")
+    $response = & "$repo\Project Rooms\Dashboard\tools\Get-TransactionAttention.ps1" -RepositoryRoot $repo -QueuePath $paths.QueuePath
+    Assert-Case ($response -notmatch 'fixture|wfcase-|@|source-|sent-|task_id|[a-f0-9]{64}') 'Dashboard omits private evidence'
+    $response | ConvertFrom-Json
+}
+function Assert-RejectedDecision($Parameters,$Expected) {
+    $reason = ''
+    try { $null = New-PrTimecardDecisionReference @Parameters } catch { $reason = $_.Exception.Message }
+    Assert-Case ($reason -ceq $Expected) "reply stopped with $Expected"
+}
 function Get-CaseSummary($Count) {
     $view = Get-PrWorkflowStatus -Records @(Read-CaseRecords)
     $case = $view.workflows[0]
@@ -36,7 +47,9 @@ function New-CaseMessage($Step,$From,$Type,$Parent=$null,[switch]$RequireResult)
     $id = "wfcase-$Step"
     $dispatch = "wfcase-dispatch-$Step"
     $to = if ($From -ceq $em) { $ie } else { $em }
-    $ref = if ($Parent) {
+    $ref = if ($Type -ceq 'decision') {
+        New-PrTimecardDecisionReference @decisionArgs
+    } elseif ($Parent) {
         New-PrWorkflowReference -MessageId $id -DispatchId $dispatch -ParentRecord $Parent -WorkflowId $wf -RequireResult:$RequireResult
     } else {
         New-PrWorkflowReference -MessageId $id -DispatchId $dispatch -RootCompletionOwner Destination
@@ -121,9 +134,12 @@ try {
     $env:COMPUTERNAME = 'OFFICEASSIST'
     $env:CODEX_THREAD_ID = $rooms[$ie]
     $null = & $manager @paths -Action Initialize
+    $empty = Read-CaseDashboard
+    Assert-Case ($empty.workflows.status -ceq 'available' -and $empty.workflows.total -eq 0) 'empty workflow view'
     $root = New-CaseMessage timecard $em request
     $wf = ($root.references | Where-Object { $_.workflow_id }).workflow_id
     $queued = Get-CaseSummary 1
+    Assert-Case ((Read-CaseDashboard).workflows.items[0].owner -ceq $em) 'Dashboard shows intake owner'
     Assert-Case ($wf -and $queued.status -ceq 'Queued' -and $queued.completion_owner -ceq $em) 'Email Monitor owns intake before acceptance'
     $root = Start-CaseMessage $root
     $active = Get-CaseSummary 1
@@ -131,17 +147,45 @@ try {
         $ie -cin $active.responsible_rooms) 'Invoice Entry owns the accepted timecard'
 
     $draft = Complete-CaseDelivery draft $root
+    $decisionArgs = @{
+        Records=@(Read-CaseRecords); WorkflowId=$wf; DeliveryMessageId=$draft.message_id
+        VerifiedSentMessageId='sent-wfcase-draft-result'; ReplySender='WesWill@BuyYourHomeLLC.com'
+        SentDraftHash='A'*64; CurrentDraftHash='a'*64
+        MessageId='wfcase-approval'; DispatchId='wfcase-dispatch-approval'
+    }
+    Assert-RejectedDecision $decisionArgs NoVerifiedTimecardWait
     $root = Set-CaseState $root Update "PR-WORKFLOW/1 WaitingForWes $($draft.message_id)"
     $waiting = Get-CaseSummary 3
     Assert-Case ($waiting.status -ceq 'WaitingForWes' -and $waiting.completion_owner -ceq $ie) 'draft returned for decision'
+    $page = Read-CaseDashboard
+    $shown = $page.workflows.items[0]
+    Assert-Case ($page.workflows.status -ceq 'available' -and $page.workflows.total -eq 1 -and $page.counts.total -eq 0 -and
+        $shown.status -ceq 'WaitingForWes' -and $shown.messages -eq 3 -and $shown.next[0] -ceq 'Wes' -and
+        $shown.rootRoom -ceq $ie -and $shown.ref -ceq $waiting.root_ref) 'one workflow waiting separately from approval requests'
+    $decisionArgs.Records = @(Read-CaseRecords)
+    foreach ($name in 'CurrentDraftHash','ReplySender','VerifiedSentMessageId','DeliveryMessageId') {
+        $bad = $decisionArgs.Clone()
+        $bad[$name] = if ($name -eq 'CurrentDraftHash') { 'b'*64 } else { 'different' }
+        $reason = switch ($name) {
+            'VerifiedSentMessageId' { 'TimecardDraftLinkMismatch' }
+            'DeliveryMessageId' { 'TimecardDraftNotUnique' }
+            default { 'TimecardReplyEvidenceMismatch' }
+        }
+        Assert-RejectedDecision $bad $reason
+    }
 
     $decision = Start-CaseMessage (New-CaseMessage approval $em decision $draft)
+    $decisionArgs.Records = @(Read-CaseRecords)
+    Assert-RejectedDecision $decisionArgs NoVerifiedTimecardWait
     $final = Complete-CaseDelivery final $decision
     $null = Set-CaseState $decision Complete
     Assert-Case ((Get-CaseSummary 6).status -cne 'Completed') 'delivery alone does not close the invoice'
     $null = Set-CaseState $root Complete
     $done = Get-CaseSummary 6
     Assert-Case ($done.status -ceq 'Completed' -and $done.completion_owner -ceq $ie) 'invoice closed by its owner'
+    $page = Read-CaseDashboard
+    Assert-Case ($page.workflows.total -eq 1 -and $page.workflows.completed -eq 1 -and
+        $page.workflows.items[0].messages -eq 6 -and $page.workflows.items[0].next.Count -eq 0) 'Dashboard counts one completed invoice'
 
     $records = @(Read-CaseRecords)
     Assert-Case (@($records | Where-Object { Test-LtCompleted $_ }).Count -eq 6 -and
@@ -168,12 +212,20 @@ try {
     $reply.receipt.payload_hash = $reply.payload_hash = Get-LtPayloadHash $reply
     Assert-Case ((Get-PrWorkflowStatus -Records $failed).workflows[0].status -ceq 'Exception') 'failed final delivery is never reported complete'
     $another = New-CaseMessage independent $em request
+    $issue = Set-CaseState (Start-CaseMessage $another) NeedsWes 'fixture private decision'
+    $page = Read-CaseDashboard
+    $short = (Get-PrMessageDigest $issue.message_id).Substring(0,16)
+    Assert-Case ($page.counts.wesDecision -eq 1 -and $page.workflows.total -eq 2 -and
+        $page.items[0].workflowRef -ceq $short -and $page.items[0].destinationRoom -ceq $ie -and
+        $page.workflows.completed -eq 1) 'private decision still visible with exact owner lookup'
+    $review = & "$toolRoot\Get-ProjectRoomWork.ps1" -QueuePath $paths.QueuePath -ProjectRoom $ie -Reference $short | ConvertFrom-Json
+    Assert-Case ($review.review_only -and $review.message_id -ceq $another.message_id) 'copy prompt resolves in the registered room'
     $broken = @(Read-CaseRecords)
     ($broken | Where-Object { $_.message_id -ceq 'wfcase-timecard' }).receipt = $null
     $isolated = Get-PrWorkflowStatus -Records $broken
     Assert-Case ($isolated.status -ceq 'partial' -and $isolated.count -eq 2 -and
-        'Unverified' -cin $isolated.workflows.status -and 'Queued' -cin $isolated.workflows.status) 'missing receipt isolated to its workflow'
-    $alternate = @(Read-CaseRecords) | Where-Object { $_.message_id -ceq 'wfcase-independent' }
+        'Unverified' -cin $isolated.workflows.status -and 'Exception' -cin $isolated.workflows.status) 'missing receipt isolated to its workflow'
+    $alternate = $another
     $alternate.payload = $root.payload
     # No common Outlook ID or other business key should mask the hash check.
     $root.references[0] = $alternate.references[0] = [pscustomobject]@{reference_id='origin'; value='common locator'; sender='fixture'}
@@ -189,6 +241,15 @@ try {
     foreach ($row in $draft,$final) { $row.payload | Add-Member -NotePropertyName transaction_id -NotePropertyValue 'shared-operation' }
     $index = New-PrPickupIndex @($draft,$final)
     Assert-Case ($index.conflicts[$draft.message_id] -and $index.conflicts[$final.message_id]) 'same transaction_id still flags duplicate work'
+    $stale = $issue
+    $stale.destination.task_id = 'former-task'
+    $stale.receipt.task_id = 'former-task'
+    $stale.receipt.payload_hash = $stale.payload_hash = Get-LtPayloadHash $stale
+    $stale | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $paths.QueuePath 'records\wfcase-independent.json') -Encoding utf8
+    $page = Read-CaseDashboard
+    Assert-Case ($page.workflows.status -ceq 'partial' -and $page.workflows.completed -eq 1 -and
+        'Unverified' -cin $page.workflows.items.status -and $short -cnotin $page.workflows.items.ref -and
+        !$page.items[0].workflowRef) 'former chat never gets a review link'
 } finally {
     $env:COMPUTERNAME = $oldMachine
     $env:CODEX_THREAD_ID = $oldThread

@@ -290,6 +290,7 @@ function Get-WorkflowSummary($Id,$Group,$Index,$Conflicts) {
     }
     [pscustomobject][ordered]@{
         workflow_id=$Id; root_ref=(Get-PrMessageDigest $root.message_id).Substring(0,16)
+        root_room=$root.destination.project_room; root_machine=$root.destination.machine
         origin_room=$root.source.project_room; completion_owner=$owner
         responsible_rooms=@($rooms | Sort-Object -Unique)
         status=$status; attention=$attention; message_count=$rows.Count
@@ -365,7 +366,8 @@ function Get-PrWorkflowStatus {
         } catch {
             $invalid++
             [pscustomobject]@{workflow_id=$id; status='Unverified'; attention=$true; message_count=$group.Count
-                root_ref=$null; origin_room=$null; completion_owner=$null; responsible_rooms=@()
+                root_ref=$null; root_room=$null; root_machine=$null
+                origin_room=$null; completion_owner=$null; responsible_rooms=@()
                 outstanding_count=$null; missing_results=$null; exceptions=$null}
         }
     })
@@ -376,4 +378,54 @@ function Get-PrWorkflowStatus {
     }
 }
 
-Export-ModuleMember -Function New-PrWorkflowReference, Assert-PrWorkflowMessage, Get-PrWorkflowStatus
+# Link a verified reply only to the outstanding draft. The caller checks the
+# actual mailbox, attachment and packet. A link grants no business authority.
+function New-PrTimecardDecisionReference {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object[]]$Records,
+        [Parameter(Mandatory)][string]$WorkflowId,
+        [Parameter(Mandatory)][string]$DeliveryMessageId,
+        [Parameter(Mandatory)][string]$VerifiedSentMessageId,
+        [Parameter(Mandatory)][string]$ReplySender,
+        [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}\z')][string]$SentDraftHash,
+        [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}\z')][string]$CurrentDraftHash,
+        [Parameter(Mandatory)][string]$MessageId,
+        [Parameter(Mandatory)][string]$DispatchId
+    )
+    $ErrorActionPreference = 'Stop'
+    if ($ReplySender -notin 'WesWill@BuyYourHomeLLC.com','Wes@myBrowning.net' -or
+        $SentDraftHash -ine $CurrentDraftHash) { throw 'TimecardReplyEvidenceMismatch' }
+    $view = Get-PrWorkflowStatus -Records $Records
+    $case = @($view.workflows | Where-Object { $_.workflow_id -ceq $WorkflowId })
+    if ($case.Count -ne 1 -or $case[0].status -cne 'WaitingForWes' -or
+        $case[0].completion_owner -cne 'Invoice Entry') { throw 'NoVerifiedTimecardWait' }
+
+    $drafts = @($Records | Where-Object { $_.message_id -ceq $DeliveryMessageId })
+    if ($drafts.Count -ne 1) { throw 'TimecardDraftNotUnique' }
+    $draft = $drafts[0]
+    $link = Get-WorkflowRef $draft
+    $roots = @($Records | Where-Object { $_.message_id -ceq $link.root_message_id })
+    $returns = @($Records | Where-Object { $_.parent_message_id -ceq $DeliveryMessageId -and $_.message_type -ceq 'result' })
+    $prior = @($Records | Where-Object {
+        ($_.parent_message_id -ceq $DeliveryMessageId -and $_.message_type -ceq 'decision') -or
+        $_.message_id -ieq $MessageId -or $_.dispatch_id -ieq $DispatchId
+    })
+    . "$PSScriptRoot\RecipientPickup.ps1"
+    $rooms = Get-PrPickupRooms
+    $root = $roots[0]
+    $waits = @($root.status_updates | Where-Object { $_.detail -cmatch '^PR-WORKFLOW/' })
+    if ($roots.Count -ne 1 -or $root.state -cne 'Processing' -or $link.workflow_id -cne $WorkflowId -or
+        $draft.message_type -cne 'request' -or !$link.require_result -or
+        $root.source.project_room -cne 'Email Monitor' -or $root.destination.project_room -cne 'Invoice Entry' -or
+        $root.source.machine -cne 'OFFICEASSIST' -or $root.destination.machine -cne 'OFFICEASSIST' -or
+        $root.source.task_id -cne $rooms['Email Monitor'] -or $root.destination.task_id -cne $rooms['Invoice Entry'] -or
+        !(Test-WorkflowEndpoint $draft.destination $root.source) -or !(Test-WorkflowEndpoint $draft.source $root.destination) -or
+        !$waits.Count -or $waits[-1].detail -cne "PR-WORKFLOW/1 WaitingForWes $DeliveryMessageId" -or
+        $prior.Count -or $returns.Count -ne 1 -or $returns[0].payload.sent_message_id -cne $VerifiedSentMessageId) {
+        throw 'TimecardDraftLinkMismatch'
+    }
+    New-PrWorkflowReference -MessageId $MessageId -DispatchId $DispatchId -ParentRecord $draft -WorkflowId $WorkflowId
+}
+
+Export-ModuleMember -Function New-PrWorkflowReference, New-PrTimecardDecisionReference, Assert-PrWorkflowMessage, Get-PrWorkflowStatus

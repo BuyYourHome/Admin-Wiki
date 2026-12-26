@@ -70,7 +70,45 @@ function Get-NextAction {
     }
 }
 
-# Use one List snapshot for both views. List suppresses some directory errors,
+# Project only reviewed room labels, counts and the private owner lookup code.
+# The workflow digest, task IDs, payload and email evidence must stay local.
+function Get-WorkflowAttention {
+    param([AllowEmptyCollection()][object[]]$Snapshot)
+    Import-Module (Join-Path $RepositoryRoot 'tools\pr-messaging\ProjectRoomWorkflow.psm1') -Scope Local -Function Get-PrWorkflowStatus -ErrorAction Stop
+    $view = Get-PrWorkflowStatus -Records $Snapshot
+    $allowedRooms = @('Email Monitor','Invoice Entry')
+    $states = @('Queued','Delivery Attempted','Accepted','Processing','InProgress','WaitingForWes','AwaitingResult','Exception','Completed')
+    $byRef = @{}
+    $partial = $view.status -cne 'available'
+    foreach ($row in $view.workflows) {
+        if (!$row.root_ref) { continue }
+        $byRef[$row.root_ref] = 1 + [int]$byRef[$row.root_ref]
+    }
+    $safe = @(foreach ($row in $view.workflows) {
+        $verified = $row.status -cin $states -and $row.root_ref -cmatch '^[0-9a-f]{16}\z' -and
+            $workflowTargets[$row.root_ref] -ceq $row.root_room -and !$staleRoutes.ContainsKey($row.workflow_id) -and
+            $byRef[$row.root_ref] -eq 1 -and $row.root_machine -ceq 'OFFICEASSIST' -and
+            $row.root_room -cin $allowedRooms -and $row.origin_room -cin $allowedRooms -and
+            $row.completion_owner -cin $allowedRooms -and $row.responsible_rooms -is [array] -and
+            !@($row.responsible_rooms | Where-Object { $_ -cnotin ($allowedRooms + 'Wes') }).Count
+        if (!$verified) {
+            $partial = $true
+            [ordered]@{ref=$null; rootRoom=$null; machine=$null; origin=$null; owner=$null
+                next=@(); status='Unverified'; messages=[int]$row.message_count; attention=$true}
+            continue
+        }
+        [ordered]@{ref=$row.root_ref; rootRoom=$row.root_room; machine=$row.root_machine
+            origin=$row.origin_room; owner=$row.completion_owner; next=@($row.responsible_rooms)
+            status=$row.status; messages=[int]$row.message_count; attention=[bool]$row.attention}
+    })
+    [ordered]@{
+        status=if ($partial) { 'partial' } else { 'available' }
+        total=$safe.Count; completed=@($safe | Where-Object { $_.status -ceq 'Completed' }).Count
+        untracked=$view.untracked_rows; items=$safe
+    }
+}
+
+# Use one List snapshot for all views. List suppresses some directory errors,
 # so check its error stream before treating an empty array as a verified zero.
 try {
     if (!(Test-Path -LiteralPath (Join-Path $QueuePath 'records') -PathType Container)) { throw 'Missing records directory.' }
@@ -79,6 +117,8 @@ try {
     # Windows PowerShell 5.1 emits a single array. Wrapping the pipeline in
     # @() would pass that array as one nested record.
     $records = $recordsJson | ConvertFrom-Json
+    if ($recordsJson -match '^\[\s*\]$') { $records = @() }
+    elseif ($null -eq $records) { throw 'Incomplete snapshot.' }
 } catch {
     # The HTTP handlers include the exception message in their 503 responses.
     throw 'Project Room attention records are unavailable.'
@@ -90,6 +130,34 @@ try {
 } catch { $deferralsLoaded = $false }
 $items = [System.Collections.Generic.List[object]]::new()
 $latestTerminalByReference = @{}
+
+# Owner lookups work only in a registered task. Keep old task IDs and raw
+# message IDs off the page, including in the per-message exception list.
+$workflowTargets = @{}
+$workflowRefs = @{}
+$staleRoutes = @{}
+try {
+    . (Join-Path $RepositoryRoot 'tools\pr-messaging\Message-Integrity.ps1')
+    . (Join-Path $RepositoryRoot 'tools\pr-messaging\RecipientPickup.ps1')
+    $pins = Get-PrPickupRooms
+    foreach ($record in $records) {
+        if ('pr-workflow-v1' -notin $record.references.reference_id) { continue }
+        $key = (Get-PrMessageDigest $record.message_id).Substring(0,16)
+        $workflowRefs[$record.message_id] = $key
+        $valid = !$workflowTargets.ContainsKey($key) -and $record.authoritative -is [bool] -and $record.authoritative
+        foreach ($endpoint in $record.source,$record.destination) {
+            if ($endpoint.project_room -isnot [string] -or $endpoint.project_room -cnotin $pins.Keys -or
+                $endpoint.machine -isnot [string] -or $endpoint.machine -cne 'OFFICEASSIST' -or
+                $endpoint.task_id -isnot [string] -or $endpoint.task_id -cne $pins[$endpoint.project_room]) { $valid = $false }
+        }
+        $workflowTargets[$key] = if ($valid) { $record.destination.project_room } else { $null }
+        if (!$valid) {
+            foreach ($link in $record.references) {
+                if ($link.reference_id -ieq 'pr-workflow-v1' -and $link.workflow_id) { $staleRoutes[$link.workflow_id] = $true }
+            }
+        }
+    }
+} catch { $workflowTargets = @{}; $workflowRefs = @{} }
 
 # The feed carries status only. Never send its stored package bindings to the browser.
 $emailSnapshots = @()
@@ -132,6 +200,7 @@ foreach ($snapshot in $emailSnapshots) {
 
 foreach ($record in $records) {
     if ($record.state -notin @('Completed', 'Rejected as Wrong Room')) { continue }
+    if ('pr-workflow-v1' -in $record.references.reference_id) { continue }
     $reference = Get-FirstScalarProperty -Value $record.result.data -Names @('invoice', 'invoice_number', 'bill_number', 'transaction_id')
     $referenceText = Get-SafeText -Value $reference -MaximumLength 120
     $referenceKey = if ($referenceText) { $referenceText.ToLowerInvariant() } else { '' }
@@ -148,6 +217,29 @@ foreach ($record in $records) {
     if ($record.state -ne 'Delivery Ambiguous' -and $record.destination.project_room -eq 'Email Monitor' -and $record.destination.machine -eq 'OFFICEASSIST' -and
         $trackedEmailRecords.Contains("$($record.message_id):$($record.payload_hash)")) { continue }
     if ($record.payload.synthetic_test -eq $true -or $record.result.data.synthetic_test -eq $true) { continue }
+    if ('pr-workflow-v1' -in $record.references.reference_id) {
+        $lookup = $workflowRefs[[string]$record.message_id]
+        $target = if ($lookup) { $workflowTargets[$lookup] }
+        $updated = $null
+        if ($record.updated_at_utc) {
+            try { $updated = ([DateTimeOffset]$record.updated_at_utc).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ') }
+            catch { $updated = $null }
+        }
+        $classification = Get-AttentionClassification -Record $record -Detail ([string]$record.result.detail)
+        $items.Add([ordered]@{
+            messageId = if ($target) { $lookup } else { 'Unverified' }
+            workflowRef = if ($target) { $lookup } else { $null }
+            state = [string]$record.state
+            classification = $classification
+            destinationRoom = $target
+            destinationMachine = if ($target) { 'OFFICEASSIST' } else { $null }
+            updatedAt = $updated
+            reference = if ($target) { "Workflow message $lookup" } else { 'Unverified workflow message' }
+            blocker = 'Review the original evidence in the registered room.'
+            nextAction = Get-NextAction -Record $record -Classification $classification
+        })
+        continue
+    }
     if ($record.source.project_room -notin $transactionRooms -and $record.destination.project_room -notin $transactionRooms) { continue }
     if ($record.message_id -match '(?i)readiness|profile-migration|docscan-remediation|rollback-review|connector-readiness|browser-readiness|machine-readiness|dispatcher-validation') { continue }
 
@@ -200,11 +292,17 @@ try {
 } catch {
     $deferrals = [ordered]@{ status = 'unavailable'; total = $null; items = @() }
 }
+try {
+    $workflows = Get-WorkflowAttention -Snapshot $records
+} catch {
+    $workflows = [ordered]@{status='unavailable'; total=$null; completed=$null; untracked=$null; items=@()}
+}
 $payload = [ordered]@{
     ok = $true
     generatedAtUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     emailApprovalFeed = $emailApprovalFeed
     deferrals = $deferrals
+    workflows = $workflows
     counts = [ordered]@{
         total = $sorted.Count
         wesDecision = @($sorted | Where-Object { $_.classification -eq 'wes-decision' }).Count
