@@ -185,6 +185,7 @@ $forward=@{}`)
   const candidate = sha(inventory(files))
   const support = {}
   for (const n of ['Manage-ProjectRoomMessage.ps1','ProjectRoomDeferrals.psm1','Get-ProjectRoomWork.ps1',
+    'ProjectRoomWorkflow.psm1','ProgressEvidence.ps1',
     'Measure-ProjectRoomProgress.ps1','low-token/Common.ps1','Message-Integrity.ps1',
     'RecipientPickup.ps1','RecipientEvidence.ps1'])
     support[n] = read('../' + n)

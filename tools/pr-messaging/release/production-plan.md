@@ -4,6 +4,10 @@ Wes approved this scope on December 23, 2026. Start with the two existing OFFICE
 
 On December 25 Wes directed development to continue under the existing authorization without waiting for another instruction between steps. Keep working on independent items when one is blocked. Resume a blocked step when its prerequisite is met. Separate production decisions remain with Wes.
 
+## December 26 workflow tracking development
+
+Wes authorized [shared Workflow IDs and a read-only transaction summary](workflow-tracking.md) as a separate development change. Keep individual message and duplicate protections. This adds no production sender changes, backfill, Dashboard deployment or automatic pickup. The existing OFFICEASSIST coordination and release gates still apply.
+
 ## December 25 coordination with Invoice Entry
 
 Wes is handling Invoice Entry separately in its existing OFFICEASSIST chat. Leave the room, its pickup work and any schedule decisions there. Do not open the room, start a parallel pickup, send a second notification or deploy over direct work from WVE. Keep the dispatcher disabled, preserve both retirements and never replay either notice. Before a coordinated release, check the room's actual progress and any schedule it adopted so only one automatic trigger can act on the same request.

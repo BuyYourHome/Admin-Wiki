@@ -156,6 +156,17 @@ function Get-PrDeferredAttention {
 # Index explicit identities, never full email text or fuzzy subject matches.
 # The owner still checks unstructured references and business dependencies.
 function Get-PrOwnerWorkKeys($r) {
+    # Preserve the pre-workflow duplicate key across different workflow IDs and
+    # historical untracked work. The stored message hash still covers the link.
+    if ('pr-workflow-v1' -in $r.references.reference_id) {
+        $withoutLink = [ordered]@{
+            message_type=$r.message_type; parent_message_id=$r.parent_message_id
+            source=$r.source; destination=$r.destination; authorization=$r.authorization
+            references=@($r.references | Where-Object { $_.reference_id -ine 'pr-workflow-v1' })
+            payload=$r.payload
+        }
+        "hash/$(Get-LtPayloadHash $withoutLink)"
+    }
     # The transport review build uses the unchanged Get-PrWorkKeys below.
     # Only these owners can treat a missing link with a real ID as display text.
     $mailId = $false

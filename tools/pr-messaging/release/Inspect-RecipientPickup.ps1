@@ -79,6 +79,8 @@ $files = @(
     'tools/pr-messaging/Message-Integrity.ps1'
     'tools/pr-messaging/low-token/Common.ps1'
     'tools/pr-messaging/ProjectRoomDeferrals.psm1'
+    'tools/pr-messaging/ProjectRoomWorkflow.psm1'
+    'tools/pr-messaging/ProgressEvidence.ps1'
     'tools/pr-messaging/RecipientPickup.ps1'
     'tools/pr-messaging/RecipientEvidence.ps1'
     'tools/pr-messaging/Get-ProjectRoomWork.ps1'

@@ -189,16 +189,37 @@ function New-MessageRecord {
     }
 }
 
+function Read-WorkflowAncestor([string]$Id) {
+    $path = Get-RecordPath $QueuePath $Id
+    if (!(Test-Path -LiteralPath $path -PathType Leaf -ErrorAction Stop)) { throw 'WorkflowAncestorMismatch' }
+    Read-Record $path
+}
+
 function Write-CentralMessage {
     param($Record)
     if (Test-PrRetiredNotice $Record.message_id $Record.dispatch_id $null) { throw 'RetiredNoticeNoReplay' }
     Invoke-WithQueueLock {
         $path = Get-RecordPath -Root $QueuePath -Id $Record.message_id
+        $tracked = 'pr-workflow-v1' -in $Record.references.reference_id
+        if ($tracked) { Import-Module "$PSScriptRoot\ProjectRoomWorkflow.psm1" -Scope Local }
         if (Test-Path -LiteralPath $path) {
             $existing = Read-Record -Path $path
             if ($existing.payload_hash -ne $Record.payload_hash) { throw "MessageId already exists with different immutable content: $($Record.message_id)" }
+            if ($tracked) {
+                Assert-PrWorkflowMessage -Record $Record -LocalOnly
+                Assert-PrWorkflowMessage -Record $existing -LocalOnly
+            }
             $existing
             return
+        }
+        # Check only the named records while locked. No inventory scan or second store.
+        if ($tracked) { Assert-PrWorkflowMessage -Record $Record -LocalOnly }
+        if ($tracked -and $Record.parent_message_id) {
+            $link = $Record.references | Where-Object { $_.reference_id -ceq 'pr-workflow-v1' }
+            $parent = Read-WorkflowAncestor $Record.parent_message_id
+            $root = if ($link.root_message_id -ceq $Record.parent_message_id) { $parent }
+                    else { Read-WorkflowAncestor $link.root_message_id }
+            Assert-PrWorkflowMessage -Record $Record -ParentRecord $parent -RootRecord $root
         }
         $Record.state = "Queued"
         $Record.authoritative = $true
@@ -242,6 +263,10 @@ if ($Action -eq "Send") {
         Write-CentralMessage -Record $record | ConvertTo-Json -Depth 30
         return
     }
+    if ('pr-workflow-v1' -in $record.references.reference_id) {
+        Import-Module "$PSScriptRoot\ProjectRoomWorkflow.psm1" -Scope Local
+        Assert-PrWorkflowMessage -Record $record -LocalOnly
+    }
     New-Item -ItemType Directory -Path $SpoolPath -Force | Out-Null
     $record.state = "Pending Host"
     $record.authoritative = $false
@@ -250,6 +275,7 @@ if ($Action -eq "Send") {
     if (Test-Path -LiteralPath $spoolRecordPath) {
         $existing = Read-Record -Path $spoolRecordPath
         if ($existing.payload_hash -ne $record.payload_hash) { throw "Spool already contains MessageId with different content: $MessageId" }
+        if ('pr-workflow-v1' -in $record.references.reference_id) { Assert-PrWorkflowMessage -Record $existing -LocalOnly }
         $existing | ConvertTo-Json -Depth 30
         return
     }
@@ -262,18 +288,32 @@ if ($Action -eq "SyncSpool") {
     if (-not (Test-Path -LiteralPath $QueuePath)) { throw "Central PR messaging host is unavailable: $QueuePath" }
     New-Item -ItemType Directory -Path $SpoolPath -Force | Out-Null
     $synced = @()
+    $heldLinks = @()
     Get-ChildItem -LiteralPath $SpoolPath -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object {
         $spooled = Read-Record -Path $_.FullName
         if (Test-PrRetiredNotice $spooled.message_id $spooled.dispatch_id $null) {
             Write-Warning 'Retired notice preserved in spool. No replay.'
             return
         }
-        $central = Write-CentralMessage -Record $spooled
+        # Isolate only known reference failures before publication. An unknown
+        # write outcome, I/O error or unavailable host must still stop the sync.
+        try {
+            $central = Write-CentralMessage -Record $spooled
+        } catch {
+            if ('pr-workflow-v1' -notin $spooled.references.reference_id -or
+                $_.Exception.Message -cnotmatch '^(InvalidWorkflow[A-Za-z]+|Workflow[A-Za-z]+Mismatch|UnexpectedWorkflowFields|WorkflowReferenceMissingOrRepeated)$') {
+                throw
+            }
+            $heldLinks += (Get-PrMessageDigest $spooled.message_id).Substring(0,16)
+            return
+        }
         if ($central.payload_hash -ne $spooled.payload_hash) { throw "Central hash mismatch for $($spooled.message_id)." }
         Remove-Item -LiteralPath $_.FullName -Force
         $synced += $spooled.message_id
     }
-    [pscustomobject]@{ result = "Synced"; count = $synced.Count; message_ids = $synced } | ConvertTo-Json -Depth 10
+    $summary = [ordered]@{ result = "Synced"; count = $synced.Count; message_ids = $synced }
+    if ($heldLinks.Count) { $summary.result = 'Partial'; $summary.deferred_workflow_refs = $heldLinks }
+    [pscustomobject]$summary | ConvertTo-Json -Depth 10
     return
 }
 
@@ -508,6 +548,17 @@ Invoke-WithQueueLock {
         "Update" {
             Assert-DestinationActor -Record $record
             if ($record.state -notin @("Accepted", "Processing")) { throw "Status updates require Accepted or Processing state." }
+            if ($Detail -imatch '^\s*PR-WORKFLOW/') {
+                if ($record.parent_message_id -or $Detail -cnotmatch '^PR-WORKFLOW/1 WaitingForWes [A-Za-z0-9][A-Za-z0-9._-]{2,127}\z' -or
+                    $ActorProjectRoom -cne $record.destination.project_room -or $ActorTaskId -cne $record.destination.task_id -or
+                    $ActorTaskId -cne $env:CODEX_THREAD_ID -or $record.destination.machine -cne $env:COMPUTERNAME -or
+                    $ExpectedHash -cne $record.payload_hash -or
+                    $ExpectedVersion -cne (Get-Sha256 ($record | ConvertTo-Json -Depth 30 -Compress))) {
+                    throw 'Workflow wait requires the current owner and exact reviewed root.'
+                }
+                Import-Module "$PSScriptRoot\ProjectRoomWorkflow.psm1" -Scope Local
+                Assert-PrWorkflowMessage -Record $record -LocalOnly
+            }
             # Structured controls must still describe the same receipt, attempt,
             # open token and event history while the canonical lock is held.
             if ($Detail -match '^\s*PR-(DEFER|RESUME|REVIEW)') {

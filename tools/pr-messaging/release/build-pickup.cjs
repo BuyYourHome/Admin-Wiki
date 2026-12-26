@@ -87,7 +87,9 @@ function applyPickupRetirement(files,manager) {
     ['        $spooled = Read-Record -Path $_.FullName','        $central = Write-CentralMessage -Record $spooled']
   ]) {
     const before = part(files[manager].toString(),start,end)
-    patch(files,manager,before,part(canonical,start,end))
+    // The frozen worker does not create workflow messages or sync owner spools.
+    const ownerEnd = start.includes('$spooled =') ? '        # Isolate only known reference failures' : end
+    patch(files,manager,before,part(canonical,start,ownerEnd))
   }
   const get = '    if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }'
   patch(files,manager,get+'\n',part(canonical,get,"    if($record.administrative_closure.disposition -ceq 'SupersededSyntheticRetired' -and"))
@@ -163,6 +165,7 @@ function buildPickupReview() {
   const owners = {}
   const canonical = 'Manage-ProjectRoomMessage.ps1'
   for (const n of [canonical,'ProjectRoomDeferrals.psm1','low-token/Common.ps1','Message-Integrity.ps1',
+    'ProjectRoomWorkflow.psm1','ProgressEvidence.ps1','Measure-ProjectRoomProgress.ps1',
     'RecipientPickup.ps1','RecipientEvidence.ps1','release/NotifiedEvidence.ps1',
     'release/NotifiedAcceptance.ps1','release/NotifiedPickup.ps1'])
     owners[n] = Buffer.from(source('../'+n))

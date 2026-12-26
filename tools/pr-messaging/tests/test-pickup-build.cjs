@@ -6,6 +6,8 @@ const {buildPickupReview,checkRetirementCoverage} = require('../release/build-pi
 const {buildReview, inventory} = require('../release/build.cjs')
 const {files, owners, summary} = buildPickupReview()
 const again = buildPickupReview()
+for (const name of ['ProjectRoomWorkflow.psm1','ProgressEvidence.ps1','Measure-ProjectRoomProgress.ps1'])
+  assert.ok(owners[name], 'Missing owner workflow support '+name)
 assert.deepEqual(again.summary,summary)
 assert.deepEqual(inventory(files),inventory(again.files))
 assert.deepEqual(inventory(owners),inventory(again.owners))
@@ -130,7 +132,7 @@ const parse = [
 for (const host of process.platform==='win32' ? ['powershell.exe','pwsh.exe'] : ['pwsh']) {
   const p=spawnSync(host,['-NoProfile','-NonInteractive','-Command',parse],{input:JSON.stringify(items),encoding:'utf8',windowsHide:true})
   if(p.error || p.status !== 0) throw Error(String(p.error||p.stderr))
-  assert.match(p.stdout,/^PASS 24 scripts/)
+  assert.match(p.stdout,/^PASS 27 scripts/)
   console.log(host,p.stdout.trim())
 }
 console.log('PASS guarded worker and recipient integration')
