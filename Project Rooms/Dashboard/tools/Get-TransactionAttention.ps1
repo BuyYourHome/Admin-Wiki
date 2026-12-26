@@ -76,7 +76,7 @@ function Get-WorkflowAttention {
     param([AllowEmptyCollection()][object[]]$Snapshot)
     Import-Module (Join-Path $RepositoryRoot 'tools\pr-messaging\ProjectRoomWorkflow.psm1') -Scope Local -Function Get-PrWorkflowStatus -ErrorAction Stop
     $view = Get-PrWorkflowStatus -Records $Snapshot
-    $allowedRooms = @('Email Monitor','Invoice Entry')
+    $allowedRooms = @('Email Monitor','Invoice Entry','Doc Scan')
     $states = @('Queued','Delivery Attempted','Accepted','Processing','InProgress','WaitingForWes','AwaitingResult','Exception','Completed')
     $byRef = @{}
     $partial = $view.status -cne 'available'
@@ -97,6 +97,7 @@ function Get-WorkflowAttention {
                 next=@(); status='Unverified'; messages=[int]$row.message_count; attention=$true}
             continue
         }
+        $verifiedWorkflows[$row.workflow_id] = $true
         [ordered]@{ref=$row.root_ref; rootRoom=$row.root_room; machine=$row.root_machine
             origin=$row.origin_room; owner=$row.completion_owner; next=@($row.responsible_rooms)
             status=$row.status; messages=[int]$row.message_count; attention=[bool]$row.attention}
@@ -140,15 +141,30 @@ try {
     . (Join-Path $RepositoryRoot 'tools\pr-messaging\Message-Integrity.ps1')
     . (Join-Path $RepositoryRoot 'tools\pr-messaging\RecipientPickup.ps1')
     $pins = Get-PrPickupRooms
+    $scanPins = $null
     foreach ($record in $records) {
         if ('pr-workflow-v1' -notin $record.references.reference_id) { continue }
         $key = (Get-PrMessageDigest $record.message_id).Substring(0,16)
         $workflowRefs[$record.message_id] = $key
         $valid = !$workflowTargets.ContainsKey($key) -and $record.authoritative -is [bool] -and $record.authoritative
-        foreach ($endpoint in $record.source,$record.destination) {
-            if ($endpoint.project_room -isnot [string] -or $endpoint.project_room -cnotin $pins.Keys -or
-                $endpoint.machine -isnot [string] -or $endpoint.machine -cne 'OFFICEASSIST' -or
-                $endpoint.task_id -isnot [string] -or $endpoint.task_id -cne $pins[$endpoint.project_room]) { $valid = $false }
+        if ('Doc Scan' -cin $record.source.project_room,$record.destination.project_room) {
+            # Only the four supported scan routes qualify. Failure to resolve the
+            # optional scan manifest must leave the original two rooms visible.
+            if ($null -eq $scanPins) {
+                try {
+                    Import-Module (Join-Path $RepositoryRoot 'tools\pr-messaging\release\DocScanPickup.psm1') -Scope Local -Function Get-PrDocScanRooms,Test-PrDocScanRoute -ErrorAction Stop
+                    $scanPins = Get-PrDocScanRooms
+                } catch { $scanPins = $false }
+            }
+            try {
+                $valid = $valid -and $scanPins -and (Test-PrDocScanRoute -Record $record -Pins $scanPins)
+            } catch { $valid = $false }
+        } else {
+            foreach ($endpoint in $record.source,$record.destination) {
+                if ($endpoint.project_room -isnot [string] -or $endpoint.project_room -cnotin $pins.Keys -or
+                    $endpoint.machine -isnot [string] -or $endpoint.machine -cne 'OFFICEASSIST' -or
+                    $endpoint.task_id -isnot [string] -or $endpoint.task_id -cne $pins[$endpoint.project_room]) { $valid = $false }
+            }
         }
         $workflowTargets[$key] = if ($valid) { $record.destination.project_room } else { $null }
         if (!$valid) {
@@ -158,6 +174,16 @@ try {
         }
     }
 } catch { $workflowTargets = @{}; $workflowRefs = @{} }
+
+# A valid local destination is insufficient when an ancestor or a return fails
+# verification. Expose owner lookups only for the verified groups in this snapshot.
+$verifiedWorkflows = @{}
+try {
+    $workflows = Get-WorkflowAttention -Snapshot $records
+} catch {
+    $verifiedWorkflows = @{}
+    $workflows = [ordered]@{status='unavailable'; total=$null; completed=$null; untracked=$null; items=@()}
+}
 
 # The feed carries status only. Never send its stored package bindings to the browser.
 $emailSnapshots = @()
@@ -219,7 +245,10 @@ foreach ($record in $records) {
     if ($record.payload.synthetic_test -eq $true -or $record.result.data.synthetic_test -eq $true) { continue }
     if ('pr-workflow-v1' -in $record.references.reference_id) {
         $lookup = $workflowRefs[[string]$record.message_id]
-        $target = if ($lookup) { $workflowTargets[$lookup] }
+        $links = @($record.references | Where-Object { $_.reference_id -ieq 'pr-workflow-v1' })
+        $target = $null
+        if ($lookup -and $links.Count -eq 1 -and $links[0].workflow_id -is [string] -and
+            $verifiedWorkflows.ContainsKey($links[0].workflow_id)) { $target = $workflowTargets[$lookup] }
         $updated = $null
         if ($record.updated_at_utc) {
             try { $updated = ([DateTimeOffset]$record.updated_at_utc).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ') }
@@ -291,11 +320,6 @@ try {
     $deferrals = Get-PrDeferredAttention -Records $records -TrackedEmailRecords $trackedEmailRecords
 } catch {
     $deferrals = [ordered]@{ status = 'unavailable'; total = $null; items = @() }
-}
-try {
-    $workflows = Get-WorkflowAttention -Snapshot $records
-} catch {
-    $workflows = [ordered]@{status='unavailable'; total=$null; completed=$null; untracked=$null; items=@()}
 }
 $payload = [ordered]@{
     ok = $true
