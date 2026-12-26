@@ -80,6 +80,7 @@ class Element {
     ...deferred, priority: 'time-sensitive', ref: '1111111111111111', reason: 'Check deadline',
     createdAt: '2026-12-22T07:30:00Z', dueAt: '2026-12-22T15:05:00Z'
   };
+  urgent.decisionContext = { blocker: ['unverified'], reference: 'Check deadline' };
   const hostIssue = {
     ...deferred, priority: 'system', ref: '2222222222222222', scope: 'system',
     room: 'Other Room', reason: 'Host unavailable', createdAt: null, count: 2
@@ -128,7 +129,7 @@ class Element {
     choice.value = code;
     choice.listeners.change();
     assert.equal(copies.length, i, 'No automatic clipboard access');
-    assert.ok(!preview.hidden && !copy.hidden && preview.readOnly);
+    assert.ok(preview.hidden && !copy.hidden && preview.readOnly);
     assert.match(preview.value, intents[i]);
     assert.ok(preview.value.includes(`(${code})`));
     assert.match(preview.value, /owner-chat turn.*Accepted or Processing work with an active deferral/);
@@ -139,7 +140,7 @@ class Element {
     preview.value = 'untrusted text';
     await copy.listeners.click();
     assert.equal(copies.at(-1), expected, 'Copy comes from the fixed template');
-    assert.match(first.children.at(-1).textContent, /Copied.*Nothing was submitted or approved/);
+    assert.match(locate(first, 'details').children.at(-1).textContent, /Copied.*Nothing was submitted or approved/);
   }
   choice.value = 'approve';
   choice.listeners.change();
@@ -154,7 +155,8 @@ class Element {
   assert.ok(otherPreview.focused && otherPreview.selected);
   assert.match(otherPreview.value, /0123456789abcdef/);
   assert.doesNotMatch(otherPreview.value, /1111111111111111/);
-  assert.match(second.children.at(-1).textContent, /Copy the selected text/);
+  assert.equal(otherPreview.hidden, false);
+  assert.match(locate(second, 'details').children.at(-1).textContent, /Copy the selected text/);
   assert.equal(reads, 2, 'Review controls make no requests');
 
   const backlog = Array.from({ length: 5000 }, (_, i) => ({
@@ -288,5 +290,23 @@ class Element {
   assert.match(nodes.wesDeferredSummary.textContent, /unknown/);
   assert.equal(nodes.wesApprovedSection.hidden, true);
   assert.equal(nodes.wesAttentionRefresh.disabled, false);
-  console.log('Passed approval, awaiting send, blockers, deferred rooms, workflows, owner review prompts, clipboard fallback, priority, age, Eastern due time, privacy, read-only refresh and incomplete feeds.');
+  data = {ok:true, items:[], generatedAtUtc:'2026-12-22T08:30:00Z', deferrals:{
+    status:'available', total:2, items:[
+      {...urgent, reason:'Decision pending'},
+      {...deferred, reason:'Decision pending', decisionContext:{
+        reference:'INV-123', question:'Record this invoice?', mail:{subject:'Invoice example',
+          link:'https://outlook.office365.com/owa/?ItemID=example&exvsurl=1&viewmodel=ReadMessageItem'}
+      }}
+    ]}};
+  await nodes.wesAttentionRefresh.listeners.click();
+  const decisions = nodes.wesDeferredGroups.children[0];
+  decisions.open = true;
+  decisions.listeners.toggle();
+  const cards = descendants('wesDeferredGroups');
+  const rendered = cards.map(node => node.textContent).join(' ');
+  assert.match(rendered, /Missing context/);
+  assert.match(rendered, /Invoice example.*Record this invoice\?/);
+  assert.doesNotMatch(rendered, /private fixture text/);
+  assert.equal(cards.filter(node => node.tag === 'a').length, 1);
+  console.log('Passed decision context, approval, awaiting send, blockers, deferred rooms, workflows, owner review prompts, clipboard fallback, priority, age, Eastern due time, privacy, read-only refresh and incomplete feeds.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

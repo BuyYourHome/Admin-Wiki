@@ -292,6 +292,17 @@ try {
 } catch {
     $deferrals = [ordered]@{ status = 'unavailable'; total = $null; items = @() }
 }
+# Both hosts invoke this script in the request scope. Fail closed for CLI,
+# remote clients and unrecognized hosts, even if the browser claims to be local.
+$http = Get-Variable -Name context -Scope 1 -ValueOnly -ErrorAction SilentlyContinue
+$localView = $http -is [System.Net.HttpListenerContext] -and $http.Request.IsLocal -and
+    $http.Request.Url.Host -in '127.0.0.1','localhost','10.0.0.105'
+try {
+    . (Join-Path $PSScriptRoot 'DecisionContext.ps1')
+    Add-DecisionContext -Records $records -Items $items -Deferred $deferrals.items -LocalView $localView
+} catch {
+    # Context is optional. Keep the original status and counts available.
+}
 try {
     $workflows = Get-WorkflowAttention -Snapshot $records
 } catch {

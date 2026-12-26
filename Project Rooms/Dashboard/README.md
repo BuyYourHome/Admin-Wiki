@@ -40,13 +40,19 @@ Out of scope:
 
 ## Current Status
 
+### Decision context
+
+On WesStudio, use **Needs Wes** or **Deferred work** to review the originating email subject, date, short summary and matching Outlook link when available. Only the local host may include this email context. The link must match the same message ID and Outlook URL in both source fields of one verified Email Monitor handoff. No mailbox lookup occurs. No attachments or raw payloads are served.
+
+Dashboard joins one deferred reference to one visible transaction in the same snapshot. It checks room, machine, authority and message integrity. A recorded question is separate from a suggested review question. **Missing context** means the owner must supply the missing evidence or exact question. Even a matching record cannot establish whether later work resolved it outside the queue. Verify current status in the owning room before any decision. No decision or delivery action runs here.
+
 ### Deferred work across Project Rooms (2026-12-22)
 
 Open **Needs Wes → Deferred work** and expand an owning room to see its reminders. Each entry shows the reason, priority, scope, age, next step, machine and an opaque reference. Due times use Eastern time when available. System issues and time-sensitive items appear first. Approval requests stay separate and retain their own count. Ask the owning room to verify the source and any prior action before deciding what to do with an item.
 
 **Refresh requests** uses the same central snapshot for decisions and reminders across all rooms. Opening a room reads only that snapshot. The count includes unresolved delivery and blocked results. A pending receipt can still arrive normally. Local dispatcher holds are outside this view. An unavailable report means the count is unknown. A partial report may omit items.
 
-For an individual message with an identified owner, choose **Investigate**, **Review resumption**, **Revisit later**, **Review dismissal** or **Provide instructions**. Read the preview, select **Copy review request** and paste it into the named owning chat on the indicated machine. If the browser blocks clipboard access, manually copy the selected text. Add private instructions only in the owning chat.
+For an individual message with an identified owner, open **Details & review options** and choose **Investigate**, **Review resumption**, **Revisit later**, **Review dismissal** or **Provide instructions**. Select **Copy review request** and paste it into the named owning chat on the indicated machine. If the browser blocks clipboard access, manually copy the selected text. Add private instructions only in the owning chat.
 
 The copy includes only the room, machine, opaque reference and fixed review wording. The owner must resolve that reference using `Get-ProjectRoomWork.ps1 -ProjectRoom … -Reference …`, verify prior actions, show Wes the source context and blocker, obtain any required direct confirmation and log the verified instruction once against the original record. Stop if the match is uncertain. Dashboard cannot approve, dismiss, retry, release a hold or submit work. See [[Project Room Messaging Rule#Defer Individual Exceptions Across All Project Rooms]].
 
@@ -196,7 +202,7 @@ Rules:
 2. Include transaction-related records in `Delivery Ambiguous`, `Blocked`, or `Needs Wes` and the actionable Email Monitor approval feed statuses. Do not rewrite central lifecycle states.
 3. Exclude synthetic tests and records explicitly finalized as superseded.
 4. Return only safe summary fields: record id, state, owning/destination Project Room, machine, timestamps, attempt counts, safe amount/company/project/reference fields, blocker, next action, and exact Wes decision when applicable.
-5. Never expose the message payload, authorization sender, mailbox identifiers, source links, attachment paths, credentials, or hashes.
+5. Never expose raw payloads, authorization senders, mailbox addresses, attachment paths, credentials or hashes. Only the local decision view may include the verified Outlook link described above. Keep all source links off remote clients.
 6. Treat the view as display-only. Dashboard never retries delivery, changes central state, performs transaction work, or substitutes for the owning Project Room.
 7. `Delivery Ambiguous` shows the next bounded automatic-recovery action. `Needs Wes` shows the exact recorded decision. `Blocked` is classified as a system or workflow blocker for owning-PR follow-up.
 

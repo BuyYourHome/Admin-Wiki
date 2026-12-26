@@ -142,11 +142,17 @@
       groups.get(room).forEach(item => {
         const row = document.createElement("article");
         row.className = "wes-request";
-        row.append(text("h4", item.reference || item.messageId));
-        row.append(text("p", `${item.state} | ${item.destinationMachine || "Machine unverified"} | Updated ${item.updatedAt || "unknown"}`, "wes-request-meta"));
-        const decisionDetail = item.exactDecision || item.blocker;
-        if (decisionDetail) row.append(text("p", decisionDetail));
-        row.append(text("p", item.nextAction || "Owning Project Room review required."));
+        if (decisions) {
+          presentContext(row, item, room, true);
+          const details = document.createElement("details");
+          details.append(text("summary", "Details"), text("p", [item.state, item.destinationMachine, item.updatedAt, item.messageId].filter(Boolean).join(" · ")));
+          row.append(details);
+        } else {
+          row.append(text("h4", item.reference || item.messageId));
+          row.append(text("p", [item.state, item.destinationMachine, item.updatedAt].filter(Boolean).join(" · "), "wes-request-meta"));
+          if (item.blocker) row.append(text("p", item.blocker));
+          row.append(text("p", item.nextAction || "Owning Project Room review required."));
+        }
         if (decisions && (!("workflowRef" in item) || (isRef(item.workflowRef) && isRoom(item.destinationRoom)))) {
           const review = document.createElement("button");
           review.type = "button";
@@ -194,6 +200,49 @@
   }
 
   // Reuse the attention snapshot. Opening a room never polls a worker or a queue.
+  function presentContext(row, item, room, decision) {
+    const facts = item.decisionContext || {};
+    const mail = facts.mail;
+    const amount = /^\d+(\.\d{1,2})?$/.test(facts.amount)
+      ? Number(facts.amount).toLocaleString("en-US", { style: "currency", currency: "USD" }) : facts.amount;
+    const label = [facts.company, facts.project, facts.reference, amount].filter(Boolean).join(" · ");
+    row.append(text("h4", mail?.subject || label || item.reference || item.reason || room));
+    if (mail?.subject && label) row.append(text("p", label));
+    if (mail?.subject) {
+      const source = text("p", "Email" + (mail.received ? " received " +
+        new Date(mail.received).toLocaleDateString("en-US", { timeZone: "America/New_York" }) : "") + " · ");
+      if (/^https:\/\/outlook\.(office365|office)\.com\/owa\/\?ItemID=[\w%+.~=/\-]+(&exvsurl=1)?&viewmodel=ReadMessage(Item)?$/i.test(mail.link)) {
+        const link = text("a", "Open original email");
+        link.href = mail.link;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        source.append(link);
+      } else source.append(text("span", "Original link unavailable"));
+      row.append(source);
+      if (mail.summary) row.append(text("p", mail.summary));
+    }
+    const detail = [facts.blocker, item.blocker].find(value => typeof value === "string" && value.trim()) || "";
+    if (detail && detail !== facts.question) {
+      row.append(text("strong", "What the room reported"), text("p", detail));
+    }
+    if (!decision) return;
+    if (facts.question && (mail?.summary || label || (detail && detail !== facts.question))) {
+      row.append(text("strong", "Question on record"), text("p", facts.question));
+    } else {
+      row.append(text("strong", facts.question ? "Missing context · Source details unavailable" :
+        "Missing context · No exact question recorded"));
+      // A reported approval requirement is evidence of an issue, not permission.
+      for (const sentence of detail.split(/[.;]\s+/)) {
+        const approval = sentence.match(/^(.{2,120}) requires (?:explicit )?(?:Wes |your )?approval\b/i);
+        const destination = sentence.match(/^(.{2,80}) has no approved accounting destination\b/i);
+        if (approval) row.append(text("p", "For review only · Should " + room + " proceed with the " + approval[1] + "?"));
+        if (destination) row.append(text("p", "For review only · Where should " + destination[1] + " be recorded?"));
+      }
+    }
+    row.append(text("p", "Current status unverified. Ask " + room +
+      " to confirm what still needs your decision before acting.", "wes-request-meta"));
+  }
+
   function deferredStatus(summary, detail = "") {
     byId("wesDeferredSummary").textContent = `Deferred work · ${summary}`;
     byId("wesDeferredStatus").textContent = detail;
@@ -245,7 +294,8 @@
     };
     const preview = () => {
       field.value = request();
-      copy.hidden = field.hidden = !field.value;
+      copy.hidden = !field.value;
+      field.hidden = true;
       outcome.textContent = "";
     };
     preview();
@@ -257,8 +307,10 @@
       try {
         await navigator.clipboard.writeText(prompt);
         outcome.textContent = `Copied. Paste into ${owner}. Nothing was submitted or approved.`;
+        field.hidden = true;
       } catch {
         field.value = prompt;
+        field.hidden = false;
         field.focus();
         field.select();
         outcome.textContent = `Copy the selected text and paste into ${owner}. Nothing was submitted or approved.`;
@@ -346,14 +398,19 @@
         for (const { item, created, due, count } of group.rows) {
           const row = document.createElement("article");
           row.className = "wes-request";
-          row.append(text("h4", item.reason));
+          const decision = item.reason === "Decision pending";
+          if (decision || item.decisionContext) presentContext(row, item, group.room, decision);
+          else row.append(text("h4", item.reason));
           const timing = [priority[item.priority], `Age ${age(created)}`];
           if (due !== null) timing.push(`Due ${eastern.format(due)}`);
           row.append(text("p", timing.join(" · "), item.priority === "routine" ? "" : "wes-priority"));
-          row.append(text("p", item.nextAction));
+          if (!decision) row.append(text("p", item.nextAction));
           const coverage = count > 1 ? `${scope[item.scope]} · ${count} messages` : scope[item.scope];
-          row.append(text("p", `${coverage} · ${item.machine || "Machine unknown"} · Ref ${item.ref}`, "wes-request-meta"));
-          addOwnerReview(row, item, count);
+          const details = document.createElement("details");
+          details.append(text("summary", "Details & review options"),
+            text("p", [item.reason, coverage, item.machine || "Machine unknown", "Ref " + item.ref].join(" · "), "wes-request-meta"));
+          addOwnerReview(details, item, count);
+          row.append(details);
           section.append(row);
         }
       });
