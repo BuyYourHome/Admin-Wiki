@@ -255,6 +255,12 @@ function Get-PrWorkPlan {
             if (!$created) { throw 'No creation timestamp' }
             $control = Get-PrControl $r
             if ($control) { $code = $control.reason }
+            elseif ($Machine -ceq 'OFFICEASSIST' -and 'pr-workflow-v1' -in $r.references.reference_id -and
+                (($ProjectRoom -ceq 'Doc Scan' -and $r.source.project_room -cin 'Email Monitor','Invoice Entry') -or
+                 ($r.source.project_room -ceq 'Doc Scan' -and $ProjectRoom -cin 'Email Monitor','Invoice Entry'))) {
+                # These owners resume through the scan-specific dependency and filing checks.
+                $code = 'Dependency'
+            }
             elseif ([string]::IsNullOrWhiteSpace($r.authorization.authorized_by) -or
                 [string]::IsNullOrWhiteSpace($r.authorization.instruction)) { $code = 'Approval' }
         } catch { $code = 'Evidence' }
@@ -381,7 +387,7 @@ function Test-PrPickupParent($Record) {
 # Cache only in this process and invalidate on any file change. Never reuse a
 # caller's objects or treat cached data as authority to write a receipt.
 function Get-PrPickupRecords {
-    param([string]$Root, [hashtable]$Inventory, [switch]$Partial)
+    param([string]$Root, [hashtable]$Inventory, [switch]$Partial, [switch]$IncludeDocScan)
     $next = @{}
     if (!$Partial -and $script:pickupRoot -cne $Root) { $script:pickupCache = @{} }
     foreach ($id in $Inventory.Keys) {
@@ -396,7 +402,8 @@ function Get-PrPickupRecords {
             $record.message_id -cne $id) { throw 'Record identity differs from filename' }
         $next.Add($id,$prior)
         if ($record.destination.machine -ieq 'OFFICEASSIST' -and
-            $record.destination.project_room -in 'Email Monitor','Invoice Entry') { $record }
+            ($record.destination.project_room -in 'Email Monitor','Invoice Entry' -or
+             ($IncludeDocScan -and $record.destination.project_room -ieq 'Doc Scan'))) { $record }
     }
     # A narrow confirmation must neither trust nor evict the full snapshot.
     if (!$Partial) {

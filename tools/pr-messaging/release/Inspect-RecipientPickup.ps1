@@ -4,6 +4,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$ExpectedCommit,
     [Parameter(ParameterSetName='Source')][switch]$SourceOnly,
+    [switch]$IncludeDocScan,
     [Parameter(ParameterSetName='Office')][switch]$RequireInstalled
 )
 $ErrorActionPreference = 'Stop'
@@ -64,6 +65,7 @@ if (!$SourceOnly) {
 }
 
 $skills = @('email-monitor','invoice-entry')
+if ($IncludeDocScan) { $skills += 'doc-scan' }
 $files = @(
     'tools/pr-messaging/release/Inspect-RecipientPickup.ps1'
     'tools/pr-messaging/release/recipient-operations.md'
@@ -85,6 +87,11 @@ $files = @(
     'tools/pr-messaging/RecipientEvidence.ps1'
     'tools/pr-messaging/Get-ProjectRoomWork.ps1'
     'tools/pr-messaging/Measure-ProjectRoomProgress.ps1'
+    if ($IncludeDocScan) {
+        'tools/pr-messaging/DocScanOwner.ps1'
+        'tools/pr-messaging/release/DocScanPickup.psm1'
+        'tools/pr-messaging/release/doc-scan-pickup.md'
+    }
     foreach ($name in $skills) {
         "config/pr-messaging-manifests/$name.json"
         "skills/$name/SKILL.md"

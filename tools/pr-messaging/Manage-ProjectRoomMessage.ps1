@@ -38,6 +38,10 @@ param(
     [string]$WorkerConfigPath,
     [string[]]$BlockingMessageId = @(),
     [switch]$EvidenceReviewed,
+    [switch]$DocScanPickup,
+    [switch]$Received,
+    [object[]]$PriorEffects,
+    [string]$ExpectedScanReview,
     [switch]$RequireReviewedStart
 )
 
@@ -238,12 +242,24 @@ function Write-Acceptance($Record) {
     Add-Event -Record $Record -Event "Accepted" -EventDetail $Detail -ProjectRoom $Record.destination.project_room -TaskId $Record.destination.task_id
 }
 
+if ($DocScanPickup -or $Received -or $PSBoundParameters.ContainsKey('PriorEffects') -or $PSBoundParameters.ContainsKey('ExpectedScanReview')) {
+    if (!$DocScanPickup -or $Action -cnotin 'ReviewPickup','AcceptPickup' -or
+        !$PSBoundParameters.ContainsKey('PriorEffects') -or $null -eq $PriorEffects -or
+        ($Action -ceq 'AcceptPickup' -and ($Received -or !$EvidenceReviewed -or $ExpectedScanReview -cnotmatch '^[a-f0-9]{64}\z')) -or
+        ($Action -ceq 'ReviewPickup' -and $ExpectedScanReview)) { throw 'Invalid Doc Scan owner review arguments' }
+}
 if ($Action -in 'ReviewPickup','AcceptPickup') {
     # Receiver intake only. Keep legacy notification handling separate.
     . "$PSScriptRoot\low-token\Common.ps1"
     . "$PSScriptRoot\RecipientEvidence.ps1"
     . "$PSScriptRoot\RecipientPickup.ps1"
     Import-Module "$PSScriptRoot\ProjectRoomDeferrals.psm1" -Scope Local -ErrorAction Stop
+    if ($DocScanPickup) {
+        . "$PSScriptRoot\DocScanOwner.ps1"
+        Import-Module "$PSScriptRoot\release\DocScanPickup.psm1" -Scope Local -ErrorAction Stop
+        Invoke-PrScanPickup | ConvertTo-Json -Depth 8 -Compress
+        return
+    }
     Invoke-PrPickup | ConvertTo-Json -Depth 8 -Compress
     return
 }
@@ -353,6 +369,14 @@ Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath
     if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }
+    $trackedScan = $record.destination.machine -ceq 'OFFICEASSIST' -and 'pr-workflow-v1' -in $record.references.reference_id -and
+        (($record.destination.project_room -ceq 'Doc Scan' -and $record.source.project_room -cin 'Email Monitor','Invoice Entry') -or
+         ($record.source.project_room -ceq 'Doc Scan' -and $record.destination.project_room -cin 'Email Monitor','Invoice Entry'))
+    if ($trackedScan -and $Action -in 'StartProcessing','Update','Complete','Block','NeedsWes','Reject') {
+        if ($ActorTaskId -cne $env:CODEX_THREAD_ID -or $ActorTaskId -cne $record.destination.task_id -or
+            $ActorProjectRoom -cne $record.destination.project_room -or $env:COMPUTERNAME -cne $record.destination.machine -or
+            ($Action -eq 'StartProcessing' -and !$RequireReviewedStart)) { throw 'Reviewed scan owner required' }
+    }
     if ($record.message_id -ieq (Get-PrRetiredRepairId)) { throw 'RetiredRepairNoReplay' }
     if (Test-PrRetiredNotice $record.message_id $record.dispatch_id $AttemptId) { throw 'RetiredNoticeNoReplay' }
 
@@ -510,6 +534,7 @@ Invoke-WithQueueLock {
         }
         "Accept" {
             Assert-DestinationActor -Record $record
+            if ($trackedScan) { throw 'Doc Scan owner review required' }
             . "$PSScriptRoot\Message-Integrity.ps1"
             if(Test-PrAdministrativeClosure $record){throw "Message is administratively closed."}
             if ($record.state -in @("Accepted", "Processing", "Completed", "Blocked", "Needs Wes")) { $record | ConvertTo-Json -Depth 30; return }
@@ -579,6 +604,11 @@ Invoke-WithQueueLock {
             Assert-DestinationActor -Record $record
             if ($record.state -notin @("Accepted", "Processing")) { throw "Final result requires Accepted or Processing state." }
             $resultObject = ConvertFrom-RequiredJson -Json $ResultJson -Name "ResultJson"
+            if ($trackedScan -and ($record.state -cne 'Processing' -or
+                $resultObject.business_action_performed -isnot [bool] -or
+                ($record.message_type -ceq 'result' -and $resultObject.business_action_performed))) {
+                throw 'Scan outcome requires Processing and an explicit business action flag. Results cannot perform business work.'
+            }
             $finalState = switch ($Action) { "Complete" { "Completed" } "Block" { "Blocked" } "NeedsWes" { "Needs Wes" } "Reject" { "Rejected as Wrong Room" } }
             $record.state = $finalState
             $record.result = [pscustomobject][ordered]@{ state = $finalState; completed_at_utc = Get-UtcTimestamp; detail = $Detail; data = $resultObject; machine = $env:COMPUTERNAME }

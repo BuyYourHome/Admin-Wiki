@@ -260,11 +260,11 @@ function Assert-PrPickupInventory($Before) {
     if (!(Test-PrSameInventory $Before (Read-PrPickupInventory))) { throw 'Inventory changed. Refresh pickup.' }
 }
 
-function Read-PrPickupView([scriptblock]$Select) {
+function Read-PrPickupView([scriptblock]$Select,[switch]$IncludeDocScan) {
     # Read-only selectors only. Never repeat acceptance, a lock or a business
     # operation. Keep the first result private until its inventory is stable.
     $inventory = Read-PrPickupInventory
-    $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory)
+    $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory -IncludeDocScan:$IncludeDocScan)
     $view = & $Select $rows
     $current = Read-PrPickupInventory
     if (Test-PrSameInventory $inventory $current) { return $view }
@@ -280,7 +280,7 @@ function Read-PrPickupView([scriptblock]$Select) {
     }
     $updated = @(foreach ($row in $rows) {
         if (!$changed.ContainsKey($row.message_id)) { $row }
-    }) + @(Get-PrPickupRecords -Root $QueuePath -Inventory $changed -Partial)
+    }) + @(Get-PrPickupRecords -Root $QueuePath -Inventory $changed -Partial -IncludeDocScan:$IncludeDocScan)
     $view = & $Select $updated
     Assert-PrPickupInventory $current
     $view
@@ -338,6 +338,11 @@ function Confirm-PrPickup($Plan,$Inventory,$LocalEvidence,[string[]]$Excluded=@(
         $parent = Read-Record (Get-RecordPath $QueuePath $item.parent_message_id)
         if ((Get-LtVersion $parent) -cne $item.parent_version) { throw 'Pickup dependency changed' }
     }
+    Publish-PrPickupReceipt
+}
+
+# Only called after the exact reviewed selection has passed its locked checks.
+function Publish-PrPickupReceipt {
     $path = Get-RecordPath $QueuePath $MessageId
     $record = Read-Record $path
     if (Test-PrRetiredNotice $record.message_id $record.dispatch_id $null) { throw 'RetiredNoticeNoReplay' }
@@ -363,6 +368,15 @@ function Confirm-PrPickup($Plan,$Inventory,$LocalEvidence,[string[]]$Excluded=@(
     [pscustomobject]@{ state=$saved.state; receipt=$saved.receipt; version=(Get-LtVersion $saved); business_action_performed=$false }
 }
 
+function Read-PrPickupTransportOwner {
+    $owner = Read-LtJson (Get-LtTransportOwnerPath $QueuePath 'OFFICEASSIST')
+    if ($owner.machine -cne 'OFFICEASSIST' -or $owner.owner -cne 'low-token-officeassist' -or
+        $owner.task_id -cne '01a09d84-a309-7591-a790-e770fcb53dee' -or $owner.mode -cne 'Live' -or
+        $owner.sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
+        $owner.generation -cne '0.4.0') { throw 'Unexpected transport ownership' }
+    $owner
+}
+
 function Invoke-PrPickup {
     if ($QueuePath -cne '\\WES-VIDEOEDITOR\BYH-PRMessaging$') { throw 'Pickup requires the canonical queue' }
     Assert-PrPickupOwner $ActorProjectRoom $ActorTaskId $env:COMPUTERNAME
@@ -371,11 +385,7 @@ function Invoke-PrPickup {
     $local = Get-PrRecipientEvidence -RetainLock:$write
     try {
         $path = Get-LtTransportOwnerPath $QueuePath 'OFFICEASSIST'
-        $owner = Read-LtJson $path
-        if ($owner.machine -cne 'OFFICEASSIST' -or $owner.owner -cne 'low-token-officeassist' -or
-            $owner.task_id -cne '01a09d84-a309-7591-a790-e770fcb53dee' -or $owner.mode -cne 'Live' -or
-            $owner.sid -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or
-            $owner.generation -cne '0.4.0') { throw 'Unexpected transport ownership' }
+        $owner = Read-PrPickupTransportOwner
         $excluded = @($BlockingMessageId)
         if (!$write) {
             return Read-PrPickupView {

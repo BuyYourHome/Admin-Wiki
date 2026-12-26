@@ -1,10 +1,10 @@
 # Doc Scan pickup development
 
-On December 26, 2026, Wes authorized development alongside the [Email Monitor and Invoice Entry rollout](production-plan.md). The [preview](DocScanPickup.psm1) uses supplied records in memory. It cannot claim, accept, wake a chat, file a scan, submit a packet or alter a schedule. The current two-room release stays in place.
+Wes authorized local development on December 26, 2026. This extends the [Email Monitor and Invoice Entry rollout](production-plan.md) on the existing WVE queue. Production use requires a separate coordinated rollout. The [manager](../Manage-ProjectRoomMessage.ps1) permits one verified receipt at a time through the [owner checks](../DocScanOwner.ps1). The [planner](DocScanPickup.psm1) reads supplied records only. This change adds no dispatch, automatic wake-up or schedule.
 
 ## One request at a time
 
-| Sender | Receiving owner | Proposed review |
+| Sender | Receiving owner | Owner responsibility |
 |---|---|---|
 | Email Monitor | Doc Scan | A combined legacy scan needs splitting. Retain the original SharePoint source and email reference. |
 | Doc Scan | Invoice Entry | Review one structured packet and its filed document. Invoice Entry owns duplicate review, allocation, approvals and workbook validation. |
@@ -15,25 +15,56 @@ For example, Email Monitor sends a combined scan. Doc Scan accepts the request, 
 
 No room needs to wait in a polling loop. A deferred decision on that scan protects its dependent work. Other eligible records can continue. A result conveys evidence only. Preserve the original email or scan, prior actions, responsible room, reason and exact decision for Wes in the owner's existing records. Keep sensitive details off the Dashboard.
 
-## Preview inputs and limits
+## Sender contract
 
-Run [the offline checks](../tests/Test-DocScanPickup.ps1) with PowerShell 5.1 or 7. They construct fictitious records in memory. The only exported function, `Get-PrDocScanPlan`, takes a room, a complete set of records and an evidence object shaped like the existing owner evidence. Supply additional blocked IDs and prior effects when available. It returns at most one candidate for review in creation order, plus protected references and reasons. Empty results say nothing about previously accepted work. This preview has no way to attest that input history or external evidence is complete.
+Keep the [invoice packet](../../../Project%20Rooms/Invoice%20Entry/working/invoice-packet-schema.md) and source files in SharePoint. Use the [workflow reference helper](workflow-tracking.md) to append one `pr-workflow-v1` reference before hashing. Use a fresh message ID and dispatch ID for each handoff. Keep the original IDs for reconciliation. Never repurpose `transaction_id` as a shared Workflow ID. Each authorization must identify an independent source reference and its matching sender or authorizer. Keep intake, filing, posting, payment and email authority separate.
 
-The field names below are proposals for the compact message. The [invoice packet](../../../Project%20Rooms/Invoice%20Entry/working/invoice-packet-schema.md) remains in SharePoint. The canonical message also requires its existing authorization, evidence reference, immutable hash, endpoints and event history.
+Use the [Email Monitor sender](../../../Project%20Rooms/Email%20Monitor/tools/Send-EmailMonitorProjectRoomHandoff.ps1) with `-ValidateOnly` first for the split. Other owners use canonical `Send`. Verify the appropriate registered chat and machine, prior submissions and authority before each write. Verify the actual record after it. Pending Host, an uncertain send or a missing return never justifies another send.
 
-- Each request includes a summary and a completion mode of `route-and-return` or `route-and-monitor`. Use the latter when the sending owner must resume.
-- `SplitCombinedScan` identifies the original using `scan_reference`. Never replace or move a legacy original merely to recover it.
-- `ReviewPacket` identifies Doc Scan as the source workflow. Include packet ID, packet version, record count, confidence, `packet_reference` and `saved_document_reference`. Carry warnings separately. Review corrections, uncertain confidence and superseded versions individually. A child of a split must bind the exact processing parent by message ID, dispatch ID and payload hash.
-- Use a tenant SharePoint site URL plus an item ID or drive-relative path. Include the content hash for retained bytes. The preview compares known hashes, item IDs, paths, packet IDs and existing owner keys against earlier requests, including former destination tasks. Supply prior filing or handoff identities as `PriorEffects` entries with the affected room and corresponding locator or packet ID. A prior filing must prevent a second filing while still allowing a verified result to be reconciled.
-- For monitored returns, include the exact parent link, hash, dispatch ID, terminal state, summary and whether an action occurred. Require a matching accepted receipt, terminal result, author and unique link. Do not infer authority from the outcome.
+| Handoff | Type and fields |
+|---|---|
+| Email Monitor to Doc Scan | `request` with `requested_operation=SplitCombinedScan`, original email reference and `scan_reference`. Preserve the original scan in place. |
+| Doc Scan to Invoice Entry | `request` with `requested_operation=ReviewPacket`, `source_workflow=Doc Scan`, `packet_id`, numeric `packet_version=1`, positive integer `record_count`, `confidence_status=Ready` and distinct `packet_reference` and `saved_document_reference`. Review any correction, supersession or uncertain packet separately. Page gaps alone are a warning. |
+| Invoice Entry to Doc Scan | `result` on the exact monitored packet. Record the actual packet outcome before sending the return. |
+| Doc Scan to Email Monitor | `result` on the exact monitored split after all packet returns have been reconciled. |
 
-## Before production
+- Supply a concise `summary` on each handoff. Each file pointer requires `site_url` for the tenant SharePoint site, `item_id` or `drive_relative_path` and a 64-hex SHA-256 `content_hash` of the actual retained bytes. Preserve the page ranges, original scan and resulting identities in the scan log. Never copy a packet's hash as proof of its separate filed document.
+- On a root request, `completion_mode=route-and-monitor` uses `-RootCompletionOwner Source -RequireResult`. For `route-and-return` use `-RootCompletionOwner Destination` without a required return. A packet may start its own workflow. A packet under a split always requires a result, inherits the root owner and may proceed only while the original scan is in Processing.
+- On each child supply `-ParentMessageId` and payload fields `parent_dispatch_id` and `parent_payload_hash` from the immediate parent. Use `New-PrWorkflowReference -ParentRecord` with the existing Workflow ID. For a return, include exactly one separate parent reference with `reference_id`, `message_id` and `payload_hash`. Match `final_state` and Boolean `business_action_performed` to that parent's verified terminal result. Set `business_action_authorized=false` on the return and never request another return from it.
 
-1. Check a real Email Monitor and Invoice Entry outcome under the current rollout. Confirm any required result and actual business evidence. Confirm the local Doc Scan heartbeat target and the next appropriate owner turn without changing the schedule.
-2. Compare the proposed pointers with actual sender formats in the owning rooms. Preserve existing IDs and formats. Review the source log, page boundaries, packet contents and retained files separately. The preview does not open files or decide whether a scan has already been filed. A new or revised packet cannot authorize a second obligation.
-3. Integrate the exact directed routes in the owner inventory, evidence checks, accepted-work review and locked manager recheck together. Never expand the worker's two-room map to enable this. Revalidate both parent and child versions, dependencies, local evidence and previous effects before a receipt. Leave the separate Dispatcher lookup, retired notices, Doc Search and Jean routing alone. Never replay an uncertain action.
-4. Obtain separate rollout approval and coordinate an idle window. Use the existing Doc Scan chat. Preserve direct work and verify one normal request with its durable receipt, outcome and any required return. No new worker, schedule or queue is part of this development.
+## Receiving and resuming after rollout
+
+Use the normal, non-elevated `OfficeAssist\OfficeAssistLogin` account on OFFICEASSIST in the existing owner chat, 64-bit Windows PowerShell 5.1, and the room's required execution and approval controls. Run under `C:\Codex\Wiki Files`. Keep dispatcher 0.4.16 disabled. Use authorized operational turns only. Honor pauses, direct work and read-only requests.
+
+1. Verify the owner against the three manifests. Bind `ActorTaskId` to the actual `$env:CODEX_THREAD_ID` and `ActorProjectRoom` to its exact name. Require the matching installed copies of all three skills. Check the owner logs, legacy work, actual source, file bytes and prior effects. Keep any additional exclusions in `-BlockingMessageId`, including doubtful business actions.
+2. Supply `-PriorEffects` explicitly as a fresh array of objects with `room` and the known `packet_id` or file pointers named above. For example, `@([pscustomobject]@{room='Invoice Entry'; packet_id=$verifiedPacketId})` identifies an already recorded packet. Use `@()` only after verifying there are no matching actions. If evidence is unavailable, exclude the affected item. The manager can compare the supplied evidence but cannot establish that a SharePoint or workbook review took place.
+3. Use `ReviewPickup -DocScanPickup` to select the oldest eligible queue item and `ReviewPickup -DocScanPickup -Received` separately for accepted or processing work. Use the same actor, effects and exclusions. The ordinary two-room review stays separate. Neither count proves the backlog is finished. The offline preview without `-OwnerReview` cannot authorize a receipt.
+4. Read the exact `next_for_review` record with manager `Get` and verify its source, endpoints, dispatch ID, immutable hash, authorization and all dependencies. Recheck the external evidence. If it changed, review again before writing. Never substitute a replacement candidate. For a verified queued item only, supply the following bindings to the manager once from the same owner context. Here `$owner` contains the two actor fields, `$plan` is the saved queued review and `$effects` and `$blocked` are the independently verified inputs.
+
+```powershell
+$next = $plan.next_for_review
+if (!$next -or $next.state -cne 'Queued' -or !$next.review_token -or
+    $env:CODEX_THREAD_ID -cne $owner.ActorTaskId) { throw 'Missing queued review or owner' }
+$binding = @{
+    MessageId=$next.message_id; DispatchId=$next.dispatch_id
+    ExpectedHash=$next.payload_hash; ExpectedVersion=$next.version
+    ExpectedConfigHash=$plan.evidence; ExpectedRecordVersion=[string]$next.parent_version
+    ExpectedScanReview=$next.review_token; PriorEffects=$effects; BlockingMessageId=$blocked
+}
+$manager = '.\tools\pr-messaging\Manage-ProjectRoomMessage.ps1'
+$receipt = & $manager -Action AcceptPickup -DocScanPickup @owner @binding -EvidenceReviewed | ConvertFrom-Json
+```
+
+The manager compares the reviewed record, local installation, exclusions, effects and dependency versions. It rebuilds the selection before taking the central write lock, reopens the ancestors and checks the inventory inside the lock. Read back the matching saved receipt before proceeding. After a timeout or uncertain write, reconcile the original ID and evidence. No fallback to ordinary `Accept` or retry.
+
+For an existing receipt, never accept again. For `Accepted` use `StartProcessing -RequireReviewedStart` with the actor, message ID, expected hash and exact accepted version. For `Processing` verify the latest progress before resuming. A `reconcile_only` item allows only checking or recording existing outcomes. Never repeat a filing, post or send. Preserve normal child waits as `Processing`. Use the [existing deferral and resolution procedure](recipient-operations.md#finish-or-set-aside) for a genuine obstacle. Preserve context for Wes and continue other independent work. Record the true Boolean `business_action_performed` in the terminal `ResultJson`. A result handler itself performs no business action. Verify all required returns before closing a workflow.
+
+## Release evidence and remaining steps
+
+The offline [route checks](../tests/Test-DocScanPickup.ps1), [owner lifecycle](../tests/Test-DocScanOwner.ps1) and [Dashboard reader test](../../../Project%20Rooms/Dashboard/tools/tests/Test-DocScanAttention.ps1) use fixtures. They cover receipt review, an active split with a linked packet, both returns, conflicts, changed evidence and a private Dashboard lookup. They cannot establish production access, unattended activation or actual business completion.
+
+Before a live rollout, verify an actual current Email Monitor and Invoice Entry outcome and check the local Doc Scan heartbeat target and next authorized owner opportunity. Use a separately approved quiet window for publication and installation. Verify the reviewed revision with `Inspect-RecipientPickup.ps1 -ExpectedCommit <full SHA> -IncludeDocScan`, adding `-SourceOnly` for WVE source review or `-RequireInstalled` for the final OFFICEASSIST comparison. Preserve backups and direct work. Confirm one normal handoff and its required returns after deployment. Keep retired notices, the separate Dispatcher lookup, Jean routing and Doc Search out of this procedure.
 
 ## Sources and differences
 
-The [Doc Scan modes](../../../Project%20Rooms/Doc%20Scan/working/doc-scan-modes.md), [legacy source recovery rule](../../../skills/email-monitor/SKILL.md#legacy-teams-source-recovery-rule), [Doc Scan handoff rules](../../../skills/doc-scan/SKILL.md) and [delegation contract](../../../Project%20Room%20Delegation%20Contract.md) govern the work. The [registry](../../../Agents%20and%20Automations%20Registry.md) lists a weekday Doc Scan heartbeat. That listing does not confirm the local schedule. Older references to an Invoice Entry backup heartbeat do not establish unattended pickup. The current manager filters its inventory to two rooms and assumes a single peer. A published module alone would not change those limits.
+The [Doc Scan modes](../../../Project%20Rooms/Doc%20Scan/working/doc-scan-modes.md), [legacy source recovery rule](../../../skills/email-monitor/SKILL.md#legacy-teams-source-recovery-rule), [Doc Scan handoff rules](../../../skills/doc-scan/SKILL.md) and [delegation contract](../../../Project%20Room%20Delegation%20Contract.md) govern the work. The [registry](../../../Agents%20and%20Automations%20Registry.md) lists a weekday Doc Scan heartbeat. That listing does not confirm the local schedule. Older references to an Invoice Entry backup heartbeat do not establish unattended pickup.

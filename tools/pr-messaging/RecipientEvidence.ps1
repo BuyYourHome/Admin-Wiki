@@ -185,15 +185,19 @@ function Assert-PrEvidenceClient($Config,$Client,[string]$Root) {
     }
 }
 
-function Assert-PrInstalledPickup([string]$SourceRoot,[string]$InstalledRoot,[hashtable]$Checked) {
+function Assert-PrInstalledPickup([string]$SourceRoot,[string]$InstalledRoot,[hashtable]$Checked,[switch]$DocScanPickup) {
     # The automatic Git pull and a two-file rollout are separate events.
     # Neither a checkout alone nor a half-updated pair enables intake.
-    $pins = foreach ($room in 'email-monitor','invoice-entry') {
+    $rooms = @('email-monitor','invoice-entry')
+    if ($DocScanPickup) { $rooms += 'doc-scan' }
+    $pins = foreach ($room in $rooms) {
         $file = "$room\SKILL.md"
         $source = [IO.Path]::Combine($SourceRoot,$file)
         if ([IO.File]::GetAttributes($source) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked pickup skill' }
         $bytes = [IO.File]::ReadAllBytes($source)
-        if (![Text.UTF8Encoding]::new($false,$true).GetString($bytes).Contains('release\recipient-operations.md')) {
+        $instructions = [Text.UTF8Encoding]::new($false,$true).GetString($bytes)
+        if (($room -cne 'doc-scan' -and !$instructions.Contains('release\recipient-operations.md')) -or
+            ($DocScanPickup -and !$instructions.Contains('release\doc-scan-pickup.md'))) {
             throw 'Missing owner pickup instructions'
         }
         $pin = Get-PrEvidenceHash $bytes
@@ -207,6 +211,7 @@ function Get-PrRecipientEvidence {
     [CmdletBinding(DefaultParameterSetName='Owner')]
     param(
         [Parameter(ParameterSetName='Owner')][switch]$RetainLock,
+        [Parameter(ParameterSetName='Owner')][switch]$DocScanPickup,
         [Parameter(ParameterSetName='Review',Mandatory)][switch]$DispatcherReview
     )
     $ErrorActionPreference = 'Stop'
@@ -219,7 +224,8 @@ function Get-PrRecipientEvidence {
         [IO.DriveInfo]::new('C:\').DriveType -ne 'Fixed') { throw 'Wrong recipient evidence context' }
     if ($DispatcherReview) {
         if ($env:CODEX_THREAD_ID -cne '01a09d84-a309-7591-a790-e770fcb53dee') { throw 'Wrong dispatcher thread' }
-    } elseif ($env:CODEX_THREAD_ID -cnotin '01a03956-fe55-7f62-9c0a-17c18f763320','01a03956-fa4f-77c1-9ab7-f709e5f1174e') {
+    } elseif ($env:CODEX_THREAD_ID -cnotin '01a03956-fe55-7f62-9c0a-17c18f763320','01a03956-fa4f-77c1-9ab7-f709e5f1174e' -and
+        !($DocScanPickup -and $env:CODEX_THREAD_ID -ceq '01a07d59-9052-7623-a03c-f2b80b9116e0')) {
         throw 'Wrong recipient thread'
     }
 
@@ -234,7 +240,7 @@ function Get-PrRecipientEvidence {
             $PSVersionTable.PSVersion.ToString(2) -cne '5.1' -or ![Environment]::Is64BitProcess) {
             throw 'Use the deployed checkout and 64-bit Windows PowerShell 5.1.'
         }
-        $procedures = Assert-PrInstalledPickup 'C:\Codex\Wiki Files\skills' 'C:\Users\OfficeAssistLogin\.codex\skills' $checked
+        $procedures = Assert-PrInstalledPickup 'C:\Codex\Wiki Files\skills' 'C:\Users\OfficeAssistLogin\.codex\skills' $checked -DocScanPickup:$DocScanPickup
     }
     $locks = Open-PrEvidenceLock $base $checked
     try {
