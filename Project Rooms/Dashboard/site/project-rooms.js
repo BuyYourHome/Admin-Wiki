@@ -1,5 +1,5 @@
-window.PROJECT_ROOMS_UPDATED = '2026-11-11 06:56';
-window.PROJECT_ROOMS_HASH = 'BC581B0978F0B54B86C62CF303ABCAE4B10E8483DBB55C0745A1D5D10799E3FB';
+window.PROJECT_ROOMS_UPDATED = '2026-12-10 07:35';
+window.PROJECT_ROOMS_HASH = '3A95F1D90E226864E8454C52BDD4A8E7FFBE3EFE33635D4D169D02EEE0EC58BA';
 window.PROJECT_ROOM_GROUPS = [
     {
         "name":  "Intake \u0026 Coordination",
@@ -625,6 +625,25 @@ window.PROJECT_ROOMS = [
                          ]
     },
     {
+        "name":  "House Render - Haig Point",
+        "purpose":  "Canonical Project Room; open its README for current responsibilities.",
+        "status":  "Status not recorded",
+        "skill":  "house-render-haig-point",
+        "skillPath":  "C:\\Codex\\Wiki Files\\skills\\house-render-haig-point\\SKILL.md",
+        "skillState":  "available",
+        "taskId":  "01a2478e-38b3-7c70-8c12-b6c0966b3c80",
+        "attention":  null,
+        "group":  "Other",
+        "groupBasis":  "Used when a Project Room does not yet have a supported assignment to one of the defined functional groups.",
+        "modes":  [
+
+                  ],
+        "readmeUrl":  "../../House%20Render%20-%20Haig%20Point/README.md",
+        "quickActions":  [
+
+                         ]
+    },
+    {
         "name":  "Investigate Computer",
         "purpose":  "Investigate Computer is the project room for repeatable computer-security diagnostics, incident evidence, cleanup notes, and report outputs for Wes\u0027s Windows computer.",
         "status":  "Status not recorded",
@@ -956,7 +975,7 @@ window.PROJECT_ROOMS = [
     {
         "name":  "PR Messaging Dispatcher",
         "purpose":  "Provide one machine-local dispatcher heartbeat on each computer that hosts dispatchable Buy Your Home Project Room tasks. The dispatcher bridges the cross-machine durable queue to Codex task notifications that are local to its own computer.",
-        "status":  "Release 0.4.11 developed and fixture-verified for guarded Medicare validation enrollment",
+        "status":  "Release 0.4.13 developed and fixture-verified for guarded Microsoft Store CLI discovery",
         "skill":  "pr-messaging-dispatcher",
         "skillPath":  "C:\\Codex\\Wiki Files\\skills\\pr-messaging-dispatcher\\SKILL.md",
         "skillState":  "available",
@@ -1070,7 +1089,7 @@ window.PROJECT_ROOMS = [
     {
         "name":  "Smart House",
         "purpose":  "Canonical Project Room; open its README for current responsibilities.",
-        "status":  "public website without visitor login, deployed through ChatGPT Sites version 87 at https://pondstr.com . Menu order remains Design, Explore, View, Belong, Built By, Contact; View is default. Vesper remains selected. Text saving is on by default, with the written notice and opt-out only in Voice controls. Returning browsers receive a first-name greeting. Natural voice ends after 30 seconds of measurable quiet or a farewell, with no three-minute cutoff. The rolling allowance is 100 starts; confirmed closed calls restart immediately while failure/uncertain-session safeguards remain. All gallery pictures support first/next/previous/enlarge/close. An explicit current-picture voice vote submits through the voting endpoint and waits for the saved-choice result. Named visible buttons, fields, options, checkboxes, scrolling and media also have shared voice controls, scoped to the active modal or expanded video. Voice stays available within the tour. Simple explicit picture requests have a deterministic fallback when the voice model omits delegation, without duplicate late resets. Garage has the three replacement v18 images under existing vote IDs and the revised warm-white film. Enlarged photos include voting and reachable voice controls; gallery films include Previous/Next and a button to open the still design choices for voting. Voice startup preserves the current page and rejects stale clients or an expected-but-missing text recorder before a paid call. The catalog remains 31 choices and the tour seven scenes/three films. Build, focused tests, secret checks and production database-column verification passed; The current Belong guide links and layout passed public browser verification; a fresh natural spoken trial remains unperformed.",
+        "status":  "Status not recorded",
         "skill":  "smart-house",
         "skillPath":  "C:\\Codex\\Wiki Files\\skills\\smart-house\\SKILL.md",
         "skillState":  "available",
