@@ -255,6 +255,10 @@ function Get-PrWorkPlan {
             if (!$created) { throw 'No creation timestamp' }
             $control = Get-PrControl $r
             if ($control) { $code = $control.reason }
+            elseif ($Machine -ceq 'WESSTUDIO' -and (Test-LtStudioHandoff $r)) {
+                # The monitored setup pair resumes through its owner-specific review.
+                $code = 'Dependency'
+            }
             elseif ($Machine -ceq 'OFFICEASSIST' -and 'pr-workflow-v1' -in $r.references.reference_id -and
                 (($ProjectRoom -ceq 'Doc Scan' -and $r.source.project_room -cin 'Email Monitor','Invoice Entry') -or
                  ($r.source.project_room -ceq 'Doc Scan' -and $ProjectRoom -cin 'Email Monitor','Invoice Entry'))) {
@@ -387,7 +391,7 @@ function Test-PrPickupParent($Record) {
 # Cache only in this process and invalidate on any file change. Never reuse a
 # caller's objects or treat cached data as authority to write a receipt.
 function Get-PrPickupRecords {
-    param([string]$Root, [hashtable]$Inventory, [switch]$Partial, [switch]$IncludeDocScan)
+    param([string]$Root, [hashtable]$Inventory, [switch]$Partial, [switch]$IncludeDocScan, [switch]$Studio)
     $next = @{}
     if (!$Partial -and $script:pickupRoot -cne $Root) { $script:pickupCache = @{} }
     foreach ($id in $Inventory.Keys) {
@@ -401,7 +405,11 @@ function Get-PrPickupRecords {
         if ($record -isnot [pscustomobject] -or $record.message_id -isnot [string] -or
             $record.message_id -cne $id) { throw 'Record identity differs from filename' }
         $next.Add($id,$prior)
-        if ($record.destination.machine -ieq 'OFFICEASSIST' -and
+        if ($Studio) {
+            # Historical task and machine changes must remain visible for deduplication.
+            if ($record.destination.project_room -in 'Jean Wright','Create PR' -or
+                $record.source.project_room -in 'Jean Wright','Create PR') { $record }
+        } elseif ($record.destination.machine -ieq 'OFFICEASSIST' -and
             ($record.destination.project_room -in 'Email Monitor','Invoice Entry' -or
              ($IncludeDocScan -and $record.destination.project_room -ieq 'Doc Scan'))) { $record }
     }
@@ -412,4 +420,4 @@ function Get-PrPickupRecords {
     }
 }
 
-Export-ModuleMember -Function Get-PrDeferredAttention, Get-PrWorkPlan, Set-PrWorkDeferral, Find-PrWorkReference, Test-PrClosedException, Get-PrWorkKeys, Get-PrOwnerWorkKeys, Get-PrPickupRecords, Test-PrPickupParent
+Export-ModuleMember -Function Get-PrDeferredAttention, Get-PrWorkPlan, Set-PrWorkDeferral, Find-PrWorkReference, Test-PrClosedException, Get-PrWorkKeys, Get-PrOwnerWorkKeys, Get-PrPickupRecords, Test-PrPickupParent, Get-PrControl, Test-PrOwnedWork

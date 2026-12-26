@@ -56,6 +56,15 @@ This room was created to hold the standard Create PR process.
 - Host access: verified to `\\WES-VIDEOEDITOR\BYH-PRMessaging$`
 - Synthetic lifecycle: `prmsg-create-pr-readiness-validation-20260829-1726` completed after exactly one notification with Accepted, Processing, and Completed under the exact destination identity.
 
+## Monitored setup requests from Jean
+
+The August validation above is historical. After a verified deployment, follow `tools\pr-messaging\release\studio-pickup.md` only during an authorized normal turn of this existing Create PR task on `WESSTUDIO`. Require both manifests dispatchable, both exact local registrations and both installed skills matching the approved versions. Honor direct work, pauses and read-only requests. This route covers only monitored room setup requests from Jean Wright for which Jean owns completion and requires a linked result. It adds no wake-up, automatic schedule, registration authority or permission to perform another room's work.
+
+1. Bind the actor to `Create PR` and the actual `$env:CODEX_THREAD_ID`. Use `ReviewPickup -StudioPickup` in the canonical manager for the `CreateProjectRoom` route from Jean Wright task `019e8e54-f8c3-7233-88dd-e1dffd79c9a6`. Verify the exact request, setup authority, prior work, existing room, task and registration. Neither direction permits a business action. Keep uncertain work and its dependencies isolated. Continue unrelated eligible work individually.
+2. For one freshly reviewed request use `AcceptPickup -StudioPickup` and verify its saved receipt before processing. Resume existing work from the original record. Never accept twice, recreate a room, replay a notification or fall back to an unreviewed acceptance.
+3. Save and read back the truthful terminal outcome. Include Boolean `business_action_performed`, `summary`, `room_name`, `owner_task_id` (or `pending`), `readiness`, `package_reference`, `pilot_reference` (or `not applicable`) and `remaining_gate` (`none` only if clear). Keep secrets out. A pending gate must remain visible to Jean.
+4. For an authorized return use `New-PrStudioReturn -ParentRecord $saved` in `tools\pr-messaging\StudioPickup.psm1` on that saved terminal record. It prepares `Send` parameters only. Verify the route and absence of a prior return or uncertain submission. Send exactly one linked result through the manager with its own message and dispatch IDs under the original Workflow ID. Verify it centrally. Reconcile any uncertainty on the original IDs without resending. Jean owns the final report to Wes.
+
 ## Main And Push
 
 - Working branch: `main`
@@ -99,20 +108,19 @@ Every generated Project Room package must contain a `## Messaging Readiness` sec
 
 Create PR must complete this checklist after the dedicated task is created:
 
-1. Record the exact task id in the Project Room README, `Agents and Automations Registry.md`, and `Project Rooms\Jean Wright\working\dispatcher-routing-map.md`.
-2. Create `config\pr-messaging-manifests\<skill-name>.json` with `dispatchable` set to `false`, the exact task id, and the exact execution machine.
-3. On that execution machine, register the exact Project Room/task identity with `tools\pr-messaging\Register-ProjectRoomMessagingClient.ps1` under the normal Windows profile that runs Codex.
-4. Verify authenticated access to `\\WES-VIDEOEDITOR\BYH-PRMessaging$` with the canonical message tool.
-5. Create an immutable synthetic validation message with `Manage-ProjectRoomMessage.ps1`, write `StartAttempt` before exactly one task notification, and require `Accepted`, `Processing`, and `Completed` under the exact destination identity.
-6. If the execution machine differs from the source machine, verify that the destination computer has one dedicated machine-local PR Messaging Dispatcher task with its own task id and a validated deterministic worker. Never reuse Email Monitor, Doc Scan, Invoice Entry, or another operational destination task as the dispatcher identity. A legacy heartbeat or OfficeAssist Email Monitor dispatcher stage is temporary fallback evidence only, not the target installation.
-   - The dispatcher's stored automation prompt must be a short pointer requiring every run to reread the current canonical heartbeat prompt and messaging rule. Do not copy the full dispatcher policy into the automation prompt.
-7. Before the unattended test, keep `dispatchable: false` and set `messaging_readiness.status: validation_ready`. Record one exact pending synthetic `validation_message_id`, dispatcher task id, dispatcher automation id, cross-machine source, and `manual_intervention: null`. This authorizes only that exact no-business-action synthetic record and does not authorize production delivery.
-8. Run an unattended cross-machine validation from a different computer. The destination computer's local dispatcher must discover the exact validation message and the exact destination task must write `Accepted`, `Processing`, and `Completed` without manual pasting, direct user activation, or destination work being performed by the dispatcher.
-9. Record the validation message id, timestamps, dispatcher task/automation identity, source machine, destination machine, and `manual_intervention: false` in the destination manifest.
-10. Run `tools\pr-messaging\Test-ProjectRoomMessagingReadiness.ps1` on the exact execution machine.
-11. Change `dispatchable` to `true` and mark `Dispatchable: Yes` only after the validator returns `ready: true` and the unattended cross-machine validation is complete.
+1. Record the exact task ID in the room README, `Agents and Automations Registry.md` and `Project Rooms\Jean Wright\working\dispatcher-routing-map.md`. Reconcile discrepancies before proceeding.
+2. Follow `config\pr-messaging-manifests\README.md`. Start a schema 2 manifest at `config\pr-messaging-manifests\<skill-name>.json` with the exact room, skill, task, machine and `dispatchable: false`. Document authorized senders, operations, evidence, limits, decision owner and required results. Specify each permitted return direction independently. Listing a partner alone grants no authority.
+3. On the execution machine, use the normal Codex profile and `tools\pr-messaging\Register-ProjectRoomMessagingClient.ps1` only with registration authority. Verify one exact room/task pair. An exact match needs no change. Stop for any conflicting name, task ID, host or duplicate mapping. Preserve the original and resolve it with the owner.
+4. Verify authenticated access to `\\WES-VIDEOEDITOR\BYH-PRMessaging$` through `Manage-ProjectRoomMessage.ps1`. Record the registration and host verification times in UTC.
+5. For cross-machine delivery, independently verify the dedicated local `PR Messaging Dispatcher - <COMPUTERNAME>` task, its distinct task ID, the validated deterministic worker and its current schedule on the destination. The worker target is every 60 seconds, 24/7, without a model turn on an empty poll. A legacy heartbeat or Email Monitor dispatcher stage is fallback only. Keep any stored dispatcher prompt a short pointer to the current heartbeat prompt and messaging rule. Never reuse an operational chat as the dispatcher or enable overlapping transports.
+6. Set `messaging_readiness.status` to `validation_ready` with `dispatchable: false`. Reserve one exact `validation_message_id`. For remote validation record `cross_machine_source`, `dispatcher_task_id` and `manual_intervention: null`. Record only the verified transport. For a heartbeat use its actual `dispatcher_automation_id`. For a Windows worker leave that ID null and record `transport_kind: deterministic_windows_worker` with `dispatcher_worker_task_name`. For worker enrollment use the reserved ID as both message and dispatch ID with `MaxAttempts=1`.
+7. When authorized, use one immutable synthetic message with `synthetic_test=true`, `business_action_authorized=false` in both authorization and payload, and `business_action_performed=false` in payload and terminal result data. For remote validation, originate it on the other machine and let the destination dispatcher discover it unattended. No manual paste or user activation. Verify `StartAttempt` before exactly one notification, one Delivered attempt, a matching receipt and `Accepted`, `Processing`, `Completed` by the exact owner. Reconcile uncertain outcomes before any further action.
+8. Preserve the record, its hash, attempt ID, source and destination identities and UTC completion time. Record `notification_count: 1`. For remote validation confirm independent evidence of unattended handling before recording `manual_intervention: false`.
+9. On the destination run `tools\pr-messaging\Test-ProjectRoomMessagingReadiness.ps1` with `-ProjectRoom`, `-TaskId`, `-ReadmePath` and `-ManifestPath` for **both** checks below. For a remote route add `-RequireCrossMachine` and require `cross_machine_evidence=true` on **both**. Require exit 0 and `readiness_prerequisites_passed=true` each time.
+   - `-Stage PrePromotion` checks the still-disabled manifest with `validation_ready` and `dispatchable: false`. Require `promotion_eligible=true`, `dispatchable_declared=false` and `ready=false`.
+   - After that pass and promotion approval, make a separate candidate **outside the live manifest directory**. Change only `messaging_readiness.status` to `ready` and `dispatchable` to `true`. Reuse the same validation record. Run `-Stage Final` on that candidate and require `dispatchable_declared=true` and `ready=true`. After approved publication and installation, match the deployed manifest bytes to the approved candidate and rerun the final check on the destination before marking `Dispatchable: Yes`.
 
-If any check fails, keep the README, registry, routing map, manifest, and setup report marked `Pending messaging registration - not dispatchable`. A manually pasted synthetic lifecycle is insufficient for a cross-machine room. Do not substitute a task or machine, store credentials in Git, or change an existing machine registration merely to make an audit pass.
+If either check fails, keep the new room pending and the deployed manifest non-dispatchable. Preserve evidence and identify the next action. Never substitute tasks or machines, overwrite another registration, store credentials in Git or treat a validator pass as authority to start a worker.
 
 ## Delegated Dashboard Deletion Authorization
 
@@ -294,7 +302,7 @@ Safety rules:
 17. Create and commit the scoped durable files locally before attempting a dedicated Codex task.
 18. A Project Room is `pending setup`, not dispatchable, until it passes the Mandatory Messaging Readiness Gate. A recorded task id by itself is not enough.
 19. Treat the request to create the new PR as authorization to create its dedicated Codex chat. Reuse a verified existing matching task when one already owns the room; otherwise attempt chat creation once using the Project Room Chat Startup Rule startup text. If no usable id is returned, record the explicit task-creation blocker and report that the PR package is not dispatchable.
-20. If a dedicated chat is created, record the returned thread id in the README, registry, and Jean routing map, then complete the manifest, execution-machine registration, host-access, and exact-identity synthetic lifecycle checks before marking it dispatchable.
+20. If a dedicated chat is created, record the thread ID in the README, registry and Jean routing map. Follow the Mandatory Messaging Readiness Gate. Keep delivery disabled for the first check.
 21. Push only when Wes explicitly asks, says the work is finished, or the applicable rule defines the deliverable as ready to publish.
 
 ## Existing PR Rename Or Move Rule
@@ -332,6 +340,7 @@ Every new PR should be able to receive a Jean Dispatcher handoff without adding 
 - The registry entry identifies the Project Room, matching skill, status, schedule, and primary definition.
 - Jean's routing map records the PR, skill, task/thread id or `pending`, and routing notes.
 - `config\pr-messaging-manifests\<skill-name>.json` records the exact task id, execution machine, gate evidence, and dispatchability state.
+- The disabled manifest passed `PrePromotion`. The authorized candidate and its installed copy passed `Final` using the same validation message.
 - The exact Project Room/task identity is registered on the execution machine and has passed one immutable synthetic Accepted, Processing, and Completed lifecycle after exactly one notification.
 - For a cross-machine destination, the execution machine has a verified local dispatcher and the lifecycle was completed unattended from another computer with no manual paste or direct user activation.
 - README and skill include the short PR Messaging pointer to `C:\Codex\Wiki Files\Project Room Messaging Rule.md`.

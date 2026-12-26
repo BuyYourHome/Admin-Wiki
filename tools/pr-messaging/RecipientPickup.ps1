@@ -260,11 +260,11 @@ function Assert-PrPickupInventory($Before) {
     if (!(Test-PrSameInventory $Before (Read-PrPickupInventory))) { throw 'Inventory changed. Refresh pickup.' }
 }
 
-function Read-PrPickupView([scriptblock]$Select,[switch]$IncludeDocScan) {
+function Read-PrPickupView([scriptblock]$Select,[switch]$IncludeDocScan,[switch]$Studio) {
     # Read-only selectors only. Never repeat acceptance, a lock or a business
     # operation. Keep the first result private until its inventory is stable.
     $inventory = Read-PrPickupInventory
-    $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory -IncludeDocScan:$IncludeDocScan)
+    $rows = @(Get-PrPickupRecords -Root $QueuePath -Inventory $inventory -IncludeDocScan:$IncludeDocScan -Studio:$Studio)
     $view = & $Select $rows
     $current = Read-PrPickupInventory
     if (Test-PrSameInventory $inventory $current) { return $view }
@@ -280,7 +280,7 @@ function Read-PrPickupView([scriptblock]$Select,[switch]$IncludeDocScan) {
     }
     $updated = @(foreach ($row in $rows) {
         if (!$changed.ContainsKey($row.message_id)) { $row }
-    }) + @(Get-PrPickupRecords -Root $QueuePath -Inventory $changed -Partial -IncludeDocScan:$IncludeDocScan)
+    }) + @(Get-PrPickupRecords -Root $QueuePath -Inventory $changed -Partial -IncludeDocScan:$IncludeDocScan -Studio:$Studio)
     $view = & $Select $updated
     Assert-PrPickupInventory $current
     $view

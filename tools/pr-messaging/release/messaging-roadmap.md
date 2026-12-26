@@ -10,6 +10,8 @@ Each operational room should be able to acknowledge the exact instruction, deleg
 
 ## Development order
 
+Wes prioritized [Jean Wright and Create PR](studio-pickup.md) before the QuickBooks handoff. Verify both directions using one existing setup request, its own receipt and one linked result. The December 26 OFFICEASSIST report verified installation of the Doc Scan release. Its first normal live pickup is still separate evidence.
+
 | Order | Path | Evidence to obtain |
 |---|---|---|
 | 1 | Doc Scan → Invoice Entry | One real packet, one accepted receipt, verified outcome and any required return. Preserve original scan and prevent duplicate filing. |
@@ -85,6 +87,6 @@ Reuse the common checks for each new route. Test its business-specific requireme
 
 Keep registration mandatory at creation. [Create PR](../../../skills/create-pr/SKILL.md#mandatory-messaging-readiness-gate) already requires the exact thread and machine, room documentation, Jean routing, a manifest, local registration and verified readiness. Extend that checklist to include authorized callers, operation types, return obligations and intervention handling. Preserve pending, non-dispatchable status until the checks and approvals pass. Block conflicting mappings before replacing an existing registration.
 
-The [readiness checker](../Test-ProjectRoomMessagingReadiness.ps1) reports `readiness_prerequisites_passed` separately. Its overall `ready` flag and successful exit require `dispatchable=true`. In a future change, provide a distinct pre-promotion check for pending rooms and verify the final status again after authorized promotion. Record proof of unattended execution separately. Never flip the dispatchable flag merely to make a preflight pass.
+Use the [two-stage readiness check](../../../config/pr-messaging-manifests/README.md#two-stage-readiness-check). Require `promotion_eligible=true` while dispatch is disabled. After approval, require `ready=true` on the separate enabled candidate and verify the deployed copy. Use the same validation record for both checks. Record proof of unattended execution separately.
 
 See [[Project Room Messaging Rule]], [[Project Room Delegation Contract]] and the [current rollout plan](production-plan.md).

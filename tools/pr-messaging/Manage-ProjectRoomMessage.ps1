@@ -39,6 +39,8 @@ param(
     [string[]]$BlockingMessageId = @(),
     [switch]$EvidenceReviewed,
     [switch]$DocScanPickup,
+    [switch]$StudioPickup,
+    [string]$ExpectedStudioReview,
     [switch]$Received,
     [object[]]$PriorEffects,
     [string]$ExpectedScanReview,
@@ -199,9 +201,43 @@ function Read-WorkflowAncestor([string]$Id) {
     Read-Record $path
 }
 
+function Test-StudioHandoff($Row) {
+    if ($Row.source.project_room -notin 'Jean Wright','Create PR') { return $false }
+    . "$PSScriptRoot\low-token\Common.ps1"
+    Test-LtStudioHandoff $Row
+}
+
+function Test-StudioProductionPath {
+    if ($QueuePath -ceq '\\WES-VIDEOEDITOR\BYH-PRMessaging$') { return $true }
+    # A lab queue must be an isolated, marked directory directly in local TEMP.
+    $tmp=[IO.Path]::GetTempPath().TrimEnd('\')
+    if ($tmp.StartsWith('\\') -or [IO.Path]::GetDirectoryName($QueuePath) -ine $tmp -or
+        [IO.Path]::GetFileName($QueuePath) -cnotmatch '^ws-[0-9a-f]{10}\z' -or
+        !(Test-Path -LiteralPath "$QueuePath\.studio-fixture" -PathType Leaf)) { throw 'Noncanonical studio path' }
+    foreach ($path in $QueuePath,"$QueuePath\records","$QueuePath\.studio-fixture") {
+        if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked studio path' }
+    }
+    return $false
+}
+
+function Assert-StudioSender($Row) {
+    Import-Module "$PSScriptRoot\StudioPickup.psm1" -Scope Local -ErrorAction Stop
+    . "$PSScriptRoot\low-token\Common.ps1"
+    . "$PSScriptRoot\StudioOwner.ps1"
+    . "$PSScriptRoot\StudioEvidence.ps1"
+    $ActorProjectRoom=$Row.source.project_room
+    $ActorTaskId=$Row.source.task_id
+    $null=Read-PrStudioOwner
+    $local=Get-PrStudioEvidence
+    if ($Row.message_id -in $local.BlockingMessageIds -or $Row.dispatch_id -in $local.BlockingMessageIds -or
+        ($Row.parent_message_id -and $Row.parent_message_id -in $local.UnresolvedMessageIds)) { throw 'Reconcile setup submission first' }
+}
+
 function Write-CentralMessage {
     param($Record)
     if (Test-PrRetiredNotice $Record.message_id $Record.dispatch_id $null) { throw 'RetiredNoticeNoReplay' }
+    $studio=Test-StudioHandoff $Record
+    if ($studio -and (Test-StudioProductionPath)) { Assert-StudioSender $Record }
     Invoke-WithQueueLock {
         $path = Get-RecordPath -Root $QueuePath -Id $Record.message_id
         $tracked = 'pr-workflow-v1' -in $Record.references.reference_id
@@ -225,6 +261,10 @@ function Write-CentralMessage {
                     else { Read-WorkflowAncestor $link.root_message_id }
             Assert-PrWorkflowMessage -Record $Record -ParentRecord $parent -RootRecord $root
         }
+        if ($studio) {
+            Import-Module "$PSScriptRoot\StudioPickup.psm1" -Scope Local -ErrorAction Stop
+            Assert-PrStudioMessage -Record $Record -Parent $parent
+        }
         $Record.state = "Queued"
         $Record.authoritative = $true
         Write-JsonAtomic -Path $path -Value $Record
@@ -242,7 +282,14 @@ function Write-Acceptance($Record) {
     Add-Event -Record $Record -Event "Accepted" -EventDetail $Detail -ProjectRoom $Record.destination.project_room -TaskId $Record.destination.task_id
 }
 
-if ($DocScanPickup -or $Received -or $PSBoundParameters.ContainsKey('PriorEffects') -or $PSBoundParameters.ContainsKey('ExpectedScanReview')) {
+if ($StudioPickup -or $PSBoundParameters.ContainsKey('ExpectedStudioReview')) {
+    if (!$StudioPickup -or $DocScanPickup -or $PSBoundParameters.ContainsKey('ExpectedScanReview') -or
+        $Action -cnotin 'ReviewPickup','AcceptPickup' -or !$PSBoundParameters.ContainsKey('PriorEffects') -or
+        $null -eq $PriorEffects -or ($Action -ceq 'ReviewPickup' -and $ExpectedStudioReview) -or
+        ($Action -ceq 'AcceptPickup' -and ($Received -or !$EvidenceReviewed -or $ExpectedStudioReview -cnotmatch '^[a-f0-9]{64}\z'))) {
+        throw 'Invalid studio owner review arguments'
+    }
+} elseif ($DocScanPickup -or $Received -or $PSBoundParameters.ContainsKey('PriorEffects') -or $PSBoundParameters.ContainsKey('ExpectedScanReview')) {
     if (!$DocScanPickup -or $Action -cnotin 'ReviewPickup','AcceptPickup' -or
         !$PSBoundParameters.ContainsKey('PriorEffects') -or $null -eq $PriorEffects -or
         ($Action -ceq 'AcceptPickup' -and ($Received -or !$EvidenceReviewed -or $ExpectedScanReview -cnotmatch '^[a-f0-9]{64}\z')) -or
@@ -254,6 +301,13 @@ if ($Action -in 'ReviewPickup','AcceptPickup') {
     . "$PSScriptRoot\RecipientEvidence.ps1"
     . "$PSScriptRoot\RecipientPickup.ps1"
     Import-Module "$PSScriptRoot\ProjectRoomDeferrals.psm1" -Scope Local -ErrorAction Stop
+    if ($StudioPickup) {
+        . "$PSScriptRoot\StudioEvidence.ps1"
+        . "$PSScriptRoot\StudioOwner.ps1"
+        Import-Module "$PSScriptRoot\StudioPickup.psm1" -Scope Local -ErrorAction Stop
+        Invoke-PrStudioPickup | ConvertTo-Json -Depth 8 -Compress
+        return
+    }
     if ($DocScanPickup) {
         . "$PSScriptRoot\DocScanOwner.ps1"
         Import-Module "$PSScriptRoot\release\DocScanPickup.psm1" -Scope Local -ErrorAction Stop
@@ -279,6 +333,7 @@ if ($Action -eq "Send") {
         Write-CentralMessage -Record $record | ConvertTo-Json -Depth 30
         return
     }
+    if (Test-StudioHandoff $record) { throw 'Studio setup requires online reconciliation. No spool or replay.' }
     if ('pr-workflow-v1' -in $record.references.reference_id) {
         Import-Module "$PSScriptRoot\ProjectRoomWorkflow.psm1" -Scope Local
         Assert-PrWorkflowMessage -Record $record -LocalOnly
@@ -369,6 +424,29 @@ Invoke-WithQueueLock {
     $recordPath = Get-RecordPath -Root $QueuePath -Id $MessageId
     $record = Read-Record -Path $recordPath
     if ($Action -eq "Get") { $record | ConvertTo-Json -Depth 30; return }
+    $studio=Test-StudioHandoff $record
+    if ($studio -and $Action -in 'Accept','StartAttempt') {
+        throw 'Monitored setup requires reviewed studio owner pickup'
+    }
+    if ($studio -and $Action -in 'StartProcessing','Update','Complete','Block','NeedsWes','Reject') {
+        . "$PSScriptRoot\low-token\Common.ps1"
+        Import-Module "$PSScriptRoot\StudioPickup.psm1" -Scope Local -ErrorAction Stop
+        Import-Module "$PSScriptRoot\ProjectRoomDeferrals.psm1" -Scope Local -ErrorAction Stop
+        if ($ActorTaskId -cne $env:CODEX_THREAD_ID -or $ActorTaskId -cne $record.destination.task_id -or
+            $ActorProjectRoom -cne $record.destination.project_room -or $env:COMPUTERNAME -cne 'WESSTUDIO' -or
+            $record.message_id -cne $MessageId -or $ExpectedHash -cne $record.payload_hash -or
+            $ExpectedVersion -cne (Get-LtVersion $record) -or !(Test-PrOwnedWork $record) -or
+            ($Action -eq 'StartProcessing' -and !$RequireReviewedStart)) { throw 'Reviewed studio owner required' }
+        if (Test-StudioProductionPath) {
+            . "$PSScriptRoot\StudioOwner.ps1"
+            $null=Read-PrStudioOwner
+        }
+        if ((Get-PrControl $record) -and !($Action -eq 'Update' -and $Detail -cmatch '^PR-(REVIEW|RESUME)/')) {
+            throw 'Setup deferred. Verify the original decision before continuing.'
+        }
+        $parent=if ($record.parent_message_id) { Read-WorkflowAncestor $record.parent_message_id }
+        Assert-PrStudioMessage -Record $record -Parent $parent
+    }
     $trackedScan = $record.destination.machine -ceq 'OFFICEASSIST' -and 'pr-workflow-v1' -in $record.references.reference_id -and
         (($record.destination.project_room -ceq 'Doc Scan' -and $record.source.project_room -cin 'Email Monitor','Invoice Entry') -or
          ($record.source.project_room -ceq 'Doc Scan' -and $record.destination.project_room -cin 'Email Monitor','Invoice Entry'))
@@ -610,6 +688,10 @@ Invoke-WithQueueLock {
                 throw 'Scan outcome requires Processing and an explicit business action flag. Results cannot perform business work.'
             }
             $finalState = switch ($Action) { "Complete" { "Completed" } "Block" { "Blocked" } "NeedsWes" { "Needs Wes" } "Reject" { "Rejected as Wrong Room" } }
+            if ($studio) {
+                if ($record.state -cne 'Processing') { throw 'Setup requires Processing before a final state' }
+                Assert-PrStudioOutcome $record $resultObject $finalState
+            }
             $record.state = $finalState
             $record.result = [pscustomobject][ordered]@{ state = $finalState; completed_at_utc = Get-UtcTimestamp; detail = $Detail; data = $resultObject; machine = $env:COMPUTERNAME }
             Add-Event -Record $record -Event "FinalResult" -EventDetail "$finalState`: $Detail" -ProjectRoom $record.destination.project_room -TaskId $record.destination.task_id

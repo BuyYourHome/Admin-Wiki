@@ -18,6 +18,7 @@ function Invoke-LtValidationEnrollment {
     if([string]::IsNullOrWhiteSpace($ExpectedOwnerGeneration)){throw 'EnrollmentExpectedGenerationRequired'}
     Assert-LtId $ValidationMessageId;Assert-LtUuid $DestinationTaskId;Assert-LtUuid $DispatcherTaskId
     if($DestinationTaskId -ceq $DispatcherTaskId){throw 'SelfNotificationForbidden'}
+    $expectedSkill=Get-LtValidationEnrollmentSkill $ProjectRoom $DestinationTaskId $Machine $DispatcherTaskId
     if(!(Test-Path -LiteralPath $StateDirectory -PathType Container)){throw 'EnrollmentStateMissing'}
     $lock=$null
     try{
@@ -61,19 +62,20 @@ function Invoke-LtValidationEnrollment {
             [string]::IsNullOrWhiteSpace($schedule.snapshot_hash)){throw 'EnrollmentScheduledActionMismatch'}
         $clientHash=(Get-FileHash -LiteralPath $cfg.client_path -Algorithm SHA256).Hash
         $client=Read-LtJson $cfg.client_path
-        $regs=@($client.registrations|Where-Object {$_.project_room -ceq $ProjectRoom -or $_.task_id -ceq $DestinationTaskId})
+        $regs=@($client.registrations|Where-Object {$_.project_room -ieq $ProjectRoom -or $_.task_id -ieq $DestinationTaskId})
         if($client.machine -cne $Machine -or $regs.Count -ne 1 -or $regs[0].project_room -cne $ProjectRoom -or
             $regs[0].task_id -cne $DestinationTaskId){throw 'EnrollmentRegistrationMismatch'}
         $allManifests=@(Get-ChildItem -LiteralPath $cfg.manifest_directory -Filter '*.json' -File|ForEach-Object{Read-LtJson $_.FullName})
-        $matches=@($allManifests|Where-Object {$_.project_room -ceq $ProjectRoom -or $_.task_id -ceq $DestinationTaskId})
-        $expectedSkill=if($ProjectRoom -ceq 'Codex Environment'){'codex-environment'}elseif($ProjectRoom -ceq 'Smart House'){'smart-house'}elseif($ProjectRoom -ceq 'House Render'){'house-render'}elseif($ProjectRoom -ceq 'Medicare'){'medicare'}else{throw 'EnrollmentEndpointNotAuthorized'}
+        $matches=@($allManifests|Where-Object {$_.project_room -ieq $ProjectRoom -or $_.task_id -ieq $DestinationTaskId})
+        if($expectedSkill -ceq 'jean-wright' -and
+            $ManifestPath -cne (Join-Path $cfg.manifest_directory 'jean-wright.json')){throw 'EnrollmentValidationManifestMismatch'}
         if($matches.Count -ne 1 -or $manifest.schema_version -ne 2 -or $manifest.skill -cne $expectedSkill -or $manifest.project_room -cne $ProjectRoom -or
             $manifest.task_id -cne $DestinationTaskId -or $manifest.execution_machine -cne $Machine -or
             $manifest.dispatchable -isnot [bool] -or $manifest.dispatchable -ne $false -or
             $manifest.messaging_readiness.status -cne 'validation_ready' -or
             $manifest.messaging_readiness.validation_message_id -cne $ValidationMessageId -or
             $manifest.messaging_readiness.dispatcher_task_id -cne $DispatcherTaskId -or
-            $manifest.messaging_readiness.dispatcher_automation_id -cne 'pr-messaging-dispatcher' -or
+            !(Test-LtEnrollmentTransport $manifest.messaging_readiness $Machine) -or
             !$manifest.messaging_readiness.PSObject.Properties['manual_intervention'] -or
             $null -ne $manifest.messaging_readiness.manual_intervention){throw 'EnrollmentValidationManifestMismatch'}
         $record=& $ReadValidationRecord $cfg $ValidationMessageId
@@ -92,7 +94,7 @@ function Invoke-LtValidationEnrollment {
             $record.message_type -cnotin @($manifest.accepted_message_types) -or [int]$record.max_attempts -ne 1 -or
             $record.source.machine -cnotin @('OFFICEASSIST','WES-VIDEOEDITOR') -or $record.source.machine -ceq $Machine -or
             $manifest.messaging_readiness.cross_machine_source -cne $record.source.machine){throw 'EnrollmentNotCrossMachineSynthetic'}
-        $pins=@($cfg.destinations|Where-Object {$_.task_id -ceq $DestinationTaskId -or $_.project_room -ceq $ProjectRoom})
+        $pins=@($cfg.destinations|Where-Object {$_.task_id -ieq $DestinationTaskId -or $_.project_room -ieq $ProjectRoom})
         $receiptDir=Join-Path $StateDirectory 'enrollments'
         $receiptPath=Join-Path $receiptDir ($DestinationTaskId+'--'+$ValidationMessageId+'.json')
         $receipt=if(Test-Path -LiteralPath $receiptPath){Read-LtJson $receiptPath}else{$null}

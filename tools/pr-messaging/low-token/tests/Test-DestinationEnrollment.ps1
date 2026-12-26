@@ -41,6 +41,22 @@ Check 'Medicare validation endpoint is eligible only with its matching skill' {
     $x.manifest.skill='house-render';$rejected=$false
     try{Enroll $x|Out-Null}catch{$rejected=$true};Assert $rejected
 }
+Check 'Jean Wright enrollment is limited to the reviewed room, task, machine and dispatcher' {
+    $task='019e8e54-f8c3-7233-88dd-e1dffd79c9a6'
+    $dispatcher='01a06337-1b59-7dc2-9586-6660eb7b5da7'
+    $other='11111111-1111-4111-8111-111111111111'
+    Assert ((Get-LtValidationEnrollmentSkill 'Jean Wright' $task 'WESSTUDIO' $dispatcher) -ceq 'jean-wright')
+    foreach ($identity in @(
+        @('Smart House',$task,'WESSTUDIO',$dispatcher),
+        @('Jean Wright',$other,'WESSTUDIO',$dispatcher),
+        @('Jean Wright',$task,'OFFICEASSIST',$dispatcher),
+        @('Jean Wright',$task,'WESSTUDIO',$other)
+    )) {
+        $errorText=$null
+        try { Get-LtValidationEnrollmentSkill @identity | Out-Null } catch { $errorText=$_.Exception.Message }
+        Assert ($errorText -ceq 'EnrollmentEndpointNotAuthorized')
+    }
+}
 Check 'unreviewed validation endpoint is rejected' {
     $x=EnrollmentFixture 'Other Room' 'other-room';$rejected=$false
     try{Enroll $x|Out-Null}catch{$rejected=$true};Assert $rejected
@@ -72,6 +88,7 @@ Check 'installer enrollment is scoped and preserves runtime structures' {
     Assert ($block.Contains('Smart House') -and $block.Contains('01a14585-ffe6-7850-8db1-efcdd58e7071') -and $block.Contains('smart-house.json'))
     Assert ($block.Contains('House Render') -and $block.Contains('01a178f1-8292-7aa3-863d-f6de8a3c44f7') -and $block.Contains('house-render.json'))
     Assert ($block.Contains('Medicare') -and $block.Contains('01a198bd-6bd0-7013-bd02-2b26a715e552') -and $block.Contains('medicare.json'))
+    Assert ($block.Contains('Jean Wright') -and $block.Contains('019e8e54-f8c3-7233-88dd-e1dffd79c9a6') -and $block.Contains('jean-wright.json'))
     foreach($required in @('ExpectedManifestSha256','ExpectedValidationPayloadHash','ExpectedConfigSha256','ExpectedOwnerGeneration','Get-LtReviewedCli','Invoke-LtValidationEnrollment')){Assert $block.Contains($required) ('Missing guard '+$required)}
     Assert (!$block.Contains('Set-ScheduledTask') -and !$block.Contains('Write-LtJson $ownerPath') -and !$block.Contains('Write-LtJson $journalPath'))
     Assert (!$block.Contains('Disable-ScheduledTask') -and !$block.Contains('Enable-ScheduledTask'))

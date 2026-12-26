@@ -1,10 +1,26 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "project_room": "Jean Wright",
   "skill": "jean-wright",
   "task_id": "019e8e54-f8c3-7233-88dd-e1dffd79c9a6",
-  "dispatchable": true,
-  "execution_machine": "any_registered_client",
+  "dispatchable": false,
+  "execution_machine": "WESSTUDIO",
+  "messaging_readiness": {
+    "status": "pending",
+    "machine_registration_verified_at_utc": null,
+    "host_access_verified_at_utc": null,
+    "validation_message_id": null,
+    "lifecycle_completed_at_utc": null,
+    "notification_count": 0,
+    "dispatcher_task_id": "01a06337-1b59-7dc2-9586-6660eb7b5da7",
+    "dispatcher_automation_id": null,
+    "cross_machine_source": null,
+    "manual_intervention": null
+  },
+  "studio_pickup": {
+    "from": "Create PR", "type": "result", "operation": "CreateProjectRoom",
+    "completion_owner": "Jean Wright", "require_result": false, "business_action_authorized": false
+  },
   "owned_actions": ["general office-assistant coordination", "Project Room routing", "cross-PR reconciliation", "Wes decision relay"],
   "accepted_message_types": ["request", "question", "status", "decision", "result", "improvement"],
   "related_project_rooms": ["Email Monitor", "Create PR", "Dashboard"],

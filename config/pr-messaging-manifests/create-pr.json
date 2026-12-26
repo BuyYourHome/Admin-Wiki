@@ -5,6 +5,10 @@
   "task_id": "019fdc5e-a1da-7e10-b388-a3be3830ac89",
   "dispatchable": true,
   "execution_machine": "WESSTUDIO",
+  "studio_pickup": {
+    "from": "Jean Wright", "type": "request", "operation": "CreateProjectRoom",
+    "completion_owner": "Jean Wright", "require_result": true, "business_action_authorized": false
+  },
   "owned_actions": ["Project Room creation", "Project Room package standardization", "dedicated task setup metadata", "Project Room relationship diagrams"],
   "accepted_message_types": ["request", "question", "status", "decision", "result", "improvement"],
   "related_project_rooms": ["Jean Wright", "Dashboard", "Codex Environment"],
