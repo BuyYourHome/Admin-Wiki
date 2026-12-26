@@ -19,7 +19,13 @@ After the two-room rollout is verified on OFFICEASSIST, use `C:\Codex\Wiki Files
 
 Use the canonical manager's `ReviewPickup`, exact `Get` and guarded `AcceptPickup`. Check the authority, actual Teams package, delivery record, prior effects and any Sent Items evidence before taking action. Verify the receipt before `StartProcessing`. Return the recorded status for duplicate notifications. Set aside a blocked item with its source, owner and next step and continue unrelated work. Never accept for Invoice Entry or use ordinary `Accept` as a fallback.
 
-During this rollout the dispatcher is disabled and both permanent holds remain binding. For this pair the durable request is the handoff. Do not invoke the embedded dispatcher, open a room, make a task-message call, start an attempt or retry a handoff. This takes precedence over direct notification instructions elsewhere in this skill. Quiet periods outside the old dispatcher window do not prevent an active owner from reading its own inbox.
+During this rollout the dispatcher is disabled. Preserve active holds and previous retirements. For this pair the durable request is the handoff. Do not invoke the embedded dispatcher, open a room, make a task-message call, start an attempt or retry a handoff. This takes precedence over direct notification instructions elsewhere in this skill. Quiet periods outside the old dispatcher window do not prevent an active owner from reading its own inbox.
+
+### OFFICEASSIST combined scans
+
+Only after the separately approved three-room rollout is verified, follow `tools\pr-messaging\release\doc-scan-pickup.md` for new combined scans under the Legacy Teams Source Recovery Rule. Use the required Email Monitor sender with `-ValidateOnly` first. Send one `SplitCombinedScan` request to Doc Scan with the original email and authority references, a SharePoint `scan_reference` with SHA-256, distinct message and dispatch IDs and one `pr-workflow-v1` reference. If Email Monitor must resume, choose `route-and-monitor`, require a result and record the expected return and next action. Preserve the original in place.
+
+At the same safe boundaries as Invoice Entry pickup, review one `ScanResult` separately via `ReviewPickup -DocScanPickup` with fresh `-PriorEffects` from operational history. Use `-Received` for existing receipts. Verify the exact terminal split, source, authority and evidence. For new intake use guarded `AcceptPickup -DocScanPickup` with the exact bindings and `-ExpectedScanReview` token. Verify the saved receipt, start processing and reconcile the result once. Preserve individual blockers and continue unrelated work. A result grants no authority to send email or repeat work. No ordinary `Accept` fallback, direct notification, wake-up, polling, replay or schedule change.
 
 ### One timecard through final delivery
 
