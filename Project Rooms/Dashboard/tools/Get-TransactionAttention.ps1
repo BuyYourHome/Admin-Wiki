@@ -98,6 +98,7 @@ function Get-WorkflowAttention {
             continue
         }
         [ordered]@{ref=$row.root_ref; rootRoom=$row.root_room; machine=$row.root_machine
+            createdAt=$workflowDates[$row.root_ref]
             origin=$row.origin_room; owner=$row.completion_owner; next=@($row.responsible_rooms)
             status=$row.status; messages=[int]$row.message_count; attention=[bool]$row.attention}
     })
@@ -135,6 +136,7 @@ $latestTerminalByReference = @{}
 # message IDs off the page, including in the per-message exception list.
 $workflowTargets = @{}
 $workflowRefs = @{}
+$workflowDates = @{}
 $staleRoutes = @{}
 try {
     . (Join-Path $RepositoryRoot 'tools\pr-messaging\Message-Integrity.ps1')
@@ -144,6 +146,7 @@ try {
         if ('pr-workflow-v1' -notin $record.references.reference_id) { continue }
         $key = (Get-PrMessageDigest $record.message_id).Substring(0,16)
         $workflowRefs[$record.message_id] = $key
+        $workflowDates[$key] = [string]$record.created_at_utc
         $valid = !$workflowTargets.ContainsKey($key) -and $record.authoritative -is [bool] -and $record.authoritative
         foreach ($endpoint in $record.source,$record.destination) {
             if ($endpoint.project_room -isnot [string] -or $endpoint.project_room -cnotin $pins.Keys -or
@@ -234,6 +237,7 @@ foreach ($record in $records) {
             destinationRoom = $target
             destinationMachine = if ($target) { 'OFFICEASSIST' } else { $null }
             updatedAt = $updated
+            createdAt = [string]$record.created_at_utc
             reference = if ($target) { "Workflow message $lookup" } else { 'Unverified workflow message' }
             blocker = 'Review the original evidence in the registered room.'
             nextAction = Get-NextAction -Record $record -Classification $classification
@@ -270,6 +274,7 @@ foreach ($record in $records) {
         destinationRoom = [string]$record.destination.project_room
         destinationMachine = [string]$record.destination.machine
         updatedAt = [string]$record.updated_at_utc
+        createdAt = [string]$record.created_at_utc
         attemptCount = [int]$record.attempt_count
         maxAttempts = [int]$record.max_attempts
         reference = Get-SafeText -Value $reference -MaximumLength 120

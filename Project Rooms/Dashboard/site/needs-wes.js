@@ -19,9 +19,35 @@
     ["Unverified", "Unverified"], ["Completed", "Completed"]
   ]);
 
+  const easternDate = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric"
+  });
+  const easternTime = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+  });
+  function transactionDate(item) {
+    for (const [label, value] of [["Email received", item.decisionContext?.mail?.received],
+      ["Request created", item.createdAt], ["Updated", item.updatedAt]]) {
+      const time = typeof value === "string" ? Date.parse(value) : NaN;
+      if (Number.isFinite(time)) return { label, time };
+    }
+    return { label: "Date unavailable", time: null };
+  }
+  function newestFirst(a, b) {
+    return (transactionDate(b).time ?? -Infinity) - (transactionDate(a).time ?? -Infinity) || 0;
+  }
+  function dateHeader(item) {
+    const { label, time } = transactionDate(item);
+    const header = text("div", "", "wes-date");
+    header.append(text("strong", time === null ? label : easternDate.format(time)));
+    if (time !== null) header.append(text("span", label + " · " + easternTime.format(time)));
+    return header;
+  }
+
   function workflowRow(item) {
     const row = document.createElement("article");
     row.className = "wes-request";
+    row.append(dateHeader(item));
     row.append(text("h4", [workflowLabels.get(item.status), item.ref].filter(Boolean).join(" · ")));
     row.append(text("p", [
       item.messages + (item.messages === 1 ? " message" : " messages"),
@@ -115,7 +141,7 @@
       section.addEventListener("toggle", () => {
         if (!section.open || rendered) return;
         rendered = true;
-        for (const item of group.rows) section.append(workflowRow(item));
+        for (const item of group.rows.sort(newestFirst)) section.append(workflowRow(item));
       });
       panel.append(section);
     }
@@ -135,13 +161,15 @@
       if (!groups.has(room)) groups.set(room, []);
       groups.get(room).push(item);
     });
-    [...groups.keys()].sort().forEach(room => {
+    for (const rows of groups.values()) rows.sort(newestFirst);
+    [...groups.keys()].sort((a,b) => newestFirst(groups.get(a)[0], groups.get(b)[0]) || a.localeCompare(b)).forEach(room => {
       const section = document.createElement("details");
       section.open = room === "Email Monitor" && decisions;
       section.append(text("summary", `${room} (${groups.get(room).length})`));
       groups.get(room).forEach(item => {
         const row = document.createElement("article");
         row.className = "wes-request";
+        row.append(dateHeader(item));
         if (decisions) {
           presentContext(row, item, room, true);
           const details = document.createElement("details");
@@ -149,7 +177,7 @@
           row.append(details);
         } else {
           row.append(text("h4", item.reference || item.messageId));
-          row.append(text("p", [item.state, item.destinationMachine, item.updatedAt].filter(Boolean).join(" · "), "wes-request-meta"));
+          row.append(text("p", [item.state, item.destinationMachine].filter(Boolean).join(" · "), "wes-request-meta"));
           if (item.blocker) row.append(text("p", item.blocker));
           row.append(text("p", item.nextAction || "Owning Project Room review required."));
         }
@@ -209,8 +237,7 @@
     row.append(text("h4", mail?.subject || label || item.reference || item.reason || room));
     if (mail?.subject && label) row.append(text("p", label));
     if (mail?.subject) {
-      const source = text("p", "Email" + (mail.received ? " received " +
-        new Date(mail.received).toLocaleDateString("en-US", { timeZone: "America/New_York" }) : "") + " · ");
+      const source = text("p", "");
       if (/^https:\/\/outlook\.(office365|office)\.com\/owa\/\?ItemID=[\w%+.~=/\-]+(&exvsurl=1)?&viewmodel=ReadMessage(Item)?$/i.test(mail.link)) {
         const link = text("a", "Open original email");
         link.href = mail.link;
@@ -361,11 +388,10 @@
       }
       const created = date(item.createdAt), due = date(item.dueAt);
       if ((item.createdAt != null && created === null) || (item.dueAt != null && due === null)) partial = true;
-      if (!groups.has(item.room)) groups.set(item.room, { room: item.room, rows: [], count: 0, oldest: Infinity });
+      if (!groups.has(item.room)) groups.set(item.room, { room: item.room, rows: [], count: 0 });
       const group = groups.get(item.room);
       group.rows.push({ item, created, due, count });
       group.count += count;
-      group.oldest = created === null || group.oldest === null ? null : Math.min(group.oldest, created);
       total += count;
       if (item.priority === "time-sensitive") urgent += count;
       if (item.priority === "system") system += count;
@@ -376,19 +402,21 @@
     if (urgent) summary.push(`${urgent} time-sensitive`);
     deferredStatus(summary.join(" · "), partial
       ? "Some records could not be verified. These counts may be incomplete."
-      : total ? "Expand a room and choose a review to copy into the owning chat. Copying sends and approves nothing."
+      : total ? "Newest first within each room. All times Eastern. Copying sends and approves nothing."
         : "No deferred work was reported at this snapshot.");
 
     const rank = { system: 0, "time-sensitive": 1, routine: 2 };
-    const compare = (a, b) => rank[a.item.priority] - rank[b.item.priority] ||
-      (a.due ?? Infinity) - (b.due ?? Infinity) || (a.created ?? Infinity) - (b.created ?? Infinity);
+    const compare = (a, b) => newestFirst(a.item, b.item) || rank[a.item.priority] - rank[b.item.priority] ||
+      (a.due ?? Infinity) - (b.due ?? Infinity);
     const rooms = [...groups.values()];
     rooms.forEach(group => group.rows.sort(compare));
     rooms.sort((a, b) => compare(a.rows[0], b.rows[0]) || a.room.localeCompare(b.room));
     for (const group of rooms) {
       const section = document.createElement("details");
-      const heading = text("summary", `${group.room} (${group.count}) · Oldest age ${age(group.oldest)}`);
-      const top = group.rows[0].item.priority;
+      const latest = transactionDate(group.rows[0].item).time;
+      const heading = text("summary", group.room + " (" + group.count + ") · " +
+        (latest === null ? "Date unavailable" : "Newest " + easternDate.format(latest)));
+      const top = group.rows.reduce((best, {item}) => rank[item.priority] < rank[best] ? item.priority : best, "routine");
       if (top !== "routine") heading.append(text("span", ` · ${priority[top]}`, "wes-priority"));
       section.append(heading);
       let rendered = false;
@@ -398,6 +426,7 @@
         for (const { item, created, due, count } of group.rows) {
           const row = document.createElement("article");
           row.className = "wes-request";
+          row.append(dateHeader(item));
           const decision = item.reason === "Decision pending";
           if (decision || item.decisionContext) presentContext(row, item, group.room, decision);
           else row.append(text("h4", item.reason));

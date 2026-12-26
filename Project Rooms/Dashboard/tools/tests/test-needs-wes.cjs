@@ -93,8 +93,8 @@ class Element {
   assert.equal(nodes.wesApprovedSection.hidden, false);
   const rooms = nodes.wesDeferredGroups.children;
   assert.equal(rooms.length, 2);
-  assert.match(rooms[0].children[0].textContent, /Other Room \(2\).*unknown/);
-  assert.match(rooms[1].children[0].textContent, /Sample Room \(2\).*4d 2h/);
+  assert.match(rooms[0].children[0].textContent, /Sample Room \(2\).*Newest Dec 22, 2026/);
+  assert.match(rooms[1].children[0].textContent, /Other Room \(2\).*Date unavailable/);
   assert.equal(rooms[1].children.length, 1, 'Large lists render only when expanded');
   for (const room of rooms) {
     for (const open of [true, false, true]) {
@@ -115,7 +115,7 @@ class Element {
   assert.match(report, /FIXTURE.*0123456789abcdef/);
   assert.doesNotMatch(report, /private|raw-transaction-name|https:/);
 
-  const [aggregate, first, second] = deferredNodes.filter(node => node.tag === 'article');
+  const [first, second, aggregate] = deferredNodes.filter(node => node.tag === 'article');
   const locate = (row, tag) => [...row.descendants()].find(node => node.tag === tag);
   assert.equal(locate(aggregate, 'select'), undefined);
   const choice = locate(first, 'select'), copy = locate(first, 'button'), preview = locate(first, 'textarea');
@@ -292,9 +292,9 @@ class Element {
   assert.equal(nodes.wesAttentionRefresh.disabled, false);
   data = {ok:true, items:[], generatedAtUtc:'2026-12-22T08:30:00Z', deferrals:{
     status:'available', total:2, items:[
-      {...urgent, reason:'Decision pending'},
+      {...urgent, reason:'Decision pending', createdAt:'2026-12-10T15:00:00Z'},
       {...deferred, reason:'Decision pending', decisionContext:{
-        reference:'INV-123', question:'Record this invoice?', mail:{subject:'Invoice example',
+        reference:'INV-123', question:'Record this invoice?', mail:{subject:'Invoice example', received:'2026-12-16T02:30:00Z',
           link:'https://outlook.office365.com/owa/?ItemID=example&exvsurl=1&viewmodel=ReadMessageItem'}
       }}
     ]}};
@@ -304,6 +304,7 @@ class Element {
   decisions.listeners.toggle();
   const cards = descendants('wesDeferredGroups');
   const rendered = cards.map(node => node.textContent).join(' ');
+  assert.match(rendered, /Dec 15, 2026.*Email received.*9:30 PM EST.*Invoice example.*Dec 10, 2026.*Request created/);
   assert.match(rendered, /Missing context/);
   assert.match(rendered, /Invoice example.*Record this invoice\?/);
   assert.doesNotMatch(rendered, /private fixture text/);

@@ -48,7 +48,7 @@ Dashboard joins one deferred reference to one visible transaction in the same sn
 
 ### Deferred work across Project Rooms (2026-12-22)
 
-Open **Needs Wes → Deferred work** and expand an owning room to see its reminders. Each entry shows the reason, priority, scope, age, next step, machine and an opaque reference. Due times use Eastern time when available. System issues and time-sensitive items appear first. Approval requests stay separate and retain their own count. Ask the owning room to verify the source and any prior action before deciding what to do with an item.
+Open **Needs Wes → Deferred work** and expand an owning room to see its reminders. Rooms sort by their newest transaction. Within each room or workflow status, cards appear newest first using the displayed Eastern date and time. The original email date takes precedence, followed by the request creation date and then the last update. Undated items appear last. Priority and due dates remain visible. Approval requests stay separate and retain their own count. Ask the owning room to verify the source and any prior action before deciding what to do with an item.
 
 **Refresh requests** uses the same central snapshot for decisions and reminders across all rooms. Opening a room reads only that snapshot. The count includes unresolved delivery and blocked results. A pending receipt can still arrive normally. Local dispatcher holds are outside this view. An unavailable report means the count is unknown. A partial report may omit items.
 
