@@ -4,9 +4,19 @@ Wes approved this scope on December 23, 2026. Start with the two existing OFFICE
 
 On December 25 Wes directed development to continue under the existing authorization without waiting for another instruction between steps. Keep working on independent items when one is blocked. Resume a blocked step when its prerequisite is met. Separate production decisions remain with Wes.
 
+## December 26 update plan
+
+**Current priority.** Continue the [Jean Wright and Create PR rollout](studio-pickup.md) on WESSTUDIO before the QuickBooks handoff. GitHub merge `c9067a77` preserved the tested Dashboard changes. Publication leaves the installed skills and dispatcher unchanged. Preserve the existing Development & QA request and keep the Smart House ambiguity separate.
+
+**Deferred by Wes.** Plan coordinated skill updates for WES-VIDEOEDITOR, WESSTUDIO and OFFICEASSIST after the current rollout. This is a backlog item. It does not authorize installation, new schedules or worker changes.
+
+- Have Sync Github report repository status and Codex Environment compare each profile's installed skills and helpers with the approved release, even when Git is already current. The [current runner](../../sync-github/Invoke-SafeAdminWikiSync.ps1) only calls the [full skill copier](../../sync-codex-skills.ps1) after its own fast-forward unless configured to skip it.
+- During a verified quiet window, back up the affected copies and install only approved changes. Preserve local work and defer conflicts. Verify installed files by hash, retain rollback copies and distinguish installation from confirmed use in a room.
+- Report missing, outdated, unverified or failed installations by machine and room on Dashboard, with the responsible owner and next action. Keep dispatcher upgrades and activation under separate approval.
+
 ## December 26 Doc Scan development
 
-Use the [Doc Scan owner procedure](doc-scan-pickup.md) for the separately approved three-room rollout. Local development covers the four directed handoffs, verified packet returns and Dashboard visibility. Keep the existing two-room deployment unchanged until that rollout. Follow [Wes's messaging roadmap](messaging-roadmap.md) for subsequent work, starting with Invoice Entry and QuickBooks.
+Use the [Doc Scan owner procedure](doc-scan-pickup.md) for the separately approved three-room rollout. Local development covers the four directed handoffs, verified packet returns and Dashboard visibility. OFFICEASSIST verified installation on December 26. Live pickup remains a separate check. Follow [Wes's messaging roadmap](messaging-roadmap.md) for subsequent work.
 
 ## December 26 workflow tracking development
 
