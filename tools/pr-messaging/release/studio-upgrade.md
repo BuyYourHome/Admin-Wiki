@@ -39,3 +39,27 @@ Only after Wes approves the exact release and side-by-side installation, confirm
 Require exit 0, `SideBySideOnly`, nine verified files, configuration matching the command, package `2481b2f5fe9ad5435ee972068dab7c81bcb7b4bc44c0861fa3889e312dcc2b4d`, and `postcheck=PASS`. Verify the selected 0.4.8 action, disabled state, 55-second clock, zero instances, XML, permissions, 22 journal entries, nine markers and both original skills independently. Return compact JSON, exit status and Eastern time.
 
 If interrupted, preserve the evidence. Report the first error, which of `0.4.13.pending` and `0.4.13` exists under the local releases directory, and the actual task state. A failure after the directory rename can leave a complete but unverified release. Do not repeat, remove files, select a release, enable a task, run a worker or process any messages. If a fingerprint differs, report the observed and expected hashes only. A separate decision covers any task selection.
+
+## Select the installed release while disabled
+
+WESSTUDIO reported installation at `29242f56` on December 27, 2026 at 8:05:52 a.m. Eastern. All nine installed files and 26 protected copies matched. The selected task remained disabled on 0.4.8 with a 55-second limit. The installation inventory and the proposed disabled XML are the two arguments below.
+
+After Wes authorizes publication and selection, use the existing WESSTUDIO Dispatcher. Repeat the identity, quiet-window, backup, policy and Git checks above. Fast-forward only to the authorized revision without skill synchronization. Verify [the switch](Set-StudioDisabledTask.ps1) against its Git blob and confirm the installed inventory, original disabled XML and permissions still match. Run once from the wiki root.
+
+```powershell
+& 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\tools\pr-messaging\release\Set-StudioDisabledTask.ps1 -Operation Select -ExpectedInventory '23a7b505b9533810bc5835759031afc666ae163ce914ce8c57f98b2ef939f27c' -ExpectedXml '52F4BD3DF68140CD8818952108FEAFB232B61314DD896C812EA7B42BF27DCDFD'
+```
+
+The script uses [Windows Task Scheduler validation](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskfolder-registertask) before one update of the existing disabled task. The update changes only the three release paths and the task limit. Require exit 0, `DisabledTaskOnly`, `selected=0.4.13` and `postcheck=PASS`. Independently verify the following before reporting the compact JSON, exit code and Eastern time.
+
+- Both XML views match the target fingerprint. The limit is 390 seconds, the interval is one minute, overlap is `IgnoreNew`, the task is disabled and no instance is running.
+- The principal and security descriptor remain unchanged. The descriptor SHA-256 is `F6E2C230FB14C4A429887F272888E9619EC0BC74C3C7976D556B743672B6C776`.
+- Four pins, 22 journal entries, nine markers, both installed skills and the protected baseline are unchanged. Jean still has no worker pin. Leave Smart House and Development & QA untouched.
+
+Keep delivery off. Skill installation, Jean's return route and [owner readiness](studio-pickup.md) remain separate. Never start the worker, call the CLI or access the queue during this change.
+
+## Interrupted switch and rollback
+
+Each direction creates a single-use `studio-0413-<operation>.started.json` file in the releases directory before attempting the update. It records intent only. On any failure, preserve it and all other evidence. Read back the actual task state, both XML fingerprints, permissions and instances, report the first failure and stop. Never retry or automatically reverse a change.
+
+Only with separate rollback approval, repeat the same checks and command with `-Operation Rollback` and `-ExpectedXml '98A2EF3340345F3A6B37DF15AB8D36F7574D689F6010992E079AE50AD1EDADF8'`. Keep the same installation inventory argument. Rollback requires the selection marker, exact disabled 0.4.13 XML and intact evidence for both releases. A damaged package or unexpected XML requires review. Verify disabled 0.4.8, 55 seconds and zero instances. This restores the old task definition only. Its pinned CLI is missing.
