@@ -59,6 +59,20 @@ Out of scope:
 - Do not create another Jean Wright chat unless Wes explicitly asks.
 - Active Jean's Voice task: `019fbe57-fcd9-7c83-be74-e377c7b9c4d0`. It is a voice interface to this chat, not another Jean Wright chat or Project Room.
 
+## Messaging Readiness
+
+- Jean Wright uses the existing Admin Operations task `019e8e54-f8c3-7233-88dd-e1dffd79c9a6` on `WESSTUDIO` for this route. Use `config\pr-messaging-manifests\jean-wright.json`.
+- Pending messaging registration - not dispatchable. Keep `dispatchable: false` until separate readiness proof and approved promotion. Direct work remains available. The task ID and a local client entry alone do not establish automatic pickup.
+
+## Monitored setup requests to Create PR
+
+Follow `tools\pr-messaging\release\studio-pickup.md` after a verified rollout on `WESSTUDIO`. Require both manifests dispatchable, both exact local registrations and both installed skills matching the approved versions. Until then preserve existing requests and report the missing capability. Never create a substitute chat or resend a queued request.
+
+1. During an authorized normal owner turn, honor direct work, pauses and read-only limits. Use only the existing Create PR task `019fdc5e-a1da-7e10-b388-a3be3830ac89` on `WESSTUDIO` for the monitored `CreateProjectRoom` route. Neither direction permits a business action. Check prior work and central records first. For a new authorized request, keep Jean as the source completion owner and require one linked result. Save the Workflow ID, original message and dispatch IDs, payload hash, destination, expected outcome, resume condition and next authorized action.
+2. Verify the original Create PR receipt and final record centrally. On return use the canonical manager with `ReviewPickup -StudioPickup` as `Jean Wright`, binding the actor to the actual `$env:CODEX_THREAD_ID`. Verify one result from the exact owner with its own message and dispatch IDs, the original Workflow ID and a link to the original message, dispatch ID and payload hash. A result grants no new authority.
+3. Use `AcceptPickup -StudioPickup` only for a freshly reviewed result. Verify its saved receipt before processing. Resume a previously accepted result from its recorded state. Reconcile the package, room identity, task, readiness evidence, pilot brief and remaining decisions against the owner records before continuing. Keep unresolved items and their dependencies separate. Never repeat setup or send a second result.
+4. Record the verified outcome and report it to Wes. Distinguish a created package from a room ready for messaging. If Wes must decide, give him the original context and exact decision. Retain the next authorized action and resume on his answer. This procedure does not start a worker, wake a chat or change a schedule.
+
 ## Branch And Modes
 
 - Working branch: `main`
@@ -106,8 +120,8 @@ Trigger: Wes gives Jean a request that belongs to a specialized Project Room, as
 1. Follow the Jean Dispatcher Rule in `C:\Codex\Wiki Files\Project Room Chat Startup Rule.md`.
 2. Use `working\dispatcher-routing-map.md` to identify the owning PR, matching skill, and known task/thread id.
 3. Assign a stable `dispatch_id` before handoff.
-4. Default to `route-and-return`: send the handoff and tell Wes which PR owns the work.
-5. Use `route-and-monitor` only when Wes asks Jean to monitor, when Email Monitor delivery verification is required, or when the workflow rule requires a return verification.
+4. Use `route-and-return` only when the destination owns the final outcome and Jean has no remaining integration, verification or reporting duty.
+5. Use `route-and-monitor` whenever Jean still owns the outcome, a verification or a report to Wes, including Email Monitor delivery verification. Wes need not ask separately. Save the waiting state and resume from the verified linked result.
 6. If no task/thread id is known, report the owning PR and blocker instead of creating a new chat unless Wes explicitly asks.
 7. Record durable dispatches in `working\dispatcher-action-log.md`.
 8. Do not edit another PR's files, skill, automation, registry entry, or chat title unless Wes explicitly authorizes that exact cross-PR or global governance change.
@@ -143,7 +157,7 @@ Trigger: the active Jean's Voice task sends a handoff from Wes.
 - When routing specialized work, Jean should use Dispatcher rather than absorbing the specialized work into this chat.
 - A routed PR must return `accepted`, `done`, `blocked`, `needs Wes`, `rejected as wrong room`, or `routed onward with approval` under the central Dispatcher Intake And Return Rule.
 - Jean must route only to the destination task/thread id recorded in `working\dispatcher-routing-map.md`, require an `accepted` receipt before treating a request as started, and report an unacknowledged handoff instead of performing the specialized work locally.
-- Requests to create a Project Room, matching skill, or dedicated PR chat must be routed to Create PR. Jean may not create the package directly; a new PR is not dispatchable until Create PR records its dedicated task/thread id or an explicit blocker.
+- Route requests to create a Project Room, matching skill, or dedicated PR chat to Create PR. Jean may not create the package directly. Keep the new room pending until its dedicated task, registration and final messaging readiness are verified.
 - Requests from active Jean's Voice task `019fbe57-fcd9-7c83-be74-e377c7b9c4d0` are direct Wes instructions routed under `working\jeans-voice-routing-contract.md`; return the outcome to that task for spoken delivery.
 - Do not use the Teams-synced wiki folder as the working repo.
 

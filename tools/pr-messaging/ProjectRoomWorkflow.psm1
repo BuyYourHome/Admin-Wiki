@@ -143,6 +143,17 @@ function Assert-WorkflowLink($Record,$ParentRecord,$RootRecord,$LocalOnly,$Index
             $r.payload.delivery_request_id -cne $ParentRecord.payload.delivery_request_id) {
             throw 'WorkflowReturnMismatch'
         }
+        if (($ParentRecord.source.project_room -ceq 'Doc Scan' -and $ParentRecord.destination.project_room -ceq 'Invoice Entry') -or
+            ($ParentRecord.source.project_room -ceq 'Email Monitor' -and $ParentRecord.destination.project_room -ceq 'Doc Scan')) {
+            if (!(Get-WorkflowRef $ParentRecord).require_result -or $ParentRecord.payload.completion_mode -cne 'route-and-monitor' -or
+                $r.payload.parent_dispatch_id -cne $ParentRecord.dispatch_id -or $r.payload.parent_payload_hash -cne $ParentRecord.payload_hash -or
+                $r.payload.final_state -cne $ParentRecord.result.state -or $r.payload.business_action_performed -isnot [bool] -or
+                $ParentRecord.result.data.business_action_performed -isnot [bool] -or
+                $r.payload.business_action_performed -ne $ParentRecord.result.data.business_action_performed -or
+                $r.authorization.business_action_authorized -isnot [bool] -or $r.authorization.business_action_authorized) {
+                throw 'WorkflowScanReturnMismatch'
+            }
+        }
     } elseif ($r.message_type -ceq 'decision' -and !$reverse) {
         throw 'WorkflowDecisionRouteMismatch'
     } elseif (!(Test-WorkflowEndpoint $ParentRecord.destination $r.source) -and

@@ -4,6 +4,10 @@ Wes approved this scope on December 23, 2026. Start with the two existing OFFICE
 
 On December 25 Wes directed development to continue under the existing authorization without waiting for another instruction between steps. Keep working on independent items when one is blocked. Resume a blocked step when its prerequisite is met. Separate production decisions remain with Wes.
 
+## December 26 Doc Scan development
+
+Use the [Doc Scan owner procedure](doc-scan-pickup.md) for the separately approved three-room rollout. Local development covers the four directed handoffs, verified packet returns and Dashboard visibility. Keep the existing two-room deployment unchanged until that rollout. Follow [Wes's messaging roadmap](messaging-roadmap.md) for subsequent work, starting with Invoice Entry and QuickBooks.
+
 ## December 26 workflow tracking development
 
 Wes authorized [shared Workflow IDs and a read-only transaction summary](workflow-tracking.md) as a separate development change. Keep individual message and duplicate protections. This adds no production sender changes, backfill, Dashboard deployment or automatic pickup. The existing OFFICEASSIST coordination and release gates still apply.

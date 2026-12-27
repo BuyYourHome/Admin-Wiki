@@ -96,7 +96,9 @@ Assert-Refusal { Assert-PrEvidenceClient $config $client 'C:\Fixture' } 'conflic
 Assert-Refusal { Assert-PrEvidenceClient $config $client 'C:\Untrusted' } 'Unexpected'
 Assert-Refusal { Assert-PrEvidencePath 'C:\Fixture\outside.json' @{} } 'Nonlocal'
 $sets = (Get-Command Get-PrRecipientEvidence).ParameterSets
-if ($sets.Count -ne 2 -or 'RetainLock' -in ($sets | Where-Object Name -eq 'Review').Parameters.Name) {
+$reviewOptions = ($sets | Where-Object Name -eq 'Review').Parameters.Name
+if ($sets.Count -ne 2 -or 'RetainLock' -in $reviewOptions -or 'DocScanPickup' -in $reviewOptions -or
+    'DocScanPickup' -notin ($sets | Where-Object Name -eq 'Owner').Parameters.Name) {
     throw 'Unexpected dispatcher lock authority'
 }
 'PASS registration, path and Dispatcher review boundaries.'
@@ -132,6 +134,33 @@ try {
     [IO.File]::Copy("$fixture\source\invoice-entry\SKILL.md",$skillFiles[1],$true)
     if ((& $testPair) -cnotmatch '^[0-9A-F]{64}/[0-9A-F]{64}$') { throw 'Missing pair' }
     'PASS source-only and partial installation disabled, both installed copies verified.'
+
+    $testScan = { Assert-PrInstalledPickup "$fixture\source" "$fixture\installed" @{} -DocScanPickup }
+    foreach ($name in 'email-monitor','invoice-entry') {
+        Assert-Refusal $testScan 'Missing owner pickup instructions'
+        $source = "$fixture\source\$name\SKILL.md"
+        [IO.File]::AppendAllText($source,' release\doc-scan-pickup.md')
+        [IO.File]::Copy($source,"$fixture\installed\$name\SKILL.md",$true)
+    }
+    $pair = & $testPair
+    [void][IO.Directory]::CreateDirectory("$fixture\source\doc-scan")
+    [void][IO.Directory]::CreateDirectory("$fixture\installed\doc-scan")
+    $source = "$fixture\source\doc-scan\SKILL.md"
+    $installed = "$fixture\installed\doc-scan\SKILL.md"
+    $skillFiles += $installed
+    [IO.File]::WriteAllText($source,'doc-scan')
+    Assert-Refusal $testScan 'Missing owner pickup instructions'
+    [IO.File]::AppendAllText($source,' release\doc-scan-pickup.md')
+    Assert-Refusal $testScan 'ReadAllBytes'
+    if ((& $testPair) -cne $pair) { throw 'Missing Doc Scan affected ordinary pickup' }
+    [IO.File]::Copy($source,$installed)
+    $third = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash
+    if ((& $testScan) -cne "$pair/$third") { throw 'Wrong scan pickup skill fingerprints' }
+    [IO.File]::AppendAllText($installed,' changed')
+    Assert-Refusal $testScan 'Local evidence changed'
+    if ((& $testPair) -cne $pair) { throw 'Replaced Doc Scan affected ordinary pickup' }
+    'PASS scan intake requires all three instruction anchors and installed copies. Ordinary pickup stays independent.'
+
     [void][IO.Directory]::CreateDirectory("$release\low-token")
     Assert-Refusal { Assert-PrEvidenceRelease $release @{} } 'Incomplete'
     [void][IO.Directory]::CreateDirectory("$release\low-token\extra")

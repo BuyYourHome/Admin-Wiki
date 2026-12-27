@@ -55,6 +55,15 @@ If older OCR text, scan-run logs, generated review packets, or Lowe's statement 
 13. When processing is complete and intent is clear, move the original scan to Archived through the connector or verified local sync path. Never delete it.
 14. If the source came from a scanner-created intake subfolder, delete that subfolder after every source document it contained has been processed or otherwise resolved, every original has been verified in `Archived`, and every required output and log has been verified. Re-list the subfolder recursively immediately before deletion and require it to be completely empty. If any file or child folder remains, leave the subfolder in place and record what remains. Never apply this cleanup to permanent workflow folders such as `Logs`, `Archived`, `Verification needed`, `Doc Scan Working Archive`, or `Invoice Entry Working Archive`.
 
+## OFFICEASSIST scan handoffs
+
+Only after the separately approved three-room rollout is verified, follow `tools\pr-messaging\release\doc-scan-pickup.md` in the existing Doc Scan chat `01a07d59-9052-7623-a03c-f2b80b9116e0`. For these tracked routes the central record replaces the direct handoff trigger below. Never use ordinary `Accept` as a fallback, wake another chat, poll, change schedules or replay a handoff. Leave Doc Search, Dispatcher lookups, retired records and unrelated routes alone.
+
+1. At startup, after each completion or deferral and before going idle on authorized operational turns, respect direct priorities, pauses and read-only limits. Review one item at a time with `ReviewPickup -DocScanPickup`. Supply fresh `-PriorEffects` from the scan log, retained files and handoff history. Use `-Received` separately for accepted and processing work. Verify the exact record, authority, source bytes and prior actions. For new intake only, use guarded `AcceptPickup -DocScanPickup` with the reviewed bindings and `-ExpectedScanReview` token. Verify the saved receipt before starting work. Set aside conflicts with source context, owner and next step and continue independent items.
+2. For Email Monitor's `SplitCombinedScan`, verify the SharePoint `scan_reference` and its SHA-256. Preserve the legacy original in place. Log the original email and scan references, page ranges, resulting identities and prior filings. Never split or file the same work twice.
+3. Send one `ReviewPacket` per ready packet to Invoice Entry. Include separate SharePoint locators and SHA-256 hashes for the packet and filed document. Use distinct message and dispatch IDs and one `pr-workflow-v1` reference per handoff. Link a child to the processing split, retain its Workflow ID and require a result. Record the wait in the scan log and parent, including the child, responsible room, expected return and next step.
+4. Verify a `PacketResult` against the exact terminal packet request and actual evidence. Reconcile it once. Finish the split only after all required outcomes are reconciled. For a monitored split, return one `ScanResult` to Email Monitor linked to the terminal split. Results convey evidence and grant no new authority.
+
 ## Automation Portability
 
 Each computer expected to process Doc Scan intake must have its own machine-local `doc-scan` heartbeat or automation attached to that computer's current `Doc Scan` task. A copied, migrated, archived, or obsolete task id does not run the heartbeat on the replacement computer.
@@ -321,7 +330,7 @@ Invoice Entry owns:
 - validating totals and workbook links,
 - uploading the verified workbook back to Teams/SharePoint when authorized.
 
-Default handoff trigger: send a direct follow-up message to the dedicated Invoice Entry chat using the concise direct handoff contract in Invoice Entry Handoff. Include the packet path, filed statement path, short vendor/project/statement summary, record count and confidence summary, requested Invoice Entry operation, and unique interpretation notes such as page gaps, weak OCR, or duplicate risk. Page gaps alone do not block delivery or handoff.
+For a tracked OFFICEASSIST statement packet, follow OFFICEASSIST scan handoffs above. Otherwise send the dedicated Invoice Entry chat a direct follow-up message using the concise direct handoff contract in Invoice Entry Handoff. Include the packet path, filed statement path, short vendor/project/statement summary, record count and confidence summary, requested Invoice Entry operation, and unique interpretation notes such as page gaps, weak OCR, or duplicate risk. Page gaps alone do not block delivery or handoff.
 
 ### Invoice And Receipt Reports
 
@@ -374,7 +383,7 @@ When Doc Scan processes a project-specific invoice or receipt, finish the scan w
 
 Do not edit the project-management spreadsheet directly. After filing a high-confidence project invoice or receipt, create a structured invoice packet and hand it off to Invoice Entry.
 
-Default handoff trigger: send a direct follow-up message to the dedicated Invoice Entry chat with the packet reference and packet summary. Identify SharePoint/Teams files by item URL/ID or by site, library, and drive-relative path. Do not make Doc Scan's local synced Windows path the authoritative cross-machine reference; include it only as a labeled nonportable hint. Invoice Entry resolves its own local path when a desktop tool requires one. The Invoice Entry heartbeat is a backup monitor that periodically checks the packet folder for handoffs that were not delivered by direct message.
+For a tracked OFFICEASSIST packet, follow OFFICEASSIST scan handoffs above. Otherwise send the dedicated Invoice Entry chat a direct follow-up message with the packet reference and packet summary. Identify SharePoint/Teams files by item URL/ID or by site, library, and drive-relative path. Do not make Doc Scan's local synced Windows path the authoritative cross-machine reference; include it only as a labeled nonportable hint. Invoice Entry resolves its own local path when a desktop tool requires one. Do not assume a backup heartbeat will detect an unconfirmed handoff.
 
 Invoice Entry project room:
 
@@ -388,7 +397,7 @@ Doc Scan owns scan inspection/OCR, document splitting, invoice/receipt identific
 
 Invoice Entry owns selecting the exact live project-management workbook, checking workbook records for duplicates, deciding final spreadsheet row placement, inserting the invoice record, preserving workbook formulas/formatting/selectors, validating totals and downstream links, and uploading the verified workbook back to Teams/SharePoint.
 
-Use this same concise direct handoff contract for invoices, receipts, Lowe's statements, and other statement packets that Doc Scan prepares for Invoice Entry:
+Use this same concise handoff content for invoices, receipts, Lowe's statements, and other statement packets that Doc Scan prepares for Invoice Entry:
 
 - Structured packet SharePoint item URL/ID or site/library/drive-relative path.
 - Filed document path.

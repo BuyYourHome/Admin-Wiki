@@ -133,7 +133,8 @@ Defined in:
 
 Current chat:
 
-- Current Admin Operations / Jean Wright chat.
+- The existing Admin Operations / Jean Wright task is `019e8e54-f8c3-7233-88dd-e1dffd79c9a6` on `WESSTUDIO`.
+- Incoming messaging is pending registration and non-dispatchable. Keep direct work available. A monitored setup result from Create PR requires separate readiness proof, both exact installed skills and verified deployment. See `tools\pr-messaging\release\studio-pickup.md`.
 - Do not create another Jean Wright chat unless Wes explicitly asks.
 - Jean's Voice task `019fbe57-fcd9-7c83-be74-e377c7b9c4d0` is the voice interface to this chat and routes spoken Wes requests here under `Project Rooms\Jean Wright\working\jeans-voice-routing-contract.md`.
 
@@ -186,12 +187,12 @@ Current behavior:
 
 - Jean uses `Dispatcher` when a request belongs to another PR or requires cross-PR coordination.
 - Jean assigns a stable `dispatch_id` before handoff.
-- Jean defaults to `route-and-return`; Jean monitors only when Wes asks or when a workflow requires delivery/verification return.
+- Jean uses `route-and-monitor` whenever she retains the outcome, integration, verification or reporting duty. Wes need not ask separately. Use `route-and-return` only when the destination owns the final outcome and Jean has no remaining duty.
 - Jean routes only to the owning task/thread id in the dispatcher routing map; a missing or `pending` id is a visible blocker, not authority to create a substitute chat or perform the specialized work in Jean.
 - Destination PRs must return `accepted` with the same `dispatch_id` before substantive work, then return a final status under the central Dispatcher Intake And Return Rule.
 - Destination PRs return `accepted`, `done`, `blocked`, `needs Wes`, `rejected as wrong room`, or `routed onward with approval`.
 - If a destination task/thread id is unknown, Jean reports the destination and blocker instead of creating a new task unless Wes explicitly asks.
-- Create PR exclusively owns new Project Room package setup. A new room remains `pending setup` and non-dispatchable until Create PR records its dedicated task/thread id or the explicit task-creation blocker.
+- Create PR exclusively owns new Project Room package setup. A new room remains `pending setup` and non-dispatchable until Create PR verifies the task, registration and final messaging readiness.
 
 ## REI Text Message Watcher
 
@@ -596,13 +597,14 @@ Dedicated chat:
 
 - Chat name: `Create PR`
 - Thread id: `019fdc5e-a1da-7e10-b388-a3be3830ac89`
+- Execution machine is `WESSTUDIO`. The August 2026 validation covers the existing destination. The two-way setup procedure with Jean requires a verified rollout and both ends ready. It adds no automatic pickup.
 
 Important rules:
 
 - Use the standard Project Room startup text from `Project Room Chat Startup Rule.md`.
 - Create new PR materials on `main` unless Wes explicitly asks for a branch.
 - Add `main` working-branch guidance to each new Project Room README.
-- Keep every new Project Room `Pending messaging registration - not dispatchable` until its exact task metadata, destination manifest, execution-machine registration, host access, and one-notification synthetic lifecycle pass the Create PR messaging-readiness validator.
+- Require one exact task and registration, directed permissions, host access and one verified synthetic lifecycle. Keep a new room pending through `-Stage PrePromotion`. Verify the authorized candidate with `-Stage Final` and confirm the deployed version. Require `-RequireCrossMachine` and verified unattended evidence for both checks on remote routes.
 - Do not create Teams folders, automations, or external deliverables unless Wes explicitly asks.
 - Commit only the scoped Project Room, skill, registry, and index files for the room being created.
 

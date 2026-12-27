@@ -181,6 +181,8 @@ function buildPickupReview() {
   ].join('\n'))
   patch(owners,canonical,'$ErrorActionPreference = "Stop"', "throw 'UnboundOwnerReview'\n$ErrorActionPreference = \"Stop\"")
   patch(owners,canonical,accept,requireReview)
+  // This inert two-room notification build does not carry the scan owner module.
+  patch(owners,canonical,'    if ($DocScanPickup) {',"    if ($DocScanPickup) { throw 'ScanPickupOutsideNotificationReview'")
   patch(owners,canonical,'"ReviewPickup", "AcceptPickup"', '"ReviewPickup", "AcceptPickup", "ReviewNotifiedPickup", "AcceptNotifiedPickup"')
   patch(owners,canonical,"if ($Action -in 'ReviewPickup','AcceptPickup') {",
     "if ($Action -in 'ReviewPickup','AcceptPickup','ReviewNotifiedPickup','AcceptNotifiedPickup') {")

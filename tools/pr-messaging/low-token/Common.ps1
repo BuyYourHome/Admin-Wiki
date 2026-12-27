@@ -1,5 +1,17 @@
 # Development release 0.2.0. No production activation in this package.
 . "$PSScriptRoot\..\Message-Integrity.ps1"
+function Test-LtStudioHandoff($Row) {
+    $request=$Row.source.project_room -eq 'Jean Wright' -and $Row.destination.project_room -eq 'Create PR'
+    $reply=$Row.source.project_room -eq 'Create PR' -and $Row.destination.project_room -eq 'Jean Wright'
+    if (!$request -and !$reply) { return $false }
+    # Reserve even malformed setup declarations for review, never for ordinary notification.
+    if ($Row.authorization.scope -in 'CreateProjectRoom','ReportSetup' -or
+        $Row.payload.requested_operation -eq 'CreateProjectRoom') { return $true }
+    if ('pr-workflow-v1' -notin $Row.references.reference_id) { return $false }
+    $root=@($Row.references | Where-Object reference_id -EQ 'pr-workflow-v1')
+    return (($request -and $Row.message_type -eq 'request' -and $root.root_owner -contains 'Source') -or
+        ($reply -and $Row.message_type -eq 'result'))
+}
 function Get-LtSha256([string]$Text) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text)))).Replace('-', '').ToLowerInvariant() }
@@ -78,6 +90,31 @@ function Test-LtStageManifest($Manifest,$Registration,[string]$Machine) {
         ![string]::IsNullOrWhiteSpace([string]$Manifest.messaging_readiness.validation_message_id))
     return ($ready -or $validationReady)
 }
+function Test-LtEnrollmentTransport($Proof,[string]$Machine) {
+    if ($Proof.transport_kind -or $Proof.dispatcher_worker_task_name) {
+        return ($Proof.transport_kind -ceq 'deterministic_windows_worker' -and
+            $Proof.dispatcher_worker_task_name -ceq "BYH PR Messaging Worker - $Machine" -and
+            !$Proof.dispatcher_automation_id)
+    }
+    return ($Proof.dispatcher_automation_id -ceq 'pr-messaging-dispatcher')
+}
+function Get-LtValidationEnrollmentSkill([string]$Room,[string]$Task,[string]$Machine,[string]$Dispatcher) {
+    # Keep the exact Jean binding in both the pure validator and installer, including idempotent checks.
+    if ($Room -ieq 'Jean Wright' -or $Task -ieq '019e8e54-f8c3-7233-88dd-e1dffd79c9a6') {
+        if ($Room -cne 'Jean Wright' -or $Task -cne '019e8e54-f8c3-7233-88dd-e1dffd79c9a6' -or
+            $Machine -cne 'WESSTUDIO' -or $Dispatcher -cne '01a06337-1b59-7dc2-9586-6660eb7b5da7') {
+            throw 'EnrollmentEndpointNotAuthorized'
+        }
+        return 'jean-wright'
+    }
+    switch -CaseSensitive ($Room) {
+        'Codex Environment' { return 'codex-environment' }
+        'Smart House' { return 'smart-house' }
+        'House Render' { return 'house-render' }
+        'Medicare' { return 'medicare' }
+        default { throw 'EnrollmentEndpointNotAuthorized' }
+    }
+}
 function New-LtValidationEnrollmentConfig($Config,$Client,$Manifests,$Record,[string]$ExpectedMachine,[string]$DispatcherTaskId,[string]$DestinationProjectRoom,[string]$DestinationTaskId,[string]$ValidationMessageId,[string]$ExpectedPayloadHash) {
     Assert-LtUuid $DispatcherTaskId
     Assert-LtUuid $DestinationTaskId
@@ -89,23 +126,23 @@ function New-LtValidationEnrollmentConfig($Config,$Client,$Manifests,$Record,[st
 
     $registrations=@($Client.registrations|Where-Object {$_.project_room -ceq $DestinationProjectRoom -and $_.task_id -ceq $DestinationTaskId})
     $registrationConflicts=@($Client.registrations|Where-Object {
-        ($_.project_room -ceq $DestinationProjectRoom -or $_.task_id -ceq $DestinationTaskId) -and
+        ($_.project_room -ieq $DestinationProjectRoom -or $_.task_id -ieq $DestinationTaskId) -and
         !($_.project_room -ceq $DestinationProjectRoom -and $_.task_id -ceq $DestinationTaskId)
     })
     if($registrations.Count -ne 1 -or $registrationConflicts.Count){throw 'EnrollmentRegistrationMismatch'}
 
-    $manifestMatches=@($Manifests|Where-Object {$_.project_room -ceq $DestinationProjectRoom})
-    if($manifestMatches.Count -ne 1){throw 'EnrollmentManifestMissingOrDuplicate'}
+    $manifestMatches=@($Manifests|Where-Object {$_.project_room -ieq $DestinationProjectRoom -or $_.task_id -ieq $DestinationTaskId})
+    if($manifestMatches.Count -ne 1 -or $manifestMatches[0].project_room -cne $DestinationProjectRoom){throw 'EnrollmentManifestMissingOrDuplicate'}
     $manifest=$manifestMatches[0]
     $manualProperty=$manifest.messaging_readiness.PSObject.Properties['manual_intervention']
-    $expectedSkill=if($DestinationProjectRoom -ceq 'Codex Environment'){'codex-environment'}elseif($DestinationProjectRoom -ceq 'Smart House'){'smart-house'}elseif($DestinationProjectRoom -ceq 'House Render'){'house-render'}elseif($DestinationProjectRoom -ceq 'Medicare'){'medicare'}else{throw 'EnrollmentEndpointNotAuthorized'}
+    $expectedSkill=Get-LtValidationEnrollmentSkill $DestinationProjectRoom $DestinationTaskId $ExpectedMachine $DispatcherTaskId
     if($manifest.schema_version -ne 2 -or $manifest.skill -cne $expectedSkill -or
         $manifest.task_id -cne $DestinationTaskId -or $manifest.execution_machine -cne $ExpectedMachine -or
         $manifest.dispatchable -isnot [bool] -or $manifest.dispatchable -ne $false -or
         $manifest.messaging_readiness.status -cne 'validation_ready' -or
         $manifest.messaging_readiness.validation_message_id -cne $ValidationMessageId -or
         $manifest.messaging_readiness.dispatcher_task_id -cne $DispatcherTaskId -or
-        $manifest.messaging_readiness.dispatcher_automation_id -cne 'pr-messaging-dispatcher' -or
+        !(Test-LtEnrollmentTransport $manifest.messaging_readiness $ExpectedMachine) -or
         [string]::IsNullOrWhiteSpace([string]$manifest.messaging_readiness.cross_machine_source) -or
         $manifest.messaging_readiness.cross_machine_source -ceq $ExpectedMachine -or
         !$manualProperty -or $null -ne $manifest.messaging_readiness.manual_intervention){throw 'EnrollmentManifestNotValidationReady'}
@@ -134,7 +171,7 @@ function New-LtValidationEnrollmentConfig($Config,$Client,$Manifests,$Record,[st
     }
     $exact=@($destinations|Where-Object {$_.project_room -ceq $DestinationProjectRoom -and $_.task_id -ceq $DestinationTaskId -and $_.machine -ceq $ExpectedMachine})
     $conflicts=@($destinations|Where-Object {
-        ($_.project_room -ceq $DestinationProjectRoom -or $_.task_id -ceq $DestinationTaskId) -and
+        ($_.project_room -ieq $DestinationProjectRoom -or $_.task_id -ieq $DestinationTaskId) -and
         !($_.project_room -ceq $DestinationProjectRoom -and $_.task_id -ceq $DestinationTaskId -and $_.machine -ceq $ExpectedMachine)
     })
     if($exact.Count -gt 1 -or $conflicts.Count){throw 'EnrollmentDestinationConflict'}
@@ -215,6 +252,11 @@ function Test-LtRecord($Record,$Client,$Manifests,[string]$Machine,[string]$Mode
     try { Assert-LtId $Record.message_id; Assert-LtUuid $Record.destination.task_id; Assert-LtUuid $Record.source.task_id } catch { return 'InvalidIdentity' }
     if ($Record.authoritative -ne $true) { return 'NotAuthoritative' }
     if ($Record.destination.machine -cne $Machine -or $Client.machine -cne $Machine) { return 'MachineMismatch' }
+    # Active owners read monitored room setup from the same queue. Never
+    # start a competing transport attempt, including while a return is pending.
+    if (Test-LtStudioHandoff $Record) {
+        return 'StudioOwnerPickup'
+    }
     if ($Record.receipt -or $Record.result) { return 'ReceiptOrResult' }
     if ($Record.state -notin @('Queued','Delivery Ambiguous')) { return 'StateNotEligible' }
     if (@($Record.attempts).Count -ne [int]$Record.attempt_count) { return 'AttemptCountMismatch' }
@@ -240,6 +282,11 @@ function Test-LtRecord($Record,$Client,$Manifests,[string]$Machine,[string]$Mode
         if ([int]$Record.max_attempts -ne 1) { return 'ValidationBudgetMustBeOne' }
     }
     $exception = $synthetic -and $m.messaging_readiness.status -ceq 'validation_ready' -and $m.messaging_readiness.validation_message_id -ceq $Record.message_id
+    if ($exception -and $m.project_room -ceq 'Jean Wright') {
+        $exception = $Record.authorization.authorized_by -ceq 'Wes' -and $Record.max_attempts -eq 1 -and
+            $Record.dispatch_id -ceq $Record.message_id -and $Record.source.machine -ceq $m.messaging_readiness.cross_machine_source -and
+            $Record.source.machine -ine $Machine
+    }
     if ($m.dispatchable -ne $true -and !$exception) { return 'NotDispatchable' }
     if($null -ne $DestinationHoldIndex){
         $held=if($DestinationHoldIndex.ContainsKey([string]$Record.destination.task_id)){@($DestinationHoldIndex[[string]$Record.destination.task_id]|Where-Object {$_ -cne $Record.message_id})}else{@()}

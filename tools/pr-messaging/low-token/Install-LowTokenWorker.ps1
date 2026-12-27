@@ -61,11 +61,19 @@ if($Action -eq 'EnrollValidationDestination'){
         !(($DestinationProjectRoom -ceq 'Codex Environment' -and $DestinationTaskId -ceq '019f84d0-78d4-7013-8c07-42c01f961be1') -or
           ($DestinationProjectRoom -ceq 'Smart House' -and $DestinationTaskId -ceq '01a14585-ffe6-7850-8db1-efcdd58e7071') -or
           ($DestinationProjectRoom -ceq 'House Render' -and $DestinationTaskId -ceq '01a178f1-8292-7aa3-863d-f6de8a3c44f7') -or
+          ($DestinationProjectRoom -ceq 'Jean Wright' -and $DestinationTaskId -ceq '019e8e54-f8c3-7233-88dd-e1dffd79c9a6') -or
           ($DestinationProjectRoom -ceq 'Medicare' -and $DestinationTaskId -ceq '01a198bd-6bd0-7013-bd02-2b26a715e552'))){
         throw 'EnrollmentEndpointNotAuthorized'
     }
     . (Join-Path $PSScriptRoot 'installer\Enrollment.ps1')
-    $manifestName=if($DestinationProjectRoom -ceq 'Smart House'){'smart-house.json'}elseif($DestinationProjectRoom -ceq 'House Render'){'house-render.json'}elseif($DestinationProjectRoom -ceq 'Medicare'){'medicare.json'}else{'codex-environment.json'}
+    $manifestName=switch -CaseSensitive ($DestinationProjectRoom) {
+        'Codex Environment' { 'codex-environment.json' }
+        'Smart House' { 'smart-house.json' }
+        'House Render' { 'house-render.json' }
+        'Medicare' { 'medicare.json' }
+        'Jean Wright' { 'jean-wright.json' }
+        default { throw 'EnrollmentEndpointNotAuthorized' }
+    }
     $manifestPath=Join-Path 'C:\Codex\Wiki Files\config\pr-messaging-manifests' $manifestName
     $expectedAction=New-LtWorkerTaskAction $pkg $configPath 'Live'
     $scheduleEvidence={
