@@ -2,6 +2,7 @@
 
 | Source | Type | Status | Notes |
 | --- | --- | --- | --- |
+| Wes, 2026-12-27, Jean Wright chat: workstation ownership, availability and future plans | Direct user statement | authoritative for stated use and requirements | Source for the four-machine hosting assessment in [[computer-register]]. Not a hardware survey, access test, purchase decision or production approval. |
 | Wes instruction to create Computers PR | User instruction | authoritative | Computers tracks business computers, specifications, and configuration. |
 | `Project Room Workflow.md` | Wiki rule | authoritative | Defines standard Project Room structure and durable outcome log pattern. |
 | `Project Room Chat Startup Rule.md` | Wiki rule | authoritative | Defines Start PR and dedicated chat startup requirements. |
