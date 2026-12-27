@@ -4,7 +4,7 @@ Use the existing [message manager](../Manage-ProjectRoomMessage.ps1) and [Workfl
 
 ## Before deployment
 
-WESSTUDIO reported a disabled 0.4.8 task and protected backup on December 26. Use the [disabled upgrade preview](studio-upgrade.md) to plan its replacement. Keep the two room skills and Jean's return validation separate from changing the scheduled worker.
+WESSTUDIO confirmed [disabled 0.4.13 selection](studio-upgrade.md) on December 27. Keep the two room skills and Jean's return validation separate from changing the scheduled worker.
 
 1. Coordinate a quiet window on WESSTUDIO. Check both existing threads, direct work, synchronizations, installed skills, registration, selected worker package, pinned manager and evidence. Preserve pending records and backups. A checkout change can invalidate the installed worker's manager fingerprint. Resolve mismatches through the authorized release procedure before relying on the worker.
 2. Verify the existing Jean Wright and Create PR tasks against their manifests and routing map. Follow [the readiness checks](../../../config/pr-messaging-manifests/README.md#two-stage-readiness-check) on the actual destination. Jean's new machine-specific manifest starts pending. Create PR's prior local validation does not establish an unattended return to Jean.
@@ -19,6 +19,20 @@ Get-PrStudioEvidence -DispatcherReview |
 ```
 
 This inspection does not establish remote delivery, authorize a change or prove that either room has loaded updated instructions.
+
+## Update only the two installed instructions
+
+After Wes approves this exact change, use the existing WESSTUDIO Dispatcher in a quiet window. Confirm the normal account, no active owner work, worker or synchronization, and clean `main` at `67c37860c1c8031a7b21527d40e7cded5c3f4ea6`. Verify its only parent is `d7e3b1be8ad95044b6ac4d538329b61f021bf251` and its only changes are the three reported Computers documents. No Git update or full skill sync is needed.
+
+| File under the checkout's `skills` directory | WESSTUDIO SHA-256 |
+| --- | --- |
+| `jean-wright\SKILL.md` | `1892638A599D8F20488E193653FF9138C1945693499822F22C9DE14DEB08E54B` |
+| `create-pr\SKILL.md` | `5BA8C1E12BE9B3E31E66CF9B3646CA14CE3CC13336C5EC5D4B6DDD86CDD83D1F` |
+
+1. Verify both sources and the two unchanged `agents\openai.yaml` files against the parent. Check the existing protected backup, original file permissions, trusted paths and absence of links. Confirm each installed instruction matches its protected original or the exact target. Stop on an unknown or mixed state. If both are current, verify and report without rewriting.
+2. Run the local review above before and after under the [documented policy safeguards](studio-upgrade.md#one-read-only-comparison-on-wesstudio). Require disabled 0.4.13, zero instances, 390 seconds, matching task XML and permissions, a matching manager pin, four unchanged pins, no Jean worker pin, 22 journal entries and nine markers.
+3. Recheck the quiet window. Stage verified byte copies for only the two matching paths under `C:\Users\wesbr\.codex\skills`. Preserve the originals separately from the sealed baseline. Replace each file atomically, retaining its permissions. Verify both targets, unchanged metadata, backup, checkout, and local evidence. The review digest binds source hashes and should stay unchanged. Require `InstalledMatch=true` and `ProcedureReady=true` after the update.
+4. On interruption, preserve both versions and report each actual hash. Never retry a partial installation automatically. Leave all schedules, pins, manifests, messages and room activity unchanged. An installation pass establishes local file readiness only.
 
 ## One monitored request
 
