@@ -4,6 +4,8 @@ Use the existing [message manager](../Manage-ProjectRoomMessage.ps1) and [Workfl
 
 ## Before deployment
 
+WESSTUDIO reported a disabled 0.4.8 task and protected backup on December 26. Use the [disabled upgrade preview](studio-upgrade.md) to plan its replacement. Keep the two room skills and Jean's return validation separate from changing the scheduled worker.
+
 1. Coordinate a quiet window on WESSTUDIO. Check both existing threads, direct work, synchronizations, installed skills, registration, selected worker package, pinned manager and evidence. Preserve pending records and backups. A checkout change can invalidate the installed worker's manager fingerprint. Resolve mismatches through the authorized release procedure before relying on the worker.
 2. Verify the existing Jean Wright and Create PR tasks against their manifests and routing map. Follow [the readiness checks](../../../config/pr-messaging-manifests/README.md#two-stage-readiness-check) on the actual destination. Jean's new machine-specific manifest starts pending. Create PR's prior local validation does not establish an unattended return to Jean.
 3. Keep live dispatch disabled for a pending destination. After the single authorized synthetic lifecycle, run `-Stage PrePromotion` while `dispatchable=false`. After a pass and approval, run `-Stage Final` on a separate candidate with `dispatchable=true`. Require remote evidence for Jean on both checks. Verify the approved bytes and final result after installation. A failed check leaves the route pending. Never use a real setup request as the validation message.
