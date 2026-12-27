@@ -1,0 +1,126 @@
+# Offline only. Read checkout manifests and build new in-memory inputs per case.
+$ErrorActionPreference = 'Stop'
+$tools = Split-Path -Parent $PSScriptRoot
+. "$tools\low-token\Common.ps1"
+. "$tools\release\StudioValidationScope.ps1"
+
+function New-ScopeRecord($Key,$Destination,$State='Queued') {
+    $source = [pscustomobject]@{
+        project_room='PR Messaging Dispatcher'; task_id='01a05d0c-8031-7d92-9474-ab2330008ddb'; machine='WES-VIDEOEDITOR'
+    }
+    $utc = '2026-12-27T21:00:00.0000000Z'
+    $row = [pscustomobject]@{
+        schema_version=1; message_id=$Key; dispatch_id=$Key; message_type='status'; parent_message_id=$null
+        source=$source; destination=$Destination; references=@()
+        authorization=[pscustomobject]@{authorized_by='Wes'; instruction='Synthetic status only'; business_action_authorized=$false}
+        payload=[pscustomobject]@{synthetic_test=$true; business_action_authorized=$false; business_action_performed=$false}
+        payload_hash=''; state=$State; authoritative=$true; created_at_utc=$utc; updated_at_utc=$utc
+        max_attempts=1; attempt_count=0; attempts=@(); status_updates=@(); receipt=$null; result=$null
+        events=@([pscustomobject]@{event='Created'; at_utc=$utc; actor=$source; detail='Durable message created before task notification.'})
+    }
+    if ($State -cne 'Queued') {
+        $outcome = if ($State -ceq 'Delivery Ambiguous') { 'DeliveryAmbiguous' } else { 'Pending' }
+        $row.attempt_count=1
+        $row.attempts=@([pscustomobject]@{attempt_id="lt-$Key"; transport_owner='low-token-wesstudio'; outcome=$outcome})
+    }
+    $row.payload_hash=Get-LtPayloadHash $row
+    $row
+}
+
+function Test-ScopeCase([string]$Label,[scriptblock]$Change) {
+    $id='test-wve-jean-validation-offline'
+    $manifests=@(foreach ($name in 'bathroom-fixtures','codex-environment','create-pr','smart-house','jean-wright') {
+        Read-LtJson "$tools\..\..\config\pr-messaging-manifests\$name.json"
+    })
+    $proof=$manifests[4].messaging_readiness
+    $proof.status='validation_ready'; $proof.validation_message_id=$id
+    $proof.machine_registration_verified_at_utc='2026-12-27T20:00:00.0000000Z'
+    $proof.host_access_verified_at_utc='2026-12-27T20:01:00.0000000Z'
+    $proof.cross_machine_source='WES-VIDEOEDITOR'
+    $proof | Add-Member -NotePropertyMembers @{
+        transport_kind='deterministic_windows_worker'; dispatcher_worker_task_name='BYH PR Messaging Worker - WESSTUDIO'
+    }
+    $pins=@(foreach ($m in $manifests) {
+        [pscustomobject]@{project_room=$m.project_room; task_id=$m.task_id; machine=$m.execution_machine}
+    })
+    $cfg=[pscustomobject]@{
+        schema_version=1; release='0.4.13'; expected_machine='WESSTUDIO'; owner='low-token-wesstudio'; generation='0.4.0'
+        dispatcher_task_id='01a06337-1b59-7dc2-9586-6660eb7b5da7'; adapter_kind='CodexQueue'; destinations=$pins[2,0,1,3]
+    }
+    $client=[pscustomobject]@{schema_version=1; machine='WESSTUDIO'; registrations=$pins}
+    $target=New-ScopeRecord $id $pins[4]
+    $hash=$target.payload_hash
+    $old=New-ScopeRecord 'old-smart-house-request' $pins[2] 'Delivery Ambiguous'
+    $setup=New-ScopeRecord 'queued-setup' $pins[2]
+    $setup.message_type='request'
+    $setup.source=$pins[4]
+    $setup.events[0].actor=$setup.source
+    $setup.authorization | Add-Member scope 'CreateProjectRoom'
+    $setup.payload=[pscustomobject]@{requested_operation='CreateProjectRoom';room_name='Development & QA'}
+    $setup.payload_hash=Get-LtPayloadHash $setup
+    $records=@($old, $target, (New-ScopeRecord 'unjournaled' $pins[0] 'Delivery Attempted'), $setup)
+    $journal=@([pscustomobject]@{
+        destination_task_id=$old.destination.task_id; message_id=$old.message_id; dispatch_id=$old.dispatch_id
+        attempt_id=$old.attempts[0].attempt_id; phase='unresolved'; payload_hash=$old.payload_hash
+    })
+    if ($Change) { . $Change }
+    $parameters=@{Config=$cfg; Client=$client; Manifests=$manifests; Records=$records; JournalEntries=$journal; MessageId=$id; PayloadHash=$hash}
+    $before=Get-LtVersion $parameters
+    $failure=$null
+    try { $result=Get-StudioValidationScope @parameters } catch { $failure=$_ }
+    if ($before -cne (Get-LtVersion $parameters)) { throw "Input changed in $Label" }
+    if ($Change) {
+        if (!$failure) { throw "Expected refusal for $Label" }
+        return
+    }
+    if ($failure) { throw $failure }
+    if (@($result).Count -ne 1 -or $result.Approved -isnot [bool] -or $result.Approved -or
+        (Get-LtVersion $result.Candidate) -cne (Get-LtVersion $target) -or
+        $result.RecoveryEntries -isnot [array] -or $result.RecoveryEntries.Count -or
+        $result.RecoveryRecords -isnot [array] -or $result.RecoveryRecords.Count -or
+        $result.Enrollment.config.destinations.Count -ne 5) { throw "Wrong scope in $Label" }
+    if ((Get-LtVersion $result.Enrollment.config.destinations) -cne (Get-LtVersion $pins[2,0,1,3,4])) {
+        throw 'The proposal must append Jean and preserve every prior pin in order'
+    }
+}
+
+Test-ScopeCase 'isolated proposal'
+Test-ScopeCase 'changed original pin' { $cfg.destinations[0].task_id='11111111-1111-4111-8111-111111111111' }
+Test-ScopeCase 'setup task as validation' { $id=$setup.message_id; $hash=$setup.payload_hash; $proof.validation_message_id=$id }
+Test-ScopeCase 'missing' { $records=$records[0,2,3] }
+Test-ScopeCase 'duplicate' { $records += $target }
+Test-ScopeCase 'aliased dispatch' { $records[3].dispatch_id=$id }
+Test-ScopeCase 'journal alias' { $journal[0].message_id=$id }
+Test-ScopeCase 'prior journal history' { $journal[0].destination_task_id=$pins[4].task_id; $journal[0].phase='closed' }
+Test-ScopeCase 'same payload with a different ID' { $records += New-ScopeRecord 'alias-jean' $pins[4] }
+Test-ScopeCase 'same destination pending' {
+    $pending=New-ScopeRecord 'pending-jean' $pins[4] 'Delivery Attempted'
+    $pending.authorization.instruction='Earlier, unrelated validation'
+    $pending.payload_hash=Get-LtPayloadHash $pending
+    $records += $pending
+}
+Test-ScopeCase 'already attempted' { $records[1]=New-ScopeRecord $id $pins[4] 'Delivery Ambiguous' }
+Test-ScopeCase 'wrong expected hash' { $hash='0'*64 }
+Test-ScopeCase 'tampered payload' { $target.payload.synthetic_test=$false }
+Test-ScopeCase 'business authority' {
+    $target.authorization.business_action_authorized=$true
+    $hash=Get-LtPayloadHash $target
+    $target.payload_hash=$hash
+}
+Test-ScopeCase 'pending manifest' { $proof.status='pending' }
+Test-ScopeCase 'wrong validation ID' { $proof.validation_message_id='other-validation' }
+Test-ScopeCase 'missing access evidence' { $proof.host_access_verified_at_utc=$null }
+Test-ScopeCase 'prior notification' { $proof.notification_count=1 }
+Test-ScopeCase 'wrong event actor' { $target.events[0].actor=$pins[2] }
+Test-ScopeCase 'wrong dispatcher' { $cfg.dispatcher_task_id=$pins[0].task_id }
+Test-ScopeCase 'manual intervention' { $proof.manual_intervention=$false }
+Test-ScopeCase 'early enablement' { $manifests[4].dispatchable=$true }
+Test-ScopeCase 'wider attempt budget' { $target.max_attempts=2 }
+Test-ScopeCase 'malformed status' { $target.message_type=@('status') }
+Test-ScopeCase 'false as text' {
+    $target.payload.business_action_authorized='false'
+    $hash=Get-LtPayloadHash $target
+    $target.payload_hash=$hash
+}
+Test-ScopeCase 'duplicate registration' { $client.registrations += $pins[4] }
+'PASS isolated Jean validation proposal, no recovery, no input changes and refusal of changed scope.'

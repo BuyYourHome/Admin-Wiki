@@ -2,7 +2,7 @@
 
 **Selection complete.** WESSTUDIO reported a successful selection at 8:21:58 a.m. Eastern on December 27, 2026. The later live check confirmed disabled 0.4.13, 390 seconds, zero instances, the approved XML and an intact backup with all 29 inventoried files, including 26 protected copies. Preserve the single-use marker. Do not repeat installation or selection.
 
-The machine reported clean local commit `67c37860` on top of `d7e3b1be`. Its three Computers documents are unrelated to this release. Preserve that commit. The next step is the separately authorized [two-file skill update](studio-pickup.md#update-only-the-two-installed-instructions). Jean's unattended return route remains pending.
+The machine reported clean local commit `67c37860` on top of `d7e3b1be`. Its three Computers documents are unrelated to this release. Preserve that commit. The [two-file skill update](studio-pickup.md#update-only-the-two-installed-instructions) passed on December 27 at 4:01 p.m. Eastern. [Jean's unattended return route](studio-pickup.md#jeans-return-route) remains pending.
 
 The steps below document the original upgrade from the disabled 0.4.8 baseline on December 26. That release had a missing CLI and a manager mismatch.
 
