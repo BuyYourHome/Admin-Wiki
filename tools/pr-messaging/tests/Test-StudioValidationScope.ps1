@@ -13,7 +13,7 @@ function New-ScopeRecord($Key,$Destination,$State='Queued') {
         schema_version=1; message_id=$Key; dispatch_id=$Key; message_type='status'; parent_message_id=$null
         source=$source; destination=$Destination; references=@()
         authorization=[pscustomobject]@{authorized_by='Wes'; instruction='Synthetic status only'; business_action_authorized=$false}
-        payload=[pscustomobject]@{synthetic_test=$true; business_action_authorized=$false; business_action_performed=$false}
+        payload=[pscustomobject]@{synthetic_test=$true; business_action_authorized=$false; business_action_performed=$false; validation_message_id=$Key}
         payload_hash=''; state=$State; authoritative=$true; created_at_utc=$utc; updated_at_utc=$utc
         max_attempts=1; attempt_count=0; attempts=@(); status_updates=@(); receipt=$null; result=$null
         events=@([pscustomobject]@{event='Created'; at_utc=$utc; actor=$source; detail='Durable message created before task notification.'})
@@ -74,6 +74,7 @@ function Test-ScopeCase([string]$Label,[scriptblock]$Change,$Draft) {
     $client=[pscustomobject]@{schema_version=1; machine='WESSTUDIO'; registrations=$pins}
     $target=New-ScopeRecord $id $pins[4]
     $hash=$target.payload_hash
+    $proof | Add-Member -NotePropertyName validation_payload_hash -NotePropertyValue $hash
     if ($Draft) {
         $manifests[4]=$Draft.proposed_manifest_lf | ConvertFrom-Json
         $proof=$manifests[4].messaging_readiness
@@ -127,6 +128,12 @@ if ($draft.approved -ne $false -or $draft.reserved -ne $false -or
 }
 Test-ScopeCase 'reviewed draft through manager serializer' -Draft $draft
 Test-ScopeCase 'changed validation hash in manifest' { $proof.validation_payload_hash='a'*64 } -Draft $draft
+Test-ScopeCase 'missing validation hash' { $proof.PSObject.Properties.Remove('validation_payload_hash') } -Draft $draft
+Test-ScopeCase 'empty validation hash' { $proof.validation_payload_hash='' } -Draft $draft
+Test-ScopeCase 'changed routing IDs but same immutable payload' {
+    $id='different-review-id'
+    $target.message_id=$id; $target.dispatch_id=$id; $proof.validation_message_id=$id
+} -Draft $draft
 Test-ScopeCase 'isolated proposal'
 Test-ScopeCase 'changed original pin' { $cfg.destinations[0].task_id='11111111-1111-4111-8111-111111111111' }
 Test-ScopeCase 'setup task as validation' { $id=$setup.message_id; $hash=$setup.payload_hash; $proof.validation_message_id=$id }
@@ -135,7 +142,12 @@ Test-ScopeCase 'duplicate' { $records += $target }
 Test-ScopeCase 'aliased dispatch' { $records[3].dispatch_id=$id }
 Test-ScopeCase 'journal alias' { $journal[0].message_id=$id }
 Test-ScopeCase 'prior journal history' { $journal[0].destination_task_id=$pins[4].task_id; $journal[0].phase='closed' }
-Test-ScopeCase 'same payload with a different ID' { $records += New-ScopeRecord 'alias-jean' $pins[4] }
+Test-ScopeCase 'same payload with a different ID' {
+    $alias=New-ScopeRecord 'alias-jean' $pins[4]
+    $alias.payload=$target.payload; $alias.payload_hash=Get-LtPayloadHash $alias
+    if ($alias.payload_hash -cne $hash) { throw 'Alias fixture must preserve the original payload' }
+    $records += $alias
+}
 Test-ScopeCase 'same destination pending' {
     $pending=New-ScopeRecord 'pending-jean' $pins[4] 'Delivery Attempted'
     $pending.authorization.instruction='Earlier, unrelated validation'
@@ -149,6 +161,7 @@ Test-ScopeCase 'business authority' {
     $target.authorization.business_action_authorized=$true
     $hash=Get-LtPayloadHash $target
     $target.payload_hash=$hash
+    $proof.validation_payload_hash=$hash
 }
 Test-ScopeCase 'pending manifest' { $proof.status='pending' }
 Test-ScopeCase 'wrong validation ID' { $proof.validation_message_id='other-validation' }
@@ -164,6 +177,7 @@ Test-ScopeCase 'false as text' {
     $target.payload.business_action_authorized='false'
     $hash=Get-LtPayloadHash $target
     $target.payload_hash=$hash
+    $proof.validation_payload_hash=$hash
 }
 Test-ScopeCase 'duplicate registration' { $client.registrations += $pins[4] }
 'PASS isolated Jean validation proposal, no recovery, no input changes and refusal of changed scope.'

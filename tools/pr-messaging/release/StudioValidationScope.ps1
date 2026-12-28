@@ -54,6 +54,12 @@ function Get-StudioValidationScope {
     })
     if ($matches.Count -ne 1) { throw 'Missing or conflicting validation identity' }
     $record = $matches[0]
+    # IDs are outside the manager's immutable hash. Require the reviewed
+    # payload to bind this exact validation ID as well as both routing IDs.
+    if ($record.payload.validation_message_id -isnot [string] -or
+        $record.payload.validation_message_id -cne $MessageId) {
+        throw 'Expected the validation ID in the immutable payload'
+    }
     if ($record.schema_version -ne 1 -or $record.authoritative -isnot [bool] -or
         $record.source -isnot [pscustomobject] -or $record.destination -isnot [pscustomobject] -or
         $record.message_id -isnot [string] -or $record.dispatch_id -isnot [string] -or
@@ -81,7 +87,8 @@ function Get-StudioValidationScope {
         !$proof.PSObject.Properties['dispatcher_automation_id'] -or $null -ne $proof.dispatcher_automation_id -or
         $proof.lifecycle_completed_at_utc -or
         $proof.validation_attempt_id -or $proof.accepted_at_utc -or $proof.processing_started_at_utc -or
-        ($proof.validation_payload_hash -and $proof.validation_payload_hash -cne $PayloadHash) -or
+        $proof.validation_message_id -isnot [string] -or
+        $proof.validation_payload_hash -isnot [string] -or $proof.validation_payload_hash -cne $PayloadHash -or
         ($proof.notification_count -isnot [int] -and $proof.notification_count -isnot [long]) -or
         $proof.notification_count -ne 0) { throw 'Expected unused deterministic validation route' }
     foreach ($key in 'machine_registration_verified_at_utc','host_access_verified_at_utc') {

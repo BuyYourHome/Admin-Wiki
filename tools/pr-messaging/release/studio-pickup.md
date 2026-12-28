@@ -70,7 +70,9 @@ This establishes read access. Writes and unattended delivery remain unverified. 
 
 The [offline preview](Preview-StudioValidation.ps1) reproduces the exact proposal in WVE's checkout. It reads the pending manifest, does not reserve an ID and cannot dispatch. The [offline cases](../tests/Test-StudioValidationScope.ps1) exercise the manager's record constructor without invoking its entry point. Create PR can reproduce the candidate from the table below without a pull.
 
-> **For the existing Create PR chat on WESSTUDIO only, after Wes approves staging.** Verify thread `019fdc5e-a1da-7e10-b388-a3be3830ac89`, the normal account, a quiet window and the disabled dispatcher with zero instances. Preserve the Computers commit and all recovery evidence. Verify Jean's task `019e8e54-f8c3-7233-88dd-e1dffd79c9a6` against the README, registry, routing map and registration, and the worker identity against the selected 0.4.13 task. Stop on any discrepancy. Use the verified access evidence above.
+Jean may continue working during this isolated review copy. Leave her chat alone. If the earlier quiet-window check stopped the copy before any write, resume under the same approval after rechecking the source and destination. Keep the quiet-window requirement for deployment and changes to installed files.
+
+> **For the existing Create PR chat on WESSTUDIO only, after Wes approves staging.** Verify thread `019fdc5e-a1da-7e10-b388-a3be3830ac89`, the normal account, clean checkout and disabled dispatcher with zero instances. Preserve the Computers commit and all recovery evidence. Verify Jean's task `019e8e54-f8c3-7233-88dd-e1dffd79c9a6` against the README, registry, routing map and registration, and the worker identity against the selected 0.4.13 task. Stop on any discrepancy. Use the verified access evidence above.
 >
 > Make a new review copy of `config\pr-messaging-manifests\jean-wright.json` in a protected local folder outside the checkout, installed package, backups and sync roots. Require the pending file's SHA-256 below. Preserve the existing line endings, final newline, indentation and UTF-8 without BOM. In `messaging_readiness` replace the four lines starting with `status` and ending with `validation_message_id` with these seven lines. Separately set `cross_machine_source` to `"WES-VIDEOEDITOR"`. Preserve every other byte.
 
@@ -91,7 +93,9 @@ The [offline preview](Preview-StudioValidation.ps1) reproduces the exact proposa
 | Pending, LF | `49F938ECE08904307D9D08E2C3751A0A0B2E254E614B476FD28BB6D3A4D0D19A` |
 | Candidate, LF | `56F9B8FFF09B57BB84C2F1C0B364521AC0CFCCB43A3F82EAC31FF89A306A1F81` |
 
-> Read the copy back and require the corresponding candidate hash. Require `dispatchable=false`, dispatcher `01a06337-1b59-7dc2-9586-6660eb7b5da7`, notification count zero and null automation ID, manual intervention and lifecycle completion. Verify unchanged original, clean checkout and disabled task. Report the copy path, both hashes and checks to Wes. No installation, publication, enrollment, pin change, manager or CLI call, task change, notification or work on Development & QA or Smart House.
+> Before writing, verify the candidate bytes in memory against the matching hash (1,621 bytes CRLF or 1,590 bytes LF). Recheck the source hash and protected destination. Exclude links and reparse points. Use `FileMode.CreateNew` for one file only. If a copy already exists or a previous write is uncertain, preserve it and report its state without creating another.
+>
+> Close the file, independently read it back and verify its length, hash and JSON. Require `dispatchable=false`, dispatcher `01a06337-1b59-7dc2-9586-6660eb7b5da7`, notification count zero and null automation ID, manual intervention and lifecycle completion. Verify unchanged original, clean checkout and disabled task with zero instances. Report the copy path, both hashes and checks to Wes. No installation, publication, enrollment, pin change, manager or CLI call, task change, notification or work on Development & QA or Smart House.
 
 ### Before any live validation
 
