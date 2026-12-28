@@ -1,6 +1,6 @@
 # Pond Street electrical circuit labels
 
-Internal working record from Wes's circuit-label dictation, field identifications and breaker ratings in this Smart House conversation through 2026-12-21. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
+Internal working record from Wes's circuit-label dictation, field identifications and breaker ratings in this Smart House conversation through 2026-12-28. Wes requested a list of 30 circuit numbers to update as loads are identified. This record is not published to Pondster or connected to house controls.
 
 Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the updated breaker-chart email he explicitly requested after adding the backyard lights. Further circuit summaries remain by request.
 
@@ -23,11 +23,11 @@ Summary email authority, 2026-11-18: Wes's earlier hold is superseded for the up
 | 11 | Basement receptacles | Identified by Wes on 2026-11-18. Supersedes the original living-room power / porch-light label. |
 | 12 | Master Bedroom | Wes permanently assigned circuit 12 to the Master Bedroom in a December 18 change of plans. This supersedes the earlier working plan to feed the Master Bath through the Master Bedroom Water Closet with temporary bedroom use. The exact fixtures and completed wiring are unverified. Reported breaker rating is 20 A. |
 | 13 | Stove | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 15; pole/handle arrangement remains unverified. |
-| 14 | Kitchen counter | Initial label remains unconfirmed. On November 23 Wes said this circuit has not been found coming out anywhere; print the unresolved note below in red. |
+| 14 | Kitchen counter | Initial label remains unconfirmed. On November 23 Wes said this circuit has not been found coming out anywhere; print the unresolved note below in red. On December 28 he reported that circuits 14 and 18 are inside the same cable sheathing. |
 | 15 | Stove | Confirmed by Wes on November 23; remove the initial-label asterisk in the revised printout. Grouped with number 13; pole/handle arrangement remains unverified. |
 | 16 | Light in front of the stairs; discussed attic switch; Master Bath fan / Master Bedroom Water Closet fan and planned light with a two-gang switch box; office fan and lights; lights in back bedrooms 2 and 3; backyard outdoor lights; right kitchen light | Confirmed by Wes, replacing the initial kitchen-counter GFI label. November 16 additions: Master Bath fan; office fan and lights (corrected from “foyer”); back-bedroom lights, explicitly numbered bedrooms 2 and 3. On November 18 he added the backyard outdoor lights. On November 23 he retained everything already listed and added the right kitchen light. On December 10 he recorded the Master Water Closet fan switch and loose light wire, then clarified the plan: a two-gang switch box on circuit 16 controlling the fan and light in the Master Bedroom Water Closet. The new box/light connection is planned. GFI protection has not been confirmed. |
 | 17 | Dining room receptacle | Identified by Wes on November 23; he explicitly noted that this replaces the previously unidentified entry. |
-| 18 | Previous center wall of kitchen; repurpose to master bedroom | Wes identified the former receptacles along the old kitchen center wall on December 18. Repurposing to the master bedroom is planned. Reported breaker rating is 20 A. |
+| 18 | Previous center wall of kitchen; repurpose to kitchen overhead recessed lighting | Wes identified the former receptacles along the old kitchen center wall on December 18. On December 28 he changed the planned use to the overhead recessed lights in the kitchen. This supersedes the earlier master-bedroom repurposing plan. Reported breaker rating is 20 A. Circuits 14 and 18 are inside the same cable sheathing, as reported by Wes on December 28. |
 | 19 | Furnace | Identified by Wes on November 23, replacing the previously unknown entry. Furnace type/fuel not specified. |
 | 20 | Dishwasher | Identified by Wes on November 23, superseding his earlier right-hand kitchen receptacle label. The garbage disposal is not included in this new identification. |
 | 21 | Laundry room ground-fault receptacle | Identified by Wes in later November 16 dictation. Supersedes the original pantry label. |
@@ -102,7 +102,7 @@ Wes dictated ratings for the label sheet. Each grouped rating applies to the rep
 
 ### Current printable labels
 
-[December 21 label sheet, revision 2](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261221-v2/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-21-v2.pdf>) includes the Circuit 24 light-switch plan and the two switches inside the Hall Bath water closet. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. Ratings and paired positions follow the December 16 dictation.
+[December 28 label sheet](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261228/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-28.pdf>) shows circuit 18's planned use for the kitchen overhead recessed lights and the reported shared cable sheathing for circuits 14 and 18. It also includes the Circuit 24 light-switch plan and the two switches inside the Hall Bath water closet. The single US Letter sheet keeps all 30 positions in 15 rows, with odds on the left, evens on the right and cut boxes measuring 3.69 by 0.58 inches at actual size. Ratings and paired positions follow the December 16 dictation.
 
 The [December 18 label sheet, revision 4](<C:/Users/wesbr/.codex/visualizations/2026/10/16/01a14585-ffe6-7850-8db1-efcdd58e7071/circuit-labels-20261218-v4/output/pdf/Pond-Street-Breaker-Box-Labels-2026-12-18-v4.pdf>) assigned circuit 12 permanently to the Master Bedroom, retained Master Bath on circuit 6, and showed the planned repurposing of circuit 18 in red.
 
@@ -114,6 +114,7 @@ Historical print: the November 23 sheet was also submitted once in color at actu
 
 ## Observations and unresolved items
 
+- Circuits 14 and 18: on December 28 Wes reported that both circuits are inside the same outer cable sheathing. He requested recording this observation and then assigned circuit 18 a planned new use for the kitchen overhead recessed lights.
 - Circuit 1: Wes reported that all currently exposed wiring he identified for this circuit is “old gray.” Preserve this as his visual observation, without inferring cable type, conductor material, condition or concealed wiring.
 - Circuit 16: an attic switch and possible fan wiring were initially discussed without a confirmed fan identification. Wes later explicitly instructed adding the Master Bath fan, then the office fan and lights, to circuit 16; these supersede the earlier uncertainty for those fans. His correction from “foyer” to “office” applies to this circuit 16 addition, not the separately confirmed foyer load on circuit 1. A living room fan on circuit 1 remains unconfirmed; earlier assistant descriptions are not independent confirmation.
 - Circuit 16 back bedrooms: Wes explicitly confirmed the lights in bedrooms 2 and 3. Preserve his field numbering; no mapping to the website floor-plan bedroom IDs or receptacle circuits has been established by this update.
