@@ -118,6 +118,14 @@ function Test-ScopeCase([string]$Label,[scriptblock]$Change,$Draft) {
     if ((Get-LtVersion $result.Enrollment.config.destinations) -cne (Get-LtVersion $pins[2,0,1,3,4])) {
         throw 'The proposal must append Jean and preserve every prior pin in order'
     }
+    if ($Draft) {
+        $cfg | Add-Member expected_sid 'fixture-sid'
+        $owner=[pscustomobject]@{owner=$cfg.owner;generation=$cfg.generation;sid=$cfg.expected_sid;machine=$cfg.expected_machine;task_id=$cfg.dispatcher_task_id;mode='Live'}
+        $evidence=[pscustomobject]@{used=$false;records=$records;journal=$journal;holds=@();markers=@();results=@();spool=@()}
+        $plan=New-PrValidationClaimPlan -Scope $result -Owner $owner -AttemptId ('lt-'+('e'*32)) -Config $cfg -Evidence $evidence
+        if ($plan.Approved -or $plan.MessageId -cne $id -or $plan.ExpectedHash -cne $hash -or
+            $plan.ExpectedVersion -cne (Get-LtVersion $target)) { throw 'Unexpected Jean claim plan' }
+    }
 }
 
 $draft=& "$tools\release\Preview-StudioValidation.ps1" -IncludeDraft
