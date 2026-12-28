@@ -27,7 +27,31 @@ function New-ScopeRecord($Key,$Destination,$State='Queued') {
     $row
 }
 
-function Test-ScopeCase([string]$Label,[scriptblock]$Change) {
+function New-OfflineManagerRecord($Message) {
+    # Exercise the real serializer without running the manager's entry point.
+    $names = 'Get-UtcTimestamp','ConvertFrom-RequiredJson','Get-Sha256','Get-PayloadHash','New-MessageRecord'
+    $errors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile("$tools\Manage-ProjectRoomMessage.ps1",[ref]$null,[ref]$errors)
+    if ($errors.Count) { throw 'Manager syntax error' }
+    foreach ($name in $names) {
+        $def = @($ast.EndBlock.Statements | Where-Object {
+            $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq $name
+        })
+        if ($def.Count -ne 1) { throw "Expected one manager definition for $name" }
+        . ([scriptblock]::Create($def[0].Extent.Text))
+    }
+    $MessageId=$Message.message_id; $DispatchId=$Message.dispatch_id; $MessageType=$Message.message_type
+    $ParentMessageId=$Message.parent_message_id; $MaxAttempts=$Message.max_attempts
+    $SourceProjectRoom=$Message.source.project_room; $SourceTaskId=$Message.source.task_id; $SourceMachine=$Message.source.machine
+    $DestinationProjectRoom=$Message.destination.project_room; $DestinationTaskId=$Message.destination.task_id
+    $DestinationMachine=$Message.destination.machine
+    $AuthorizationJson=ConvertTo-Json -InputObject $Message.authorization -Compress
+    $ReferencesJson=ConvertTo-Json -InputObject $Message.references -Compress
+    $PayloadJson=ConvertTo-Json -InputObject $Message.payload -Compress
+    New-MessageRecord
+}
+
+function Test-ScopeCase([string]$Label,[scriptblock]$Change,$Draft) {
     $id='test-wve-jean-validation-offline'
     $manifests=@(foreach ($name in 'bathroom-fixtures','codex-environment','create-pr','smart-house','jean-wright') {
         Read-LtJson "$tools\..\..\config\pr-messaging-manifests\$name.json"
@@ -50,6 +74,17 @@ function Test-ScopeCase([string]$Label,[scriptblock]$Change) {
     $client=[pscustomobject]@{schema_version=1; machine='WESSTUDIO'; registrations=$pins}
     $target=New-ScopeRecord $id $pins[4]
     $hash=$target.payload_hash
+    if ($Draft) {
+        $manifests[4]=$Draft.proposed_manifest_lf | ConvertFrom-Json
+        $proof=$manifests[4].messaging_readiness
+        $id=$Draft.validation_message_id
+        $hash=$Draft.validation_payload_hash
+        $target=New-OfflineManagerRecord $Draft.proposed_message
+        if ($target.payload_hash -cne $hash -or $target.payload.validation_message_id -cne $id -or
+            $proof.validation_payload_hash -cne $hash -or $target.references.Count -ne 0) {
+            throw 'Draft differs from manager serialization'
+        }
+    }
     $old=New-ScopeRecord 'old-smart-house-request' $pins[2] 'Delivery Ambiguous'
     $setup=New-ScopeRecord 'queued-setup' $pins[2]
     $setup.message_type='request'
@@ -84,6 +119,14 @@ function Test-ScopeCase([string]$Label,[scriptblock]$Change) {
     }
 }
 
+$draft=& "$tools\release\Preview-StudioValidation.ps1" -IncludeDraft
+if ($draft.approved -ne $false -or $draft.reserved -ne $false -or
+    $draft.candidate_lf -cne '56f9b8fff09b57bb84c2f1c0b364521ac0cfccb43a3f82eac31ff89a306a1f81' -or
+    $draft.candidate_crlf -cne 'e55e8cdb4c6a57fbd5a02483a1250f85974cfb10cc5443e144d1b449d23242ec') {
+    throw 'Unexpected Jean draft or approval flag'
+}
+Test-ScopeCase 'reviewed draft through manager serializer' -Draft $draft
+Test-ScopeCase 'changed validation hash in manifest' { $proof.validation_payload_hash='a'*64 } -Draft $draft
 Test-ScopeCase 'isolated proposal'
 Test-ScopeCase 'changed original pin' { $cfg.destinations[0].task_id='11111111-1111-4111-8111-111111111111' }
 Test-ScopeCase 'setup task as validation' { $id=$setup.message_id; $hash=$setup.payload_hash; $proof.validation_message_id=$id }

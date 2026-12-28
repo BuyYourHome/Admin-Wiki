@@ -60,17 +60,44 @@ Both [owner pickup checks](../StudioPickup.psm1) require ready manifests in both
 
 The [offline scope check](StudioValidationScope.ps1) takes the complete machine inventory, journal, manifests, client and configuration plus a separately verified message ID and payload hash. It reuses the existing enrollment checks, verifies the other four pins and proposes one candidate with empty recovery lists. It never runs the worker. The [offline cases](../tests/Test-StudioValidationScope.ps1) cover an unrelated ambiguity, a queued setup request, an unjournaled attempt, competing Jean evidence and duplicate identities. Do not use this proposal as a live configuration. The installed worker does not consume it.
 
-### WESSTUDIO handoff for the access check
+### WESSTUDIO access verified
 
-Use only in the existing WESSTUDIO Dispatcher after Wes authorizes the read. No publication or checkout change required. The manager's Health action reads queue records internally and counts local spool files. Return no records, filenames, payloads, identities or backlog counts.
+WESSTUDIO reported one exact Jean registration at `2026-12-28T02:05:31.6318629Z` and verified the current transport owner, `low-token-wesstudio` generation `0.4.0` in Live mode. The earlier Health return was inconclusive. The corrected 64-bit Windows PowerShell 5.1 run verified availability, the canonical host and share, a positive record count and the UTC timestamp at `2026-12-28T02:17:34.2513056Z` (December 27, 9:17:34 p.m. EST). Exit 0 and the post-check confirmed the local review digest and saved policies were unchanged. The authorization for that read is consumed. No further Health call is needed for staging.
 
-> WESSTUDIO Dispatcher — Jean Wright read-only access check. Use the existing Dispatcher thread `01a06337-1b59-7dc2-9586-6660eb7b5da7`, normal non-elevated WESSTUDIO account and the wiki root. Check for a quiet window without activating either room. Preserve clean local `67c37860` and its Computers commit. Verify the messaging files still match parent `d7e3b1be`. Use 64-bit Windows PowerShell 5.1 with the previously verified policy safeguards. If all five scopes are Undefined and the default is Restricted, use RemoteSigned only in the child and verify unchanged policy afterwards.
+This establishes read access. Writes and unattended delivery remain unverified. The scheduled task was disabled with zero instances. The four pins still exclude Jean. The [pending manifest](../../../config/pr-messaging-manifests/jean-wright.json) remains non-dispatchable.
+
+### Create PR handoff for staging only
+
+The [offline preview](Preview-StudioValidation.ps1) reproduces the exact proposal in WVE's checkout. It reads the pending manifest, does not reserve an ID and cannot dispatch. The [offline cases](../tests/Test-StudioValidationScope.ps1) exercise the manager's record constructor without invoking its entry point. Create PR can reproduce the candidate from the table below without a pull.
+
+> **For the existing Create PR chat on WESSTUDIO only, after Wes approves staging.** Verify thread `019fdc5e-a1da-7e10-b388-a3be3830ac89`, the normal account, a quiet window and the disabled dispatcher with zero instances. Preserve the Computers commit and all recovery evidence. Verify Jean's task `019e8e54-f8c3-7233-88dd-e1dffd79c9a6` against the README, registry, routing map and registration, and the worker identity against the selected 0.4.13 task. Stop on any discrepancy. Use the verified access evidence above.
 >
-> Verify disabled 0.4.13, zero instances, 390 seconds, four existing pins, no Jean journal history, the selected XML and task descriptor against `Get-StudioInstallPins`. Confirm the pinned manager and signed CLI without launching the CLI. Run `Get-PrStudioEvidence -DispatcherReview` before and after. Require the December 27 installed baseline with all three match/readiness checks true, no Jean worker pin, 22 rows, nine markers and digest `7975F9306F799AE2B3D90186639F2294AFD3D81FB489B92ECF8F80D1134A66C5`. Confirm Jean's one exact client registration and pending, non-dispatchable manifest. Record registration verification UTC.
->
-> Under the same account, verify the existing WESSTUDIO transport owner on the canonical share against the selected configuration and account SID. Require the dispatcher task ID above, owner `low-token-wesstudio`, generation `0.4.0`, owner mode `Live` and machine `WESSTUDIO`. This owner mode is independent of the disabled scheduled task. Run the canonical manager's `-Action Health` once. Require an error-free result, Boolean available=true, the exact canonical host and share and a positive message count confirming actual record access. Report only the registration and Health UTC timestamps, Eastern finish time, checks passed or first sanitized discrepancy, and unchanged post-check. A read cannot establish write access.
->
-> No retries, other manager calls, queue writes, owner changes, skill changes, manifest edits, enrollment, activation, delivery, scheduling, synchronization or business work. Stop after the report. Preserve both the Development & QA request and the Smart House ambiguity.
+> Make a new review copy of `config\pr-messaging-manifests\jean-wright.json` in a protected local folder outside the checkout, installed package, backups and sync roots. Require the pending file's SHA-256 below. Preserve the existing line endings, final newline, indentation and UTF-8 without BOM. In `messaging_readiness` replace the four lines starting with `status` and ending with `validation_message_id` with these seven lines. Separately set `cross_machine_source` to `"WES-VIDEOEDITOR"`. Preserve every other byte.
+
+```json
+    "status": "validation_ready",
+    "machine_registration_verified_at_utc": "2026-12-28T02:05:31.6318629Z",
+    "host_access_verified_at_utc": "2026-12-28T02:17:34.2513056Z",
+    "validation_message_id": "test-wve-jean-a6df0e5ef0a74e9c91047a0271519698",
+    "validation_payload_hash": "bf5687f7f12ee11ca0039d446c2bd530d8092c76f81f13a47658bdea754e8870",
+    "transport_kind": "deterministic_windows_worker",
+    "dispatcher_worker_task_name": "BYH PR Messaging Worker - WESSTUDIO",
+```
+
+| UTF-8 file | SHA-256 |
+| --- | --- |
+| Pending, CRLF | `E38C5891B743FF8BECC8CD2383EF3FDE6A1C8B139932D6982BA7CD0DDC19A605` |
+| Candidate, CRLF | `E55E8CDB4C6A57FBD5A02483A1250F85974CFB10CC5443E144D1B449D23242EC` |
+| Pending, LF | `49F938ECE08904307D9D08E2C3751A0A0B2E254E614B476FD28BB6D3A4D0D19A` |
+| Candidate, LF | `56F9B8FFF09B57BB84C2F1C0B364521AC0CFCCB43A3F82EAC31FF89A306A1F81` |
+
+> Read the copy back and require the corresponding candidate hash. Require `dispatchable=false`, dispatcher `01a06337-1b59-7dc2-9586-6660eb7b5da7`, notification count zero and null automation ID, manual intervention and lifecycle completion. Verify unchanged original, clean checkout and disabled task. Report the copy path, both hashes and checks to Wes. No installation, publication, enrollment, pin change, manager or CLI call, task change, notification or work on Development & QA or Smart House.
+
+### Before any live validation
+
+The [installer](Install-StudioSideBySide.ps1) pins the pending manifest. Keep the candidate separate until a reviewed release handles that change and isolates both recovery and submission. The existing worker cannot consume the offline scope. Do not change the transport owner or run a filtered tick to work around this.
+
+After separate authorization, check for prior IDs, dispatch aliases, payload matches, attempts, spool and submission evidence before creation. Require an exact new authoritative queued record from WVE with the ID above as both IDs, the preview hash, one allowed attempt, no parent or references and no business authority. A spool entry, an existing record or an uncertain outcome requires reconciliation without replay. Only the unattended WESSTUDIO Dispatcher may start the one attempt. Jean must verify that attempt, then accept, start processing and complete under her exact identity. Verify `business_action_performed=false`, message ID and hash in the result. Keep all other messages untouched. No owner pickup or manually pasted lifecycle substitutes for this check.
 
 ## One monitored request
 
