@@ -22,7 +22,7 @@ $params = @{
 function Save-Json($Path,$Data) {
     [IO.File]::WriteAllText($Path,($Data | ConvertTo-Json -Depth 24),[Text.UTF8Encoding]::new($false))
 }
-function Invoke-Fixture([string]$Name,[scriptblock]$Edit={},[string]$Failure='', [switch]$Final,[switch]$Local,[switch]$RequireRemote) {
+function Invoke-Fixture([string]$Name,[scriptblock]$Edit={},[string]$Failure='', [switch]$Final,[switch]$Local,[switch]$RequireRemote,[switch]$Isolated) {
     $sourceMachine = if ($Local) { $machine } else { 'OTHERPC' }
     $sender = [ordered]@{project_room='Create PR';task_id=$other;machine=$sourceMachine}
     $owner = [ordered]@{project_room=$room;task_id=$task;machine=$machine}
@@ -52,13 +52,55 @@ function Invoke-Fixture([string]$Name,[scriptblock]$Edit={},[string]$Failure='',
     $manifest = @{schema_version=2;skill='jean-wright';project_room=$room;task_id=$task;execution_machine=$machine;
         dispatchable=[bool]$Final;messaging_readiness=$proof}
     $routing = $route
+    $options=@{}
+    if ($Isolated) {
+        $sender.project_room='PR Messaging Dispatcher'
+        $attempt='lt-'+('b'*32)
+        $record.max_attempts=1
+        $record.authorization.authorized_by='Wes'
+        $record.dispatch_id=$record.receipt.dispatch_id=$id
+        $record.payload.validation_message_id=$id
+        $record.payload_hash=(Get-PrMessageHashEvidence $record).default_hash
+        $proof.validation_payload_hash=$record.receipt.payload_hash=$record.payload_hash
+        $record.result.data.message_id=$id
+        $record.result.data.payload_hash=$record.payload_hash
+        $record.attempts[0].transport_owner='fixture-worker'
+        $record.attempts[0].transport_generation='0.4.0'
+        $record.attempts[0].attempt_id=$record.events[1].detail=$proof.validation_attempt_id=$attempt
+        $proof.dispatcher_automation_id=$null
+        $proof.transport_kind='deterministic_windows_worker'
+        $proof.dispatcher_worker_task_name="BYH PR Messaging Worker - $machine"
+        $summary=@{
+            schema_version=1;notification_count=1;accepted=$false;delivery_verified=$false
+            status='QueuedAwaitingReceipt';message_id=$id;dispatch_id=$id;payload_hash=$record.payload_hash
+            attempt_id=$attempt;transport_owner='fixture-worker';transport_generation='0.4.0'
+            destination_task_id=$task;machine=$machine;dispatcher_task_id=$dispatcher;queue_message_id=$other
+        }
+        $files=@{
+            claim_sha256='claim.json';guard_sha256='guard.json';journal_sha256='journal.json'
+            marker_sha256="submissions\$id--$attempt.json";result_sha256='last-cli-result.json'
+        }
+        [void][IO.Directory]::CreateDirectory("$root\submissions")
+        foreach ($key in $files.Keys) {
+            $path=Join-Path $root $files[$key]
+            Save-Json $path @{fixture=$key}
+            $summary[$key]=(Get-FileHash -LiteralPath $path).Hash
+        }
+        $options=@{WorkerEvidencePath="$root\worker.json";UnattendedVerified=$true}
+    }
     . $Edit
+    if ($options.WorkerEvidencePath) {
+        Save-Json $options.WorkerEvidencePath $summary
+        if (!$options.ExpectedWorkerEvidenceHash) {
+            $options.ExpectedWorkerEvidenceHash=(Get-FileHash -LiteralPath $options.WorkerEvidencePath).Hash
+        }
+    }
     [IO.File]::WriteAllText($params.RoutingMapPath,$routing)
     Save-Json $params.ClientConfigPath $client
     Save-Json $params.ManifestPath $manifest
     Save-Json (Join-Path $root 'record.json') $record
     $stage = if ($Final) { 'Final' } else { 'PrePromotion' }
-    $response = & $validator @params -Stage $stage -RequireCrossMachine:$RequireRemote
+    $response = & $validator @params @options -Stage $stage -RequireCrossMachine:$RequireRemote
     $exit = $LASTEXITCODE
     $data = $response | ConvertFrom-Json
     $failedChecks = @($data.checks | Where-Object { !$_.passed } | ForEach-Object { $_.name })
@@ -109,6 +151,27 @@ try {
     Invoke-Fixture 'wrong owner' { $record.events[2].actor=$sender } synthetic_lifecycle
     Invoke-Fixture 'out of order' { $record.events=$record.events[0,1,3,2,4] } synthetic_lifecycle
     Invoke-Fixture 'business work' { $record.result.data.business_action_performed=$true } synthetic_lifecycle
+    Invoke-Fixture 'isolated worker proof supports review' -Isolated -RequireRemote
+    Invoke-Fixture 'same isolated proof supports final' -Isolated -RequireRemote -Final
+    Invoke-Fixture 'no remote requirement' -Isolated -Failure unattended_verified
+    Invoke-Fixture 'missing operator attestation' { $options.UnattendedVerified=$false } unattended_verified -Isolated -RequireRemote
+    Invoke-Fixture 'legacy record cannot claim isolated verification' { $options.RequireIsolatedWorkerEvidence=$true } isolated_worker_evidence -RequireRemote
+    $reject=@{Failure='isolated_worker_evidence';Isolated=$true;RequireRemote=$true}
+    Invoke-Fixture 'cannot opt out' { $options=@{} } @reject
+    Invoke-Fixture 'mismatched report hash' { $options.ExpectedWorkerEvidenceHash='0'*64 } @reject
+    Invoke-Fixture 'wrong transport owner' { $summary.transport_owner='other' } @reject
+    Invoke-Fixture 'wrong dispatcher' { $summary.dispatcher_task_id=$task } @reject
+    Invoke-Fixture 'bad queue id' { $summary.queue_message_id='unknown' } @reject
+    Invoke-Fixture 'attempt proof required' { $proof.Remove('validation_attempt_id') } @reject
+    Invoke-Fixture 'result must name original' { $record.result.data.Remove('message_id') } @reject
+    Invoke-Fixture 'result must match digest' { $record.result.data.Remove('payload_hash') } @reject
+    Invoke-Fixture 'notification count is numeric' { $summary.notification_count='1' } @reject
+    Invoke-Fixture 'premature acceptance' { $summary.accepted=$true } @reject
+    Invoke-Fixture 'premature delivery' { $summary.delivery_verified=$true } @reject
+    Invoke-Fixture 'worker status must be exact' { $summary.status='Completed' } @reject
+    foreach ($field in 'claim_sha256','guard_sha256','journal_sha256','marker_sha256','result_sha256') {
+        Invoke-Fixture "changed $field" { Save-Json (Join-Path $root $files[$field]) @{changed=$true} } @reject -Final
+    }
     "Passed $passed readiness stage cases"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

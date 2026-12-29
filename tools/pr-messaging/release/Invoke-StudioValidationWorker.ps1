@@ -1,0 +1,269 @@
+# Dedicated WESSTUDIO worker for one reviewed remote synthetic. Never invoke
+# the normal worker, recover an attempt, enroll a pin or change a schedule.
+# Without -Execute this computes an offline source fingerprint only.
+[CmdletBinding()]
+param([switch]$Execute,[string]$ExpectedBuild,[string]$ExpectedAuthorization)
+
+function Get-StudioValidationBuild([string]$Root,$Locks) {
+    # Hash normalized source for Git portability. Existing installation and
+    # manifest checks independently require their exact Windows bytes.
+    $files=@(
+        'release\Invoke-StudioValidationWorker.ps1','release\RoomValidationWorker.ps1',
+        'release\RoomReviewCopy.ps1','release\StudioValidationScope.ps1','release\RoomValidation.ps1',
+        'release\RoomValidationAck.ps1','release\Preview-StudioUpgrade.ps1',
+        'release\Install-StudioSideBySide.ps1','release\Set-StudioDisabledTask.ps1',
+        'StudioEvidence.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Process.ps1'
+    )
+    $sha=[Security.Cryptography.SHA256]::Create()
+    $utf8=[Text.UTF8Encoding]::new($false,$true)
+    try {
+        $parts=foreach ($file in $files) {
+            $path=[IO.Path]::Combine($Root,$file)
+            for ($p=$path;$p;$p=[IO.Path]::GetDirectoryName($p)) {
+                if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked validation source' }
+            }
+            $Locks.Handles.Add([IO.File]::Open($path,'Open','Read','Read'))
+            $source=$utf8.GetString([IO.File]::ReadAllBytes($path)).Replace([Environment]::NewLine,[string][char]10)
+            $file+'='+[BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($source))).Replace('-','')
+        }
+        [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes(($parts -join [char]10)))).Replace('-','')
+    } finally { $sha.Dispose() }
+}
+
+function Assert-StudioValidationPermit($Permit,[string]$Build,[datetime]$Now) {
+    $starts=ConvertTo-PrValidationUtc $Permit.starts_utc
+    $ends=ConvertTo-PrValidationUtc $Permit.expires_utc
+    if (!$starts -or !$ends -or $Now.Kind -ne 'Utc' -or $Now.ToString('o') -lt $starts -or $Now.ToString('o') -ge $ends) {
+        throw 'Outside the approved validation window'
+    }
+    $expected=[ordered]@{
+        scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO'
+        dispatcher_task_id='01a06337-1b59-7dc2-9586-6660eb7b5da7';build=$Build
+        message_id='test-wve-jean-a6df0e5ef0a74e9c91047a0271519698'
+        payload_hash='bf5687f7f12ee11ca0039d446c2bd530d8092c76f81f13a47658bdea754e8870'
+        manifest_sha256='E55E8CDB4C6A57FBD5A02483A1250F85974CFB10CC5443E144D1B449D23242EC'
+    }
+    foreach ($key in $expected.Keys) {
+        if ($Permit.$key -isnot [string] -or $Permit.$key -cne $expected[$key]) { throw "Wrong authorization field $key" }
+    }
+    if ($Build -cnotmatch '^[A-F0-9]{64}\z' -or $Permit -isnot [pscustomobject] -or
+        $Permit.expected_version -isnot [string] -or $Permit.expected_version -cnotmatch '^[a-f0-9]{64}\z' -or
+        $Permit.reference -isnot [string] -or !$Permit.reference.Trim() -or
+        $Permit.approved -isnot [bool] -or !$Permit.approved -or
+        $Permit.business_action_authorized -isnot [bool] -or $Permit.business_action_authorized -or
+        @($Permit.PSObject.Properties).Count -ne ($expected.Count+6)) { throw 'Incomplete validation authorization' }
+}
+
+function Get-StudioRecordNames([string]$Directory) {
+    $names=@{}
+    foreach ($file in [IO.DirectoryInfo]::new($Directory).GetFileSystemInfos('*.json')) {
+        if ($file.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::Hidden)) {
+            throw 'Unexpected central inventory entry'
+        }
+        $names.Add($file.Name,$true)
+    }
+    $names
+}
+
+function Read-StudioValidationRecords($Config,$Plan=$null) {
+    $relay=Join-Path (Split-Path -Parent $Config.adapter_path) 'Invoke-ManagerCommand.ps1'
+    $argsList=@('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$relay,
+        '-ManagerPath',$Config.manager_path,'-ExpectedManagerHash',$Config.manager_sha256,'-QueuePath',$Config.queue_path)
+    if ($null -ne $Plan) {
+        # This is a live-owner conditional claim under the canonical manager's
+        # lock. The private manifest is the same one used to compute the hash.
+        $argsList+=@('-Action','ConditionalClaim','-Mode','Live','-TransportOwner',$Config.owner,
+            '-Generation',$Config.generation,'-ActorProjectRoom','PR Messaging Dispatcher','-ActorTaskId',$Config.dispatcher_task_id,
+            '-ClientConfigPath',$Config.client_path,'-ManifestDirectory',$Config.manifest_directory,
+            '-MessageId',$Plan.MessageId,'-AttemptId',$Plan.AttemptId,'-ExpectedHash',$Plan.ExpectedHash,
+            '-ExpectedVersion',$Plan.ExpectedVersion,'-ExpectedConfigHash',$Plan.ExpectedConfigHash)
+        $response=Invoke-LtProcess $Config.powershell_path $argsList 120
+        if ($response.timed_out -isnot [bool] -or $response.timed_out -or $response.exit_code -isnot [int] -or
+            $response.exit_code -ne 0 -or $response.stdout -cnotmatch '^\s*\{') {
+            throw 'Uncertain validation claim. Preserve guard and reconcile'
+        }
+        return ($response.stdout | ConvertFrom-Json -ErrorAction Stop)
+    }
+    # List can suppress an enumeration error. Compare both file listings and
+    # every returned ID. Never restrict the snapshot to the target machine.
+    $folder=Join-Path $Config.queue_path 'records'
+    $before=Get-StudioRecordNames $folder
+    $response=Invoke-LtProcess $Config.powershell_path ($argsList+@('-Action','List')) 60
+    if ($response.timed_out -isnot [bool] -or $response.timed_out -or $response.exit_code -isnot [int] -or
+        $response.exit_code -ne 0 -or $response.stdout -cnotmatch '^\s*\[') {
+        throw 'Central inventory unavailable'
+    }
+    $after=Get-StudioRecordNames $folder
+    $records=$response.stdout | ConvertFrom-Json -ErrorAction Stop
+    foreach ($item in $records) {
+        if ($item.message_id -isnot [string]) { throw 'Missing record identity' }
+        Assert-LtId $item.message_id
+        $name=$item.message_id+'.json'
+        if (!$before.ContainsKey($name) -or !$after.ContainsKey($name)) { throw 'Duplicate or changed central inventory' }
+        $before.Remove($name)
+        $after.Remove($name)
+    }
+    if (!$records -or $before.Count -or $after.Count) { throw 'Incomplete central inventory' }
+    foreach ($item in $records) { $item }
+}
+
+function Submit-StudioValidation($Plan,$Config,$Record) {
+    $argsList=@('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$Config.adapter_path,
+        '-LiveConfigPath',"$($Config.state_directory)\config.json",'-MessageId',$Plan.MessageId,
+        '-ThreadId',$Record.destination.task_id,'-DispatcherTaskId',$Config.dispatcher_task_id,
+        '-PayloadHash',$Plan.ExpectedHash,'-CliPath',$Config.cli_path,'-ExpectedCliHash',$Config.cli_sha256,
+        '-AttemptId',$Plan.AttemptId,'-TimeoutSeconds','10')
+    Invoke-LtProcess $Config.powershell_path $argsList 20
+}
+
+function Read-StudioValidationInventory($Context) {
+    $cfg=$Context.Config
+    $base=Split-Path -Parent $cfg.client_path
+    $client=Read-LtJson $cfg.client_path
+    $spool=Join-Path $base 'spool'
+    if ($client.spool_path -ine $spool) { throw 'Wrong local spool binding' }
+    # Enumerate the locked profile's parent even when the spool has not
+    # been created. An inaccessible parent or a malformed child is fatal.
+    $items=@([IO.DirectoryInfo]::new($base).GetFileSystemInfos() | Where-Object Name -EQ 'spool')
+    $pending=@(if ($items.Count) {
+        if ($items.Count -ne 1 -or $items[0] -isnot [IO.DirectoryInfo] -or
+            $items[0].Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unknown spool location' }
+        foreach ($file in $items[0].GetFileSystemInfos()) {
+            if ($file -isnot [IO.FileInfo] -or $file.Extension -ine '.json') { throw 'Unrecognized spool item' }
+            Open-PrStudioFile $file.FullName $Context.Locks
+            $row=Read-LtJson $file.FullName
+            if ($file.Name -cne ($row.message_id+'.json') -or !$row.payload_hash) { throw 'Incomplete spool identity' }
+            $row
+        }
+    })
+    $state=$cfg.state_directory
+    $journal=Read-LtJson "$state\journal.json"
+    $markers=@(foreach ($file in Get-ChildItem -LiteralPath "$state\submissions" -Force -ErrorAction Stop) {
+        Open-PrStudioFile $file.FullName $Context.Locks
+        $marker=Read-LtJson $file.FullName
+        if ($marker.arguments -isnot [array] -or $marker.arguments.Count -lt 5 -or
+            $marker.arguments[2] -eq $Context.TaskId -or $marker.arguments[4] -match [regex]::Escape($Context.PayloadHash)) {
+            throw 'Incomplete or conflicting notification history'
+        }
+        $marker
+    })
+    $last=Read-LtJson "$state\last-cli-result.json"
+    if ($last.thread_id -eq $Context.TaskId) { throw 'Prior recipient CLI result' }
+    $set=Get-PrValidationManifestSet $cfg.manifest_directory 'jean-wright.json' $Context.CandidatePath -PendingHash 'E38C5891B743FF8BECC8CD2383EF3FDE6A1C8B139932D6982BA7CD0DDC19A605' -CandidateHash $Context.Permit.manifest_sha256
+    $records=@(Read-StudioValidationRecords $cfg)
+    $owner=Read-LtJson (Get-LtTransportOwnerPath $cfg.queue_path $cfg.expected_machine)
+    [pscustomobject]@{
+        Client=$client;Set=$set;Owner=$owner
+        Evidence=[pscustomobject]@{
+            used=$false;records=$records;journal=$journal.entries;holds=$Context.Review.Holds
+            markers=$markers;results=@($last);spool=$pending
+        }
+    }
+}
+
+function Assert-StudioValidationBinding($Context) {
+    $cfg=$Context.Config
+    $pins=$Context.Pins
+    Assert-StudioValidationPermit $Context.Permit $Context.Build ([datetime]::UtcNow)
+    $null=Read-StudioDisabledXml $Context.Folder $cfg.expected_sid $pins '0.4.13'
+    $report=Get-PrStudioEvidence -DispatcherReview
+    if ($report.Digest -cne '7975F9306F799AE2B3D90186639F2294AFD3D81FB489B92ECF8F80D1134A66C5' -or
+        $report.TaskEnabled -ne $false -or $report.Release -cne '0.4.13' -or $report.JeanWorkerPin -ne $false -or
+        !$report.InstalledMatch -or !$report.ProcedureReady -or !$report.ManagerPinMatch -or $report.MarkerCount -ne 9 -or
+        $report.JournalCount -ne 22 -or $report.Holds -isnot [array] -or $report.Holds.Count) { throw 'WESSTUDIO baseline drift' }
+    $Context.Review=$report
+}
+
+function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash) {
+    $ErrorActionPreference='Stop'
+    $root='C:\Codex\Wiki Files\tools\pr-messaging'
+    $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+    $sid=$identity.User.Value
+    $local='C:\Users\wesbr\AppData\Local'
+    if ($Build -cnotmatch '^[A-F0-9]{64}\z' -or $AuthorizationHash -cnotmatch '^[A-F0-9]{64}\z' -or
+        [Environment]::MachineName -cne 'WESSTUDIO' -or $env:COMPUTERNAME -cne 'WESSTUDIO' -or
+        $identity.Name -ine 'WESSTUDIO\wesbr' -or $env:CODEX_THREAD_ID -cne '01a06337-1b59-7dc2-9586-6660eb7b5da7' -or
+        [Environment]::GetFolderPath('LocalApplicationData') -ine $local -or
+        [Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+        $PSVersionTable.PSVersion.ToString(2) -cne '5.1' -or ![Environment]::Is64BitProcess -or
+        (Get-Location).Path -ine 'C:\Codex\Wiki Files' -or $PSScriptRoot -ine "$root\release") {
+        throw 'Expected separately authorized WESSTUDIO Dispatcher in Windows PowerShell 5.1'
+    }
+    $locks=[pscustomobject]@{Handles=[Collections.Generic.List[IO.FileStream]]::new();Checked=@{};Sid=$sid}
+    try {
+        if ((Get-StudioValidationBuild $root $locks) -cne $Build) { throw 'Worker source mismatch' }
+        . "$root\low-token\Common.ps1"
+        . "$root\low-token\Process.ps1"
+        . "$root\StudioEvidence.ps1"
+        . "$root\release\RoomReviewCopy.ps1"
+        . "$root\release\StudioValidationScope.ps1"
+        . "$root\release\RoomValidationAck.ps1"
+        . "$root\release\RoomValidationWorker.ps1"
+        . "$root\release\Preview-StudioUpgrade.ps1"
+        . "$root\release\Install-StudioSideBySide.ps1"
+        . "$root\release\Set-StudioDisabledTask.ps1"
+        $auth="$local\BYH-JeanValidation-$AuthorizationHash.json"
+        Open-PrStudioFile $auth $locks
+        if ((Get-FileHash -LiteralPath $auth).Hash -cne $AuthorizationHash) { throw 'Wrong authorization digest' }
+        $permit=Read-LtJson $auth
+        Assert-StudioValidationPermit $permit $Build ([datetime]::UtcNow)
+        $pins=Get-StudioInstallPins
+        $base="$local\BuyYourHome\PRMessaging"
+        $state="$base\low-token\production"
+        $release="$base\low-token\releases\0.4.13"
+        $candidate="$local\BYH-JeanReview-a6df0e5ef0a74e9c91047a0271519698\jean-wright.json"
+        $dir="$local\BYH-RoomValidation-$(Get-LtSha256 $permit.message_id)"
+        if (Test-Path -LiteralPath $dir) { throw 'Prior validation state. Reconcile before any further action' }
+        foreach ($item in Get-ChildItem -LiteralPath "$base\low-token\releases" -Filter '*.upgrade.lock' -Force) {
+            Open-PrStudioFile $item.FullName $locks
+        }
+        foreach ($path in "$state\worker.lock","$state\journal.json","$state\last-cli-result.json",
+                "$base\client.json","$release\low-token\config.json",$candidate,
+                "$release\Message-Integrity.ps1","C:\Users\wesbr\.codex\skills\jean-wright\SKILL.md",
+                "C:\Users\wesbr\.codex\skills\create-pr\SKILL.md") {
+            Open-PrStudioFile $path $locks
+        }
+        foreach ($name in Get-StudioInstallFiles) { Open-PrStudioFile "$release\$name" $locks }
+        if ((Get-StudioInstallSource $root $locks) -cne $pins.source.inventory -or
+            (Get-FileHash -LiteralPath "$release\low-token\config.json").Hash -cne $pins.candidate_config -or
+            (Get-FileHash -LiteralPath $candidate).Hash -cne $permit.manifest_sha256 -or
+            [IO.FileInfo]::new($candidate).Length -ne 1621) { throw 'Release or candidate mismatch' }
+        $cfg=Read-LtJson "$release\low-token\config.json"
+        $cli=Get-StudioPreviewCli $root
+        if ($cli.Hash -cne $pins.cli -or $cli.Signer -cne $pins.signer -or $cfg.cli_path -cne $cli.Path) { throw 'CLI mismatch' }
+        Open-PrStudioFile $cli.Path $locks
+        if ((Get-FileHash -LiteralPath $cli.Path).Hash -cne $pins.cli) { throw 'CLI changed before lock' }
+        $scheduler=New-Object -ComObject Schedule.Service
+        $scheduler.Connect()
+        $context=[pscustomobject]@{
+            Config=$cfg;Pins=$pins;Permit=$permit;Build=$Build;Folder=$scheduler.GetFolder('\');Review=$null;Locks=$locks
+            TaskId='019e8e54-f8c3-7233-88dd-e1dffd79c9a6';CandidatePath=$candidate;Directory=$dir
+            MessageId=$permit.message_id;PayloadHash=$permit.payload_hash;ExpectedVersion=$permit.expected_version
+            Client=$null;ManifestCount=0
+        }
+        $operations=@{
+            SelectScope={
+                param($snapshot)
+                Get-StudioValidationScope $context.Config $snapshot.Client $snapshot.Set.Manifests $snapshot.Evidence.records $snapshot.Evidence.journal $context.MessageId $context.PayloadHash
+            }
+            ReadInventory={ Read-StudioValidationInventory $context }
+            VerifyBinding={ Assert-StudioValidationBinding $context }
+            Claim={ param($plan,$privateConfig) Read-StudioValidationRecords $privateConfig $plan }
+            Submit={ param($plan,$privateConfig,$row) Submit-StudioValidation $plan $privateConfig $row }
+        }
+        Invoke-PrIsolatedValidation -Run $context @operations
+    } finally { foreach ($handle in $locks.Handles) { $handle.Dispose() } }
+}
+
+if ($MyInvocation.InvocationName -ne '.') {
+    $ErrorActionPreference='Stop'
+    if ($Execute) {
+        Invoke-StudioValidationWorker $ExpectedBuild $ExpectedAuthorization | ConvertTo-Json -Compress
+    } else {
+        $locks=[pscustomobject]@{Handles=[Collections.Generic.List[IO.FileStream]]::new()}
+        try {
+            $build=Get-StudioValidationBuild (Split-Path -Parent $PSScriptRoot) $locks
+            [pscustomobject]@{scope='SourceOnly';build=$build;approved=$false;queue_access=$false} | ConvertTo-Json -Compress
+        } finally { foreach ($handle in $locks.Handles) { $handle.Dispose() } }
+    }
+}

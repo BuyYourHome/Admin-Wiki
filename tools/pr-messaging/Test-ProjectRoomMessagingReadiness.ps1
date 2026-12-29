@@ -15,7 +15,11 @@ param(
     [string]$ManageToolPath,
     [ValidateSet('PrePromotion','Final')]
     [string]$Stage = 'Final',
-    [switch]$RequireCrossMachine
+    [switch]$RequireCrossMachine,
+    [switch]$RequireIsolatedWorkerEvidence,
+    [string]$WorkerEvidencePath,
+    [string]$ExpectedWorkerEvidenceHash,
+    [switch]$UnattendedVerified
 )
 
 $ErrorActionPreference = "Stop"
@@ -250,5 +254,23 @@ if ($available -and $idValid) {
     }
     Add-ReadinessCheck 'synthetic_lifecycle' $lifecycle 'Expected one delivered synthetic with matching integrity, receipt, ordered owner events and completed result with no business action.'
     Add-ReadinessCheck 'origin_evidence' $origin 'Required remote validation must match the source, separate dispatcher and recorded unattended evidence.'
+
+    # The new worker binds the validation ID inside the immutable payload.
+    # Retain the original checks for older routes without that binding.
+    $jean = $TaskId -ieq '019e8e54-f8c3-7233-88dd-e1dffd79c9a6'
+    $remoteValidation = $null -ne $record -and $null -ne $record.payload -and
+        $record.source.machine -ine $target.machine -and $record.payload.PSObject.Properties['validation_message_id']
+    if ($jean -or $remoteValidation -or $RequireIsolatedWorkerEvidence -or $UnattendedVerified -or
+        $PSBoundParameters.ContainsKey('WorkerEvidencePath') -or $PSBoundParameters.ContainsKey('ExpectedWorkerEvidenceHash')) {
+        Add-ReadinessCheck 'unattended_verified' ($RequireCrossMachine -and $UnattendedVerified) 'Require separate verification of unattended cross-machine delivery at both stages.'
+        $verified = $false
+        if ($lifecycle -and $origin -and $RequireCrossMachine -and $UnattendedVerified) {
+            try {
+                . "$PSScriptRoot\release\RoomValidationProof.ps1"
+                $verified = Test-PrWorkerProof $WorkerEvidencePath $ExpectedWorkerEvidenceHash $record $readiness
+            } catch { $verified = $false }
+        }
+        Add-ReadinessCheck 'isolated_worker_evidence' ($verified -is [bool] -and $verified) 'Require the independently pinned worker report, five matching artifacts and the same completed validation attempt.'
+    }
 }
 Write-ReadinessReport

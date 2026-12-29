@@ -23,10 +23,13 @@ function Assert-PrReviewAccess([string]$Path,[string]$UserSid,[bool]$Directory) 
     }
 }
 
-function New-PrReviewDirectory([IO.DirectoryInfo]$Directory) {
+function New-PrReviewDirectory([IO.DirectoryInfo]$Directory,[switch]$Validation) {
     $ErrorActionPreference='Stop'
+    $namePattern=if ($Validation -and $Directory.Parent -and $Directory.Parent.FullName -ieq [IO.Path]::GetTempPath().TrimEnd('\')) {
+        '^test-[a-f0-9]{16}\z'
+    } elseif ($Validation) { '^BYH-RoomValidation-[a-f0-9]{64}\z' } else { '^BYH-RoomReview-[a-f0-9]{64}\z' }
     if (!$Directory.Parent -or !$Directory.Parent.Exists -or $Directory.FullName.StartsWith('\\') -or
-        $Directory.Name -cnotmatch '^BYH-RoomReview-[a-f0-9]{64}\z') { throw 'Expected a fresh local review directory' }
+        $Directory.Name -cnotmatch $namePattern) { throw 'Expected a fresh local review directory' }
     for ($item=$Directory.Parent; $item; $item=$item.Parent) {
         if ([IO.File]::GetAttributes($item.FullName) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked review parent' }
     }

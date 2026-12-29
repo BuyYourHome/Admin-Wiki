@@ -10,7 +10,7 @@ Each operational room should be able to acknowledge the exact instruction, deleg
 
 ## Shared room validation
 
-Use one validation procedure for new or moved rooms. The [WESSTUDIO review](studio-pickup.md#jeans-return-route) is the first implementation. The shared helpers are in development. The installed worker and Create PR skill do not yet invoke them automatically.
+Use one validation procedure for new or moved rooms. The [WESSTUDIO review](studio-pickup.md#jeans-return-route) is the first implementation. The [isolated worker](RoomValidationWorker.ps1) and [two-stage readiness checker](../Test-ProjectRoomMessagingReadiness.ps1) share the same evidence requirements. Automatic onboarding and production activation remain separate.
 
 | Scope | Reuse and verification |
 | --- | --- |
@@ -22,7 +22,7 @@ The [review helper](RoomReviewCopy.ps1) accepts separately approved bytes and di
 
 The [validation helpers](RoomValidation.ps1) take evidence as input. `Get-PrValidationHealth` evaluates an existing Health response field by field without accessing the queue. `Get-PrValidationScope` checks a single synthetic route against the full inventory. `New-PrValidationClaimPlan` checks the local journal, owner, guard, holds, markers, results and spool for conflicting evidence. `Assert-PrValidationClaim` compares a fresh claim with independent readback and rejects a second attempt, identity changes or a new conflict. Keep room-specific allowlists and any stricter local baseline in the caller.
 
-Live integration must obtain complete inventories under the existing locks, verify the approved configuration, consume one durable guard before claiming, and skip both general recovery loops. Retain the manager's independent in-lock check and the adapter's permanent submission marker. Never infer an empty inventory from unavailable evidence. No live path is authorized by running the [portable checks](../tests/Test-RoomValidation.ps1) or [review-copy checks](../tests/Test-RoomReviewCopy.ps1).
+Each machine supplies its approved identities, configuration, inventory, locks and transport operations. Reuse the [single-record procedure](studio-pickup.md#single-unattended-return-check) for each eligible route. Keep both general recovery loops out of the validation run. Retain the manager's independent check under lock, the durable guard and the adapter's permanent submission marker. Never infer an empty inventory from unavailable evidence. The [offline tests](../tests/Test-RoomValidationWorker.ps1) verify refusal of repeat attempts and preservation of unrelated work. Passing them grants no live authority.
 
 ## Development order
 
