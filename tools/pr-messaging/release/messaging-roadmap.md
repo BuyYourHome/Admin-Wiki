@@ -8,6 +8,22 @@ Use the existing authoritative WVE records, manager, [Workflow IDs](workflow-tra
 
 Each operational room should be able to acknowledge the exact instruction, delegate an authorized step, report progress and completion, request a decision from Wes, verify his decision and resume, and report failures or unresolved dependencies. Give each handoff its own stable message and dispatch IDs under one workflow. Distinguish queued, accepted, completed and verified business effects. Keep exceptions with their source context, responsible room and next decision. Continue unrelated eligible work individually. Reconcile uncertain actions before any repeat. Dashboard shows the decision and a safe route to the original evidence in the owning room.
 
+## Shared room validation
+
+Use one validation procedure for new or moved rooms. The [WESSTUDIO review](studio-pickup.md#jeans-return-route) is the first implementation. The [isolated worker](RoomValidationWorker.ps1) and [two-stage readiness checker](../Test-ProjectRoomMessagingReadiness.ps1) share the same evidence requirements. Automatic onboarding and production activation remain separate.
+
+| Scope | Reuse and verification |
+| --- | --- |
+| Machine | Verify the dispatcher identity, normal account, signed CLI, package and manager versions, task settings and transport ownership. Reuse the review for unchanged components. Recheck the bindings before a live change. A machine's read check does not prove another machine's access. |
+| Room | Create PR verifies the exact registration, task, skill, routing, permitted operations and return contract. A protected draft stays separate from live files. Check the reviewed ID and hash and one unattended lifecycle under the destination identity before proposing promotion. |
+| Message | Keep the existing receipt, approval, dependency and duplicate rules. Defer affected work individually. An unresolved destination attempt still blocks a conflicting notification. Reconcile uncertainty before any replay. |
+
+The [review helper](RoomReviewCopy.ps1) accepts separately approved bytes and digest for an unused, disabled validation manifest. After confirming a normal local profile, no earlier copy and a location outside synchronization and live state, Create PR can use `New-PrReviewCopy` for a new review. It creates a private, digest-named folder under local application data with permissions set at creation, uses a new file only, and checks user and SYSTEM access and readback. It never installs or replaces a manifest. Leave a partial or existing artifact in place for inspection.
+
+The [validation helpers](RoomValidation.ps1) take evidence as input. `Get-PrValidationHealth` evaluates an existing Health response field by field without accessing the queue. `Get-PrValidationScope` checks a single synthetic route against the full inventory. `New-PrValidationClaimPlan` checks the local journal, owner, guard, holds, markers, results and spool for conflicting evidence. `Assert-PrValidationClaim` compares a fresh claim with independent readback and rejects a second attempt, identity changes or a new conflict. Keep room-specific allowlists and any stricter local baseline in the caller.
+
+Each machine supplies its approved identities, configuration, inventory, locks and transport operations. Reuse the [single-record procedure](studio-pickup.md#single-unattended-return-check) for each eligible route. Keep both general recovery loops out of the validation run. Retain the manager's independent check under lock, the durable guard and the adapter's permanent submission marker. Never infer an empty inventory from unavailable evidence. The [offline tests](../tests/Test-RoomValidationWorker.ps1) verify refusal of repeat attempts and preservation of unrelated work. Passing them grants no live authority.
+
 ## Development order
 
 Wes prioritized [Jean Wright and Create PR](studio-pickup.md) before the QuickBooks handoff. Verify both directions using one existing setup request, its own receipt and one linked result. The December 26 OFFICEASSIST report verified installation of the Doc Scan release. Its first normal live pickup is still separate evidence.

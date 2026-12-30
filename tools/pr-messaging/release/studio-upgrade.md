@@ -1,6 +1,10 @@
 # WESSTUDIO dispatcher maintenance
 
-WESSTUDIO reported a disabled 0.4.8 task with zero instances at 9:35 p.m. Eastern on December 26, 2026. The missing CLI, manager mismatch and older installed room instructions are expected in this snapshot. Jean is registered locally but has no worker pin. Follow [Jean and Create PR pickup](studio-pickup.md) for the separate owner workflow.
+**Selection complete.** WESSTUDIO reported a successful selection at 8:21:58 a.m. Eastern on December 27, 2026. The later live check confirmed disabled 0.4.13, 390 seconds, zero instances, the approved XML and an intact backup with all 29 inventoried files, including 26 protected copies. Preserve the single-use marker. Do not repeat installation or selection.
+
+The machine reported clean local commit `67c37860` on top of `d7e3b1be`. Its three Computers documents are unrelated to this release. Preserve that commit. The [two-file skill update](studio-pickup.md#update-only-the-two-installed-instructions) passed on December 27 at 4:01 p.m. Eastern. [Jean's unattended return route](studio-pickup.md#jeans-return-route) remains pending.
+
+The steps below document the original upgrade from the disabled 0.4.8 baseline on December 26. That release had a missing CLI and a manager mismatch.
 
 ## One read-only comparison on WESSTUDIO
 
@@ -59,6 +63,8 @@ The script uses [Windows Task Scheduler validation](https://learn.microsoft.com/
 Keep delivery off. Skill installation, Jean's return route and [owner readiness](studio-pickup.md) remain separate. Never start the worker, call the CLI or access the queue during this change.
 
 ## Interrupted switch and rollback
+
+The rollback guard checks the two original installed skills and their original evidence. After a skill update, restoring the original skill bytes would require separate approval before dispatcher rollback. Preserve both originals and the new copies. Never weaken the guard to accommodate a changed installation.
 
 Each direction creates a single-use `studio-0413-<operation>.started.json` file in the releases directory before attempting the update. It records intent only. On any failure, preserve it and all other evidence. Read back the actual task state, both XML fingerprints, permissions and instances, report the first failure and stop. Never retry or automatically reverse a change.
 
