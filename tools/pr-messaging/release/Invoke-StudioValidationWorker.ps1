@@ -1,8 +1,8 @@
 # Dedicated WESSTUDIO worker for one reviewed remote synthetic. Never invoke
 # the normal worker, recover an attempt, enroll a pin or change a schedule.
-# Without -Execute this computes an offline source fingerprint only.
+# No arguments fingerprints source only. -InspectCli also reads the signed Store file.
 [CmdletBinding()]
-param([switch]$Execute,[string]$ExpectedBuild,[string]$ExpectedAuthorization)
+param([switch]$Execute,[string]$ExpectedBuild,[string]$ExpectedAuthorization,[switch]$InspectCli)
 
 function Get-StudioValidationBuild([string]$Root,$Locks) {
     # Hash normalized source for Git portability. Existing installation and
@@ -11,6 +11,7 @@ function Get-StudioValidationBuild([string]$Root,$Locks) {
         'release\Invoke-StudioValidationWorker.ps1','release\RoomValidationWorker.ps1',
         'release\RoomReviewCopy.ps1','release\StudioValidationScope.ps1','release\RoomValidation.ps1',
         'release\RoomValidationAck.ps1','release\Preview-StudioUpgrade.ps1',
+        'release\RoomValidationCli.ps1','low-token\installer\CliReview.ps1',
         'release\Install-StudioSideBySide.ps1','release\Set-StudioDisabledTask.ps1',
         'StudioEvidence.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Process.ps1'
     )
@@ -51,7 +52,17 @@ function Assert-StudioValidationPermit($Permit,[string]$Build,[datetime]$Now) {
         $Permit.reference -isnot [string] -or !$Permit.reference.Trim() -or
         $Permit.approved -isnot [bool] -or !$Permit.approved -or
         $Permit.business_action_authorized -isnot [bool] -or $Permit.business_action_authorized -or
-        @($Permit.PSObject.Properties).Count -ne ($expected.Count+6)) { throw 'Incomplete validation authorization' }
+        @($Permit.PSObject.Properties).Count -ne ($expected.Count+10)) { throw 'Incomplete validation authorization' }
+    Assert-PrValidationCliPin $Permit
+}
+
+function Assert-StudioValidationLaunch($Context,$PrivateConfig) {
+    # The original read lock stays open. Recheck registration at both boundaries.
+    Assert-PrValidationCliMatch $Context.Permit $Context.Cli
+    if ((Get-PrValidationCliRegistration).Path -cne $Context.Cli.path -or
+        $PrivateConfig.cli_path -cne $Context.Cli.path -or
+        $PrivateConfig.cli_sha256 -cne $Context.Permit.cli_sha256) { throw 'Validation CLI binding changed' }
+    Assert-StudioValidationPermit $Context.Permit $Context.Build ([datetime]::UtcNow)
 }
 
 function Get-StudioRecordNames([string]$Directory) {
@@ -198,6 +209,7 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
         . "$root\release\RoomReviewCopy.ps1"
         . "$root\release\StudioValidationScope.ps1"
         . "$root\release\RoomValidationAck.ps1"
+        . "$root\release\RoomValidationCli.ps1"
         . "$root\release\RoomValidationWorker.ps1"
         . "$root\release\Preview-StudioUpgrade.ps1"
         . "$root\release\Install-StudioSideBySide.ps1"
@@ -229,27 +241,43 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
             (Get-FileHash -LiteralPath $candidate).Hash -cne $permit.manifest_sha256 -or
             [IO.FileInfo]::new($candidate).Length -ne 1621) { throw 'Release or candidate mismatch' }
         $cfg=Read-LtJson "$release\low-token\config.json"
-        $cli=Get-StudioPreviewCli $root
-        if ($cli.Hash -cne $pins.cli -or $cli.Signer -cne $pins.signer -or $cfg.cli_path -cne $cli.Path) { throw 'CLI mismatch' }
-        Open-PrStudioFile $cli.Path $locks
-        if ((Get-FileHash -LiteralPath $cli.Path).Hash -cne $pins.cli) { throw 'CLI changed before lock' }
+        # Verify the immutable installed baseline separately from the private adapter.
+        if ($cfg.cli_sha256 -cne $pins.cli -or
+            $cfg.cli_path -cne 'C:\Program Files\WindowsApps\OpenAI.Codex_26.1218.6710.0_x64__2p2nqsd0c76g0\app\resources\codex.exe') {
+            throw 'Installed CLI configuration changed'
+        }
+        $registered=Get-PrValidationCliRegistration
+        if ($registered.App.PackageFullName -cne $permit.cli_package) { throw 'Validation Store package drift' }
+        Open-PrStudioFile $registered.Path $locks
+        $cli=Get-PrValidationCliEvidence
+        Assert-PrValidationCliMatch $permit $cli
+        if ($registered.Path -cne $cli.path) { throw 'Validation CLI changed before lock' }
         $scheduler=New-Object -ComObject Schedule.Service
         $scheduler.Connect()
         $context=[pscustomobject]@{
             Config=$cfg;Pins=$pins;Permit=$permit;Build=$Build;Folder=$scheduler.GetFolder('\');Review=$null;Locks=$locks
             TaskId='019e8e54-f8c3-7233-88dd-e1dffd79c9a6';CandidatePath=$candidate;Directory=$dir
             MessageId=$permit.message_id;PayloadHash=$permit.payload_hash;ExpectedVersion=$permit.expected_version
-            Client=$null;ManifestCount=0
+            Client=$null;ManifestCount=0;Cli=$cli
         }
         $operations=@{
             SelectScope={
                 param($snapshot)
-                Get-StudioValidationScope $context.Config $snapshot.Client $snapshot.Set.Manifests $snapshot.Evidence.records $snapshot.Evidence.journal $context.MessageId $context.PayloadHash
+                $privateInput=Copy-PrValidationCliConfig $context.Config $context.Permit $context.Cli
+                Get-StudioValidationScope $privateInput $snapshot.Client $snapshot.Set.Manifests $snapshot.Evidence.records $snapshot.Evidence.journal $context.MessageId $context.PayloadHash
             }
             ReadInventory={ Read-StudioValidationInventory $context }
             VerifyBinding={ Assert-StudioValidationBinding $context }
-            Claim={ param($plan,$privateConfig) Read-StudioValidationRecords $privateConfig $plan }
-            Submit={ param($plan,$privateConfig,$row) Submit-StudioValidation $plan $privateConfig $row }
+            Claim={
+                param($plan,$privateConfig)
+                Assert-StudioValidationLaunch $context $privateConfig
+                Read-StudioValidationRecords $privateConfig $plan
+            }
+            Submit={
+                param($plan,$privateConfig,$row)
+                Assert-StudioValidationLaunch $context $privateConfig
+                Submit-StudioValidation $plan $privateConfig $row
+            }
         }
         Invoke-PrIsolatedValidation -Run $context @operations
     } finally { foreach ($handle in $locks.Handles) { $handle.Dispose() } }
@@ -257,13 +285,27 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
 
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference='Stop'
+    if ($InspectCli -and ($Execute -or $PSBoundParameters.ContainsKey('ExpectedAuthorization'))) {
+        throw 'Static inspection cannot be combined with execution or authorization'
+    }
     if ($Execute) {
         Invoke-StudioValidationWorker $ExpectedBuild $ExpectedAuthorization | ConvertTo-Json -Compress
     } else {
         $locks=[pscustomobject]@{Handles=[Collections.Generic.List[IO.FileStream]]::new()}
         try {
             $build=Get-StudioValidationBuild (Split-Path -Parent $PSScriptRoot) $locks
-            [pscustomobject]@{scope='SourceOnly';build=$build;approved=$false;queue_access=$false} | ConvertTo-Json -Compress
+            if ($InspectCli) {
+                if ($ExpectedBuild -cne $build -or $PSVersionTable.PSVersion.ToString(2) -cne '5.1' -or ![Environment]::Is64BitProcess) {
+                    throw 'Static inspection requires the reviewed build and 64-bit Windows PowerShell 5.1'
+                }
+                . "$PSScriptRoot\RoomValidationCli.ps1"
+                [pscustomobject]@{
+                    scope='StaticCliOnly';machine=[Environment]::MachineName;build=$build;cli=Get-PrValidationCliEvidence
+                    approved=$false;queue_access=$false;cli_executed=$false
+                } | ConvertTo-Json -Compress
+            } else {
+                [pscustomobject]@{scope='SourceOnly';build=$build;approved=$false;queue_access=$false} | ConvertTo-Json -Compress
+            }
         } finally { foreach ($handle in $locks.Handles) { $handle.Dispose() } }
     }
 }

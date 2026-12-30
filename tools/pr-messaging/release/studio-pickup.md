@@ -107,6 +107,22 @@ The [separate validation worker](Invoke-StudioValidationWorker.ps1) uses [shared
 
 After separate authorization, check for prior IDs, dispatch aliases, payload matches, attempts, spool and submission evidence before creation. Require an exact new authoritative queued record from WVE with the ID above as both IDs, the preview hash, one allowed attempt, no parent or references and no business authority. A spool entry, an existing record or an uncertain outcome requires reconciliation without replay. Only the unattended WESSTUDIO Dispatcher may start the one attempt. Jean must verify that attempt, then accept, start processing and complete under her exact identity. Verify `business_action_performed=false`, message ID and hash in the result. Keep all other messages untouched. No owner pickup or manually pasted lifecycle substitutes for this check.
 
+### Store CLI review for the isolated return
+
+Leave the selected, disabled worker and its original configuration intact. A Store update invalidates a permit for the previous executable. Do not rerun the installer, change a production pin or use an automatically selected replacement for this check.
+
+From the reviewed checkout, compare the build on WVE and WESSTUDIO. Run the following in 64-bit Windows PowerShell 5.1 with the independently supplied build digest in `$ExpectedBuild`. The first command fingerprints source only. The second checks the single registered x64 package, manifest, signature and executable under a read lock. It requires the matching build before loading the [CLI reviewer](RoomValidationCli.ps1). Neither command starts Codex or reads the queue.
+
+```powershell
+$entry = '.\tools\pr-messaging\release\Invoke-StudioValidationWorker.ps1'
+& $entry
+& $entry -InspectCli -ExpectedBuild $ExpectedBuild
+```
+
+Require matching full package names, executable sizes, SHA-256 values and signer thumbprints. Preserve both reports. After independent approval, include those four values as `cli_package`, `cli_bytes` (positive integer), `cli_sha256` (uppercase) and `cli_signer` (uppercase) in the new permit. Never supply an executable path. The validation worker checks the installed configuration against the original release and binds only the private adapter to the approved executable. It rechecks registration and the permit window before claim and submission.
+
+If the central read is denied, report the denial and leave the record alone. Static verification cannot establish queue access or a fresh version. Confirm the existing ID, payload, version, queued state and zero attempts through authorized access before issuing the permit. Do not recreate the record or extend an old permit. Retain the independently verified build and permit digests with the proof.
+
 ### Single unattended return check
 
 1. Establish how the existing WESSTUDIO Dispatcher chat will run unattended and how that origin will be independently confirmed. The worker checks the real thread, profile and 64-bit Windows PowerShell 5.1 context. A thread ID alone cannot establish unattended execution. A standalone Windows task lacks the required chat context. Do not manufacture that context or use a manual launch to certify readiness.

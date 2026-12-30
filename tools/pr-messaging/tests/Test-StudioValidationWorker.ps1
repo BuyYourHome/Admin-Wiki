@@ -5,6 +5,7 @@ $tools=[IO.Path]::GetFullPath("$PSScriptRoot\..")
 . "$tools\low-token\Common.ps1"
 . "$tools\release\StudioValidationScope.ps1"
 . "$tools\release\RoomValidationWorker.ps1"
+. "$tools\release\RoomValidationCli.ps1"
 . "$tools\release\Invoke-StudioValidationWorker.ps1"
 function Confirm-StudioRejection([scriptblock]$Check,[string]$Pattern) {
     try { $null=& $Check } catch {
@@ -16,12 +17,16 @@ function Confirm-StudioRejection([scriptblock]$Check,[string]$Pattern) {
 $info=& "$tools\release\Invoke-StudioValidationWorker.ps1" | ConvertFrom-Json
 if ($info.scope -cne 'SourceOnly' -or $info.approved -ne $false -or $info.queue_access -ne $false -or
     $info.build -cnotmatch '^[0-9A-F]{64}\z') { throw 'Unsafe default operation' }
+Confirm-StudioRejection { & "$tools\release\Invoke-StudioValidationWorker.ps1" -InspectCli -Execute } 'cannot be combined'
+Confirm-StudioRejection { & "$tools\release\Invoke-StudioValidationWorker.ps1" -InspectCli -ExpectedAuthorization 'unexpected' } 'cannot be combined'
+Confirm-StudioRejection { & "$tools\release\Invoke-StudioValidationWorker.ps1" -InspectCli -ExpectedBuild 'wrong' } 'reviewed build'
 $draft=& "$tools\release\Preview-StudioValidation.ps1" -IncludeDraft
 $permit=[pscustomobject]@{
     scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO'
     dispatcher_task_id='01a06337-1b59-7dc2-9586-6660eb7b5da7';build=$info.build
     message_id=$draft.validation_message_id;payload_hash=$draft.validation_payload_hash
     manifest_sha256=$draft.candidate_crlf.ToUpperInvariant()
+    cli_package='OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0';cli_sha256=('E'*64);cli_signer=('A'*40);cli_bytes=4096
     starts_utc='2026-01-01T12:00:00Z';expires_utc='2026-01-01T12:05:00Z'
     reference='offline fixture';expected_version=('a'*64);approved=$true;business_action_authorized=$false
 }
@@ -29,10 +34,34 @@ $now=[datetime]::new(2026,1,1,12,0,0,[DateTimeKind]::Utc)
 Assert-StudioValidationPermit $permit $info.build $now
 Confirm-StudioRejection { Assert-StudioValidationPermit $permit $info.build ($now.AddTicks(-1)) } 'window'
 Confirm-StudioRejection { Assert-StudioValidationPermit $permit $info.build ($now.AddMinutes(5)) } 'window'
-foreach ($key in 'build','message_id','manifest_sha256','dispatcher_task_id','expected_version','approved','business_action_authorized') {
+foreach ($key in 'build','message_id','manifest_sha256','dispatcher_task_id','expected_version','approved','business_action_authorized',
+        'cli_package','cli_sha256','cli_signer','cli_bytes') {
     $wrong=$permit.PSObject.Copy()
     $wrong.$key='wrong'
     Confirm-StudioRejection { Assert-StudioValidationPermit $wrong $info.build $now } 'authorization'
+}
+$legacy=$permit.PSObject.Copy()
+foreach ($key in 'cli_package','cli_sha256','cli_signer','cli_bytes') { $legacy.PSObject.Properties.Remove($key) }
+Confirm-StudioRejection { Assert-StudioValidationPermit $legacy $info.build $now } 'authorization'
+$extra=$permit.PSObject.Copy()
+$extra | Add-Member -NotePropertyName cli_path -NotePropertyValue 'C:\untrusted.exe'
+Confirm-StudioRejection { Assert-StudioValidationPermit $extra $info.build $now } 'authorization'
+foreach ($size in '4096',4096.0,0,-1,$true) {
+    $wrong=$permit.PSObject.Copy()
+    $wrong.cli_bytes=$size
+    Confirm-StudioRejection { Assert-StudioValidationPermit $wrong $info.build $now } 'authorization'
+}
+$observed=[pscustomobject]@{
+    cli_package=$permit.cli_package;cli_sha256=$permit.cli_sha256;cli_signer=$permit.cli_signer;cli_bytes=[long]4096
+    path='C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0\app\resources\codex.exe'
+}
+Assert-PrValidationCliMatch $permit $observed
+$changes=@{cli_package='OpenAI.Codex_1.2.3.5_x64__2p2nqsd0c76g0';cli_sha256=('F'*64);cli_signer=('B'*40)
+    cli_bytes=4097;path='C:\fixture\codex.exe'}
+foreach ($key in $changes.Keys) {
+    $wrong=$observed.PSObject.Copy()
+    $wrong.$key=$changes[$key]
+    Confirm-StudioRejection { Assert-PrValidationCliMatch $permit $wrong } 'mismatch'
 }
 
 $dir=[IO.Path]::GetFullPath("$tools\..\..\config\pr-messaging-manifests")
@@ -101,13 +130,29 @@ Assert-StudioArgument '-ActorTaskId' $config.dispatcher_task_id
 Assert-StudioArgument '-TransportOwner' $config.owner
 Assert-StudioArgument '-AttemptId' $plan.AttemptId
 Assert-StudioArgument '-MessageId' $plan.MessageId
-$null=Submit-StudioValidation $plan $config $draft.proposed_message
+$private=Copy-PrValidationCliConfig $config $permit $observed
+if ($config.cli_path -cne 'fixture-cli' -or $config.cli_sha256 -cne ('C'*64) -or
+    $private.cli_path -cne $observed.path -or $private.cli_sha256 -cne $permit.cli_sha256) { throw 'Private CLI binding leaked' }
+$context=[pscustomobject]@{Permit=$permit.PSObject.Copy();Build=$info.build;Cli=$observed}
+$context.Permit.starts_utc=[datetime]::UtcNow.AddMinutes(-1).ToString('o')
+$context.Permit.expires_utc=[datetime]::UtcNow.AddMinutes(1).ToString('o')
+$script:registeredPath=$observed.path
+function Get-PrValidationCliRegistration { [pscustomobject]@{Path=$script:registeredPath} }
+Assert-StudioValidationLaunch $context $private
+Confirm-StudioRejection { Assert-StudioValidationLaunch $context $config } 'binding changed'
+$script:registeredPath='C:\fixture\changed.exe'
+Confirm-StudioRejection { Assert-StudioValidationLaunch $context $private } 'binding changed'
+$script:registeredPath=$observed.path
+$context.Permit.expires_utc=[datetime]::UtcNow.AddSeconds(-1).ToString('o')
+Confirm-StudioRejection { Assert-StudioValidationLaunch $context $private } 'window'
+$null=Submit-StudioValidation $plan $private $draft.proposed_message
 Assert-StudioArgument '-LiveConfigPath' 'fixture-private\config.json'
 Assert-StudioArgument '-ThreadId' $review.task_id
 Assert-StudioArgument '-AttemptId' $plan.AttemptId
 Assert-StudioArgument '-MessageId' $plan.MessageId
 Assert-StudioArgument '-PayloadHash' $plan.ExpectedHash
-Assert-StudioArgument '-ExpectedCliHash' $config.cli_sha256
+Assert-StudioArgument '-CliPath' $observed.path
+Assert-StudioArgument '-ExpectedCliHash' $permit.cli_sha256
 Assert-StudioArgument '-TimeoutSeconds' '10'
 if ($script:calls -ne 5 -or $script:timeout -ne 20) { throw 'Unexpected calls or timeout' }
 "PASS source-only default, permit, $($set.Files.Count) manifests, full list, claim and isolated adapter arguments. Build $($info.build)"
