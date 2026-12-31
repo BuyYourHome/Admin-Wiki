@@ -13,7 +13,7 @@ Use this directory for the reproducible dispatcher baseline and its guarded succ
 | GitHub and OFFICEASSIST checkout | GitHub main was `e717e8a4` when consolidation began. The last reported OA checkout was at that same commit. | The OA working copy needs a fresh local check. A pull changes source, not installed software. |
 | OFFICEASSIST | Phase 7M selected 0.4.16 disabled, 390 seconds, one-minute repetition, IgnoreNew. Its 18-file inventory matches this baseline. | The two open rows in 7N corresponded to the former Invoice Entry and Doc Scan holds. Preserve that historical evidence. The historical Email Monitor difference is closed locally by exclusion and complete centrally. Its precise local outcome label remains unknown. Never replay it. Keep the three private pilots separate. |
 | WES-VIDEOEDITOR | The 0.4.7 task was disabled for maintenance at 8:38:27 AM EST. Its 55-second limit and access descriptor are unchanged. Readback confirmed zero instances and the exact disabled XML pinned in `wve-upgrade.cjs`. | The original CLI is missing. The task reported `ManagerReleaseMismatch` at 5:46 AM EST. Keep it disabled. Restoring this definition alone cannot restore service. |
-| WESSTUDIO | No current independent machine evidence in this release. | Keep its registration and owner separate. |
+| WESSTUDIO | No independent machine evidence was available on December 22. See the [December 31 observation](studio-pickup.md#desktop-observation-on-december-31-2026). | Keep its registration and owner separate. |
 
 ### One build, separate machine approvals
 
@@ -22,8 +22,8 @@ Run `node tools/pr-messaging/release/build.cjs OFFICEASSIST` or `node tools/pr-m
 | Inventory | SHA-256 |
 |---|---|
 | Selected 0.4.16 payload | `94cbf5d1aabf53b22989873326937d2646c4ff7713d087534c650a910b00a082` |
-| OFFICEASSIST 0.4.17-review | `5319e98d97f77dd9182cb74fd0615d81e25fbd6395de3b7716885a9bd493ec71` |
-| WES-VIDEOEDITOR 0.4.17-review | `6be26c50254ea63877a83c3c5f84db90e89bb5b4b4c4d3bf65ebf3aaa685fd72` |
+| OFFICEASSIST 0.4.17-review (December 31 offline rebuild) | `5487d0c59e5672c956dbd4c15c493a2b2bc489872c760d80b7f93e9ead207de4` |
+| WES-VIDEOEDITOR 0.4.17-review (December 31 offline rebuild) | `84fa33dbe2510672fa3b92722119dcb29a4cb13f5c467f8922ad2f184abe64ce` |
 | Shared isolated manager bundle | `51badb3985ab9932ecc98806a2c2f09d2b6b2e88fc39203daa6df431341c2a3a` |
 | Owner review and measurement tools | `0d6e5bc779a4d954a15d6849606d3f2d577677b0b401766daecb9bcd2db566ef` |
 

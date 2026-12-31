@@ -1,7 +1,7 @@
 # Frozen synthetic data only. Every callback is mocked, including Open.
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-foreach ($name in 'RecipientReadiness','RecipientObserver','DesktopMetadata','DispatchReadiness') {
+foreach ($name in 'DesktopProject','RecipientReadiness','RecipientObserver','DesktopMetadata','DispatchReadiness') {
     . (Join-Path $PSScriptRoot "..\release\$name.ps1")
 }
 function Get-PrConflictReason { 'Eligible' }

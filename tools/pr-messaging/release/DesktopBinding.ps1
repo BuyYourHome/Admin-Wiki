@@ -87,6 +87,8 @@ function Connect-PrRecipientDesktop($Config,$Target,$CliProof,[switch]$AllowActi
 # approved pins. Shared session verification never grants a destination.
 function Connect-PrVerifiedDesktop($Config,$Pin,$CliProof,[switch]$AllowActivation) {
     $ErrorActionPreference='Stop'
+    if (!(Test-PrDesktopProjectPin $Pin) -or $Pin.machine -cne $Config.expected_machine -or
+        ($AllowActivation -and $Pin.project_id.StartsWith('local-',[StringComparison]::Ordinal))) { throw 'DesktopPinMismatch' }
     $endpoint=Get-PrDesktopHost $Config
     $binding=@{endpoint=$endpoint; target=$pin; proxy=$null; closed=$false; opened=$false; allow_open=[bool]$AllowActivation}
     $failure='DesktopHostUnverified'

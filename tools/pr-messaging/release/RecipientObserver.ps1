@@ -95,7 +95,7 @@ function Get-PrRecipientObservation {
             $subject[$field] = $value
         }
         Assert-ObservedString $subject.machine $env:COMPUTERNAME
-        if ($subject.task_id -cnotmatch $observerUuid -or $subject.project_id -cnotmatch $observerUuid -or
+        if ($subject.task_id -cnotmatch $observerUuid -or !(Test-PrDesktopProjectPin $subject) -or
             $subject.workspace -notmatch '^[a-z]:\\' -or [IO.Path]::GetFullPath($subject.workspace) -cne $subject.workspace) { throw 'Pin' }
         $prior = Read-RoomEvidence
         $firstRuntime = Read-ObservedMethod 'thread/read'

@@ -36,7 +36,7 @@ function buildReview(machine = 'OFFICEASSIST') {
   const manager = 'manager-bundle/Manage-ProjectRoomMessage.ps1'
   const extensions = 'manager-bundle/low-token/Manager.Extensions.ps1'
   const wrapper = 'low-token/Invoke-LowTokenWorkerHidden.vbs'
-  const gate = ['RecipientObserver.ps1', 'RecipientReadiness.ps1', 'DesktopMetadata.ps1', 'DispatchReadiness.ps1',
+  const gate = ['DesktopProject.ps1', 'RecipientObserver.ps1', 'RecipientReadiness.ps1', 'DesktopMetadata.ps1', 'DispatchReadiness.ps1',
     'DesktopHost.ps1', 'DesktopProxy.ps1', 'DesktopBinding.ps1', 'LocalActivationHost.ps1', 'LocalQueue.ps1'].map(read).join('\n')
   const controls = read('../ProjectRoomDeferrals.psm1')
   const index = section(controls, 'function Get-PrWorkKeys(', 'function Get-PrWorkPlan') + read('MessageSelection.ps1')

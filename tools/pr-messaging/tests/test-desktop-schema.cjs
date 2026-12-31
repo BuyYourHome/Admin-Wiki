@@ -94,6 +94,39 @@ try {
   assert.deepEqual(JSON.parse(child.stdout),JSON.parse(JSON.stringify(full)))
   assert.deepEqual(full.responses.find(r=>r.name==='ThreadQueueListResponse').optional,['nextCursor'])
   assert.deepEqual(full.responses.find(r=>r.name==='ThreadReadResponse').nullable,['thread.projectId'])
+  const studioId = 'local-179b46f1e14235c8cabe83ed20bc4ece'
+  const uuid = {type:'string',format:'uuid'}
+  const studioCheck = () => {
+    const result = inspectContract(root,{studio:true})
+    assert.equal(result.project_id,studioId)
+    assert.equal(result.authority,'None')
+    for (const key of ['approved','response_verified','same_session_verified','readiness_verified']) assert.equal(result[key],false)
+    return result
+  }
+  assert.equal(studioCheck().status,'ShapesDeclared')
+  contract(v=>{
+    v.List.properties.projectId = v.Thread.properties.projectId = uuid
+  },'ShapesDeclared')
+  const restricted = studioCheck()
+  assert.equal(restricted.status,'Incompatible')
+  assert.equal(restricted.methods.find(m=>m.method==='thread/list').field,'thread/list.params.projectId')
+  assert.deepEqual(restricted.responses.filter(r=>r.status==='Incompatible').map(r=>r.field),
+    ['ThreadListResponse.data[].projectId','ThreadReadResponse.thread.projectId'])
+  const studioCli = () => spawnSync(process.execPath,['-','--contract','--studio',bundle],
+    {input:embedded,encoding:'utf8',windowsHide:true})
+  assert.equal(studioCli().status,1)
+  contract(v=>{
+    v.List.properties.projectId = v.Thread.properties.projectId = {const:studioId}
+    v.List.properties.includedThreadIds.items = v.Thread.properties.id = v.Thread.properties.sessionId = uuid
+    v.ThreadTurnsListResponse.properties.data.items.properties.id = uuid
+  },'Incompatible')
+  assert.equal(studioCheck().status,'ShapesDeclared')
+  const studioChild = studioCli()
+  assert.equal(studioChild.status,0)
+  assert.equal(JSON.parse(studioChild.stdout).project_id,studioId)
+  contract(v=>{v.Thread.properties.projectId = uuid},'ShapesDeclared')
+  assert.equal(studioCheck().request_status,'RequestShapeSupported')
+  assert.equal(studioCheck().status,'Incompatible')
   contract(v=>{delete v.ThreadQueueListResponse},'Missing')
   contract(v=>{delete v.ThreadQueueListResponse.properties.nextCursor},'Missing')
   contract(v=>{v.ThreadQueueListResponse.properties.nextCursor=text},'Incompatible')
@@ -125,7 +158,7 @@ try {
   fs.writeFileSync(bundle,'invalid JSON')
   assert.equal(inspect(root).status,'Unknown')
   assert.equal(inspectContract(root).status,'Unknown')
-  console.log('PASS offline Desktop request and response fields, partial exports, missing and ambiguous methods. No activation.')
+  console.log('PASS offline Desktop requests and responses for UUID and WESSTUDIO projects, partial exports, missing and ambiguous methods. No activation.')
 } finally {
   for (const file of [requestFile,notificationFile,bundle]) if (fs.existsSync(file)) fs.unlinkSync(file)
   fs.rmdirSync(root)

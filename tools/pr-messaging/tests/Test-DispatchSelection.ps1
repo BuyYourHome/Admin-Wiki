@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $tools = Split-Path -Parent $PSScriptRoot
 $release = Join-Path $tools 'release'
 . "$tools\low-token\Common.ps1"
+. "$release\DesktopProject.ps1"
 . "$release\RecipientReadiness.ps1"
 . "$release\RecipientObserver.ps1"
 . "$release\DispatchReadiness.ps1"

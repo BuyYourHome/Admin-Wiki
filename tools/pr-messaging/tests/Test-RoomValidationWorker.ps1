@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $tools=Split-Path -Parent $PSScriptRoot
 . "$tools\low-token\Common.ps1"
-foreach ($library in 'DesktopMetadata','DispatchReadiness','RecipientReadiness','RecipientObserver','DesktopBinding') {
+foreach ($library in 'DesktopProject','DesktopMetadata','DispatchReadiness','RecipientReadiness','RecipientObserver','DesktopBinding') {
     . "$tools\release\$library.ps1"
 }
 . "$tools\release\RoomReviewCopy.ps1"

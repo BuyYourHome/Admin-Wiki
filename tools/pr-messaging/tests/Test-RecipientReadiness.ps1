@@ -1,6 +1,7 @@
 # Offline fixtures only. Never use the default opener or connect to Desktop.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot '..\release\DesktopProject.ps1')
 . (Join-Path $PSScriptRoot '..\release\RecipientReadiness.ps1')
 $destination = [pscustomobject]@{
     machine=$env:COMPUTERNAME; task_id='11111111-1111-4111-8111-111111111111'

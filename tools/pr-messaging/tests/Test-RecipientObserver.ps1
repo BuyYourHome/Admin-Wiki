@@ -1,6 +1,7 @@
 # Synthetic offline callbacks only. No Desktop, filesystem, queue or CLI operations.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\release\DesktopProject.ps1')
 . (Join-Path $PSScriptRoot '..\release\RecipientObserver.ps1')
 . (Join-Path $PSScriptRoot '..\release\RecipientReadiness.ps1')
 $targetPin = [pscustomobject]@{

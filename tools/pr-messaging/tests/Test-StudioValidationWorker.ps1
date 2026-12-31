@@ -6,6 +6,8 @@ $tools=[IO.Path]::GetFullPath("$PSScriptRoot\..")
 . "$tools\release\StudioValidationScope.ps1"
 . "$tools\release\RoomValidationAck.ps1"
 . "$tools\release\DesktopHost.ps1"
+. "$tools\release\DesktopProject.ps1"
+. "$tools\release\DesktopBinding.ps1"
 . "$tools\release\RoomValidationWorker.ps1"
 . "$tools\release\RoomValidationCli.ps1"
 . "$tools\release\Invoke-StudioValidationWorker.ps1"
@@ -26,7 +28,7 @@ $draft=& "$tools\release\Preview-StudioValidation.ps1" -IncludeDraft
 $permit=[pscustomobject]@{
     scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO'
     dispatcher_task_id='01a06337-1b59-7dc2-9586-6660eb7b5da7';build=$info.build
-    project_id='11111111-2222-4333-8444-555555555555';desktop_transport='ObservedDefaultSocket'
+    project_id='local-179b46f1e14235c8cabe83ed20bc4ece';desktop_transport='ObservedDefaultSocket'
     message_id=$draft.validation_message_id;payload_hash=$draft.validation_payload_hash
     manifest_sha256=$draft.candidate_crlf.ToUpperInvariant()
     cli_package='OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0';cli_sha256=('E'*64);cli_signer=('A'*40);cli_bytes=4096
@@ -35,6 +37,24 @@ $permit=[pscustomobject]@{
 }
 $now=[datetime]::new(2026,1,1,12,0,0,[DateTimeKind]::Utc)
 Assert-StudioValidationPermit $permit $info.build $now
+$studio=Get-PrStudioValidationPin
+if (!(Test-PrDesktopProjectPin $studio) -or $studio.project_id -cne $permit.project_id -or
+    $studio.task_id -cne '019e8e54-f8c3-7233-88dd-e1dffd79c9a6' -or $studio.machine -cne 'WESSTUDIO' -or
+    $studio.project_room -cne 'Jean Wright' -or $studio.workspace -cne 'C:\Codex\Wiki Files') { throw 'Wrong Studio project' }
+foreach ($field in 'machine','task_id','project_room','workspace','project_id') {
+    $other=$studio.PSObject.Copy()
+    $other.$field+='x'
+    if (Test-PrDesktopProjectPin $other) { throw "Changed pin accepted for $field" }
+}
+foreach ($badProject in '11111111-2222-4333-8444-555555555555','local-179b46f1e14235c8cabe83ed20bc4ecf',
+        $permit.project_id.ToUpperInvariant(),($permit.project_id+[char]10),$permit.project_id.Substring(6),@($permit.project_id)) {
+    $wrong=$permit.PSObject.Copy()
+    $wrong.project_id=$badProject
+    Confirm-StudioRejection { Assert-StudioValidationPermit $wrong $info.build $now } 'authorization'
+    if (Test-PrDesktopProjectId $badProject $studio.task_id) { throw 'Wrong local identifier accepted' }
+}
+function Get-PrDesktopHost { throw 'Must reject activation before host access' }
+Confirm-StudioRejection { Connect-PrVerifiedDesktop @{expected_machine='WESSTUDIO'} $studio $null -AllowActivation } 'DesktopPinMismatch'
 Confirm-StudioRejection { Assert-StudioValidationPermit $permit $info.build ($now.AddTicks(-1)) } 'window'
 Confirm-StudioRejection { Assert-StudioValidationPermit $permit $info.build ($now.AddMinutes(5)) } 'window'
 foreach ($key in 'build','message_id','manifest_sha256','dispatcher_task_id','expected_version','approved','business_action_authorized',

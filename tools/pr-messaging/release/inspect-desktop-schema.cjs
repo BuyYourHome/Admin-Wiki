@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const id = '1'.repeat(32)
 const threadId = '11111111-2222-4333-8444-555555555555'
+const studioProjectId = 'local-179b46f1e14235c8cabe83ed20bc4ece'
 const turns = { threadId, sortDirection: 'asc', itemsView: 'notLoaded', limit: 100 }
 const samples = {
   initialize: [{ clientInfo: { name: 'byh_dispatcher', version: '0.4.17' }, capabilities: { experimentalApi: true } }],
@@ -137,9 +138,10 @@ function load(input) {
   })
 }
 
-function requests([request, notification = request]) {
+function requests([request, notification = request], studio = false) {
   const methods = Object.entries(samples).map(([method, variants]) => {
     try {
+      if (studio && method === 'thread/list') variants = variants.map(v => ({...v,projectId:studioProjectId}))
       const [status,field] = assess(method === 'initialized' ? notification : request, method, variants)
       return {method,status,field}
     } catch { return {method,status:unknown} }
@@ -176,7 +178,7 @@ function prefix(key, fields) {
 }
 const containerKeys = new Set(['$schema','title','description','type','properties','required',
   'additionalProperties','items','minItems','maxItems','default'])
-function response(root, name, fields) {
+function response(root, name, fields, studio) {
   const definitions = root.definitions || root.$defs
   const parent = name === 'InitializeResponse' ? definitions : definitions?.v2
   if (!record(parent)) return {name,status:unknown}
@@ -204,7 +206,8 @@ function response(root, name, fields) {
           node = resolve(root,node.items)
         }
       }
-      for (const sample of values) {
+      const probes = studio && path.endsWith('.projectId') ? [studioProjectId] : values
+      for (const sample of probes) {
         const [status] = check(root,node,sample,field)
         if (status !== ok) return {name,status,field}
       }
@@ -214,13 +217,16 @@ function response(root, name, fields) {
   return {name,status:'FieldsDeclared',optional:[...optional],nullable:[...nullable]}
 }
 
-function inspectContract(input) {
+// --contract --studio <bundle> probes the exact WESSTUDIO project string.
+// Thread, session and turn IDs retain their original UUID samples.
+function inspectContract(input, {studio = false} = {}) {
   let schemas = []
   try { schemas = load(input) } catch { /* Unknown input */ }
-  const report = requests(schemas)
+  const report = requests(schemas,studio)
+  if (studio) report.project_id = studioProjectId
   // Only the combined protocol bundle provides the response namespace.
   const replies = Object.entries(responses).map(([name,fields]) =>
-    schemas.length === 1 ? response(schemas[0],name,fields) : {name,status:unknown})
+    schemas.length === 1 ? response(schemas[0],name,fields,studio) : {name,status:unknown})
   const status = [missing,incompatible,unknown].find(s =>
     report.status === s || replies.some(r=>r.status === s)) || 'ShapesDeclared'
   return {...report,scope:'OfflineDesktopSchema',status,request_status:report.status,responses:replies}
@@ -228,7 +234,9 @@ function inspectContract(input) {
 
 function main() {
   const contract = process.argv[2] === '--contract'
-  const report = contract ? inspectContract(process.argv.length === 4 ? process.argv[3] : undefined)
+  const studio = contract && process.argv[3] === '--studio'
+  const pathIndex = studio ? 4 : 3
+  const report = contract ? inspectContract(process.argv.length === pathIndex+1 ? process.argv[pathIndex] : undefined,{studio})
     : inspect(process.argv.length === 3 ? process.argv[2] : undefined)
   console.log(JSON.stringify(report))
   if (report.status !== (contract ? 'ShapesDeclared' : ok)) process.exitCode = 1

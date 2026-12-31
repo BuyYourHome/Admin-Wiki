@@ -70,7 +70,7 @@ function Get-PrDesktopMetadata {
             $local[$field] = $value
         }
         Assert-MetaEqual $local.machine $env:COMPUTERNAME
-        if ($local.task_id -cnotmatch $metaIdPattern -or $local.project_id -cnotmatch $metaIdPattern -or
+        if ($local.task_id -cnotmatch $metaIdPattern -or !(Test-PrDesktopProjectPin $local) -or
             $local.workspace -notmatch '^[a-z]:\\' -or [IO.Path]::GetFullPath($local.workspace) -cne $local.workspace) { throw 'Pin' }
         # Archive eligibility is supplied by this filtered query. Never infer it
         # from a missing row. project_room is the administrator's local alias.

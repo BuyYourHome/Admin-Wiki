@@ -11,7 +11,7 @@ function Get-StudioValidationBuild([string]$Root,$Locks) {
         'release\Invoke-StudioValidationWorker.ps1','release\RoomValidationWorker.ps1',
         'release\RoomReviewCopy.ps1','release\StudioValidationScope.ps1','release\RoomValidation.ps1',
         'release\RoomValidationAck.ps1','release\Preview-StudioUpgrade.ps1',
-        'release\DesktopHost.ps1','release\DesktopProxy.ps1','release\DesktopBinding.ps1',
+        'release\DesktopProject.ps1','release\DesktopHost.ps1','release\DesktopProxy.ps1','release\DesktopBinding.ps1',
         'release\DesktopMetadata.ps1','release\RecipientObserver.ps1',
         'release\RecipientReadiness.ps1','release\DispatchReadiness.ps1',
         'release\RoomValidationCli.ps1','low-token\installer\CliReview.ps1',
@@ -42,22 +42,22 @@ function Assert-StudioValidationPermit($Permit,[string]$Build,[datetime]$Now) {
     }
     $expected=[ordered]@{
         scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO';desktop_transport='ObservedDefaultSocket'
+        project_id=(Get-PrStudioValidationPin).project_id
         dispatcher_task_id='01a06337-1b59-7dc2-9586-6660eb7b5da7';build=$Build
         message_id='test-wve-jean-a6df0e5ef0a74e9c91047a0271519698'
         payload_hash='bf5687f7f12ee11ca0039d446c2bd530d8092c76f81f13a47658bdea754e8870'
         manifest_sha256='E55E8CDB4C6A57FBD5A02483A1250F85974CFB10CC5443E144D1B449D23242EC'
     }
     foreach ($key in $expected.Keys) {
-        if ($Permit.$key -isnot [string] -or $Permit.$key -cne $expected[$key]) { throw "Wrong authorization field $key" }
+        if (!$Permit.PSObject.Properties[$key] -or $Permit.$key -isnot [string] -or
+            ![string]::Equals($Permit.$key,$expected[$key],[StringComparison]::Ordinal)) { throw "Wrong authorization field $key" }
     }
     if ($Build -cnotmatch '^[A-F0-9]{64}\z' -or $Permit -isnot [pscustomobject] -or
         $Permit.expected_version -isnot [string] -or $Permit.expected_version -cnotmatch '^[a-f0-9]{64}\z' -or
         $Permit.reference -isnot [string] -or !$Permit.reference.Trim() -or
         $Permit.approved -isnot [bool] -or !$Permit.approved -or
         $Permit.business_action_authorized -isnot [bool] -or $Permit.business_action_authorized -or
-        $Permit.project_id -isnot [string] -or $Permit.project_id -ceq [guid]::Empty.ToString() -or
-        $Permit.project_id -cnotmatch '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\z' -or
-        @($Permit.PSObject.Properties).Count -ne ($expected.Count+11)) { throw 'Incomplete validation authorization' }
+        @($Permit.PSObject.Properties).Count -ne ($expected.Count+10)) { throw 'Incomplete validation authorization' }
     Assert-PrValidationCliPin $Permit
 }
 
@@ -66,10 +66,7 @@ function Connect-StudioValidationDesktop($Context,$PrivateConfig) {
     # Never derive these from the queue or reuse the installed four-pin map.
     Assert-StudioValidationLaunch $Context $PrivateConfig
     if ((Get-StudioValidationTime $Context.Permit) -le 225000) { throw 'InsufficientBudget' }
-    $pin=[pscustomobject]@{
-        machine='WESSTUDIO'; project_room='Jean Wright'; task_id='019e8e54-f8c3-7233-88dd-e1dffd79c9a6'
-        workspace='C:\Codex\Wiki Files'; project_id=$Context.Permit.project_id
-    }
+    $pin=Get-PrStudioValidationPin
     $held=$Context.CliFile
     if ($PrivateConfig.expected_machine -cne $pin.machine -or $PrivateConfig.destinations.Count -ne 1 -or
         !(Test-LtPinnedDestination $PrivateConfig $pin) -or $Context.TaskId -cne $pin.task_id -or
@@ -269,7 +266,7 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
         . "$root\release\RoomReviewCopy.ps1"
         . "$root\release\StudioValidationScope.ps1"
         . "$root\release\RoomValidationAck.ps1"
-        foreach ($part in 'DesktopHost','DesktopProxy','DesktopBinding','DesktopMetadata','RecipientObserver','RecipientReadiness','DispatchReadiness') {
+        foreach ($part in 'DesktopProject','DesktopHost','DesktopProxy','DesktopBinding','DesktopMetadata','RecipientObserver','RecipientReadiness','DispatchReadiness') {
             . "$root\release\$part.ps1"
         }
         . "$root\release\RoomValidationCli.ps1"

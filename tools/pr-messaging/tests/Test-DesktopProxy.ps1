@@ -2,7 +2,9 @@
 # Never call Start-PrDesktopProxy with real inputs or reach a socket.
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot '..\release\DesktopProject.ps1')
 . (Join-Path $PSScriptRoot '..\release\DesktopProxy.ps1')
+$studio=Get-PrStudioValidationPin
 $id='1'*32
 $threadId='11111111-1111-4111-8111-111111111111'
 $project='22222222-2222-4222-8222-222222222222'
@@ -50,6 +52,7 @@ try {
     foreach ($item in @(
         @{method='server/diagnostics';params=@{}}
         @{method='thread/list';params=@{archived=$false;includedThreadIds=@($threadId);projectId=$project;limit=2}}
+        @{method='thread/list';params=@{archived=$false;includedThreadIds=@($studio.task_id);projectId=$studio.project_id;limit=2}}
         @{method='thread/read';params=@{threadId=$threadId;includeTurns=$false}}
         @{method='thread/turns/list';params=@{threadId=$threadId;sortDirection='asc';itemsView='notLoaded';limit=100;cursor=$null}}
         @{method='thread/turns/list';params=@{threadId=$threadId;sortDirection='asc';itemsView='notLoaded';limit=100;cursor='next'}}
@@ -63,7 +66,8 @@ try {
         $cases++
     }
     $wire=[Text.Encoding]::UTF8.GetString($test.input_stream.ToArray()).TrimEnd([char]10).Split([char]10)
-    if ($wire.Count -ne 8 -or ($wire[0]|ConvertFrom-Json).method -cne 'initialize' -or
+    if ($wire.Count -ne 9 -or ($wire[4]|ConvertFrom-Json).params.projectId -cne $studio.project_id -or
+        ($wire[0]|ConvertFrom-Json).method -cne 'initialize' -or
         ($wire[1]|ConvertFrom-Json).method -cne 'initialized') { throw 'Wrong command count' }
     $rejected=$false
     try { $null=Invoke-PrProxyExchange $test $item 3000 } catch { $rejected=$_.Exception.Message -ceq 'DesktopProxyExchangeFailed' }
@@ -79,6 +83,10 @@ foreach ($badRequest in @(
     @{id=$id;method='thread/read';params=@{threadId=$threadId;includeTurns=$true}}
     @{id=$id;method='thread/read';params=@{threadId=$threadId;includeTurns=$false;prompt='sensitive'}}
     @{id=$id;method='thread/list';params=@{archived=$false;includedThreadIds=@($threadId,$project);projectId=$project;limit=2}}
+    @{id=$id;method='thread/list';params=@{archived=$false;includedThreadIds=@($threadId);projectId=$studio.project_id;limit=2}}
+    @{id=$id;method='thread/list';params=@{archived=$false;includedThreadIds=@($studio.task_id);projectId=$project;limit=2}}
+    @{id=$id;method='thread/list';params=@{archived=$false;includedThreadIds=@($studio.project_id);projectId=$project;limit=2}}
+    @{id=$id;method='thread/read';params=@{threadId=$studio.project_id;includeTurns=$false}}
     @{id=$id;method='thread/turns/list';params=@{threadId=$threadId;sortDirection='asc';itemsView='full';limit=100;cursor=$null}}
     @{id=$id;method='thread/queue/list';params=@{threadId=$threadId;limit=2}}
     @{id=$id;method='server/diagnostics';params=@{user='sensitive'}}

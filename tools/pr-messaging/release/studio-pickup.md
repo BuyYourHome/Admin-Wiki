@@ -99,6 +99,14 @@ Jean may continue working during this isolated review copy. Leave her chat alone
 >
 > Close the file, independently read it back and verify its length, hash and JSON. Require `dispatchable=false`, dispatcher `01a06337-1b59-7dc2-9586-6660eb7b5da7`, notification count zero and null automation ID, manual intervention and lifecycle completion. Verify unchanged original, clean checkout and disabled task with zero instances. Report the copy path, both hashes and checks to Wes. No installation, publication, enrollment, pin change, manager or CLI call, task change, notification or work on Development & QA or Smart House.
 
+### Desktop observation on December 31, 2026
+
+At 5:01:57 PM EST, WESSTUDIO reported one Desktop server candidate with no explicit listener, no matching listener and no default control socket. The CLI matched package `26.1218.14179.0`. No proxy opened. The inspector made zero pending reads, so the pending count remains unknown. The Windows task was disabled with zero instances and the legacy heartbeat was paused.
+
+Desktop independently showed Jean as `notLoaded` in the unarchived Wiki Files project. The [shared project check](DesktopProject.ps1) accepts `local-179b46f1e14235c8cabe83ed20bc4ece` only for Jean Wright's WESSTUDIO thread `019e8e54-f8c3-7233-88dd-e1dffd79c9a6` in `C:\Codex\Wiki Files`. Keep the prefix intact. Thread IDs still require UUIDs. For an existing trusted schema export, use `node tools/pr-messaging/release/inspect-desktop-schema.cjs --contract --studio <export-directory>` offline.
+
+Project identity alone cannot establish a connection to the running Desktop session. Revisit the endpoint check only when the connection evidence changes. Leave automatic activation off and preserve the December 30 attempt for separate reconciliation.
+
 ### Before any live validation
 
 **The December 30 Jean validation has spent its single attempt.** Preserve the original guard, marker, result, proof and central record. Reconcile that same attempt without a second submission. The source changes below apply only to a future separately authorized, unused validation. The current message and review copy cannot be used for another run. Keep Jean non-dispatchable.

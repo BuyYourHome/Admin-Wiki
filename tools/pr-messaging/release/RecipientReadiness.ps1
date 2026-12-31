@@ -68,7 +68,7 @@ function Invoke-PrRecipientReadiness {
             $pin[$key] = $v
         }
         if ($pin.machine -cne $env:COMPUTERNAME -or $pin.task_id -cnotmatch $uuid -or
-            $pin.project_id -cnotmatch $uuid -or $pin.workspace -notmatch '^[a-z]:\\' -or
+            !(Test-PrDesktopProjectPin $pin) -or $pin.workspace -notmatch '^[a-z]:\\' -or
             [IO.Path]::GetFullPath($pin.workspace) -cne $pin.workspace) { return Result 'InvalidDestination' }
         if (!$Observe) { return Result 'ObserverUnavailable' }
         if ($PSBoundParameters.ContainsKey('SessionId') -and [string]::IsNullOrWhiteSpace($SessionId)) {

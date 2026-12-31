@@ -4,7 +4,7 @@ $tools = Split-Path -Parent $PSScriptRoot
 . "$tools\low-token\Common.ps1"
 Import-Module "$tools\ProjectRoomDeferrals.psm1" -Scope Local
 . "$tools\RecipientPickup.ps1"
-foreach ($part in 'MessageSelection','WorkerPickup','RecipientReadiness','RecipientObserver','DispatchReadiness') {
+foreach ($part in 'MessageSelection','WorkerPickup','DesktopProject','RecipientReadiness','RecipientObserver','DispatchReadiness') {
     . "$tools\release\$part.ps1"
 }
 # Use the same conflict check for the second pre-observation gate as the

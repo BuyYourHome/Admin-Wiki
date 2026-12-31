@@ -103,7 +103,7 @@ function Assert-PrProxyRequest([hashtable]$Proxy,[hashtable]$Request) {
             if ($fields.archived -isnot [bool] -or $fields.archived -or $fields.includedThreadIds -isnot [array] -or
                 $fields.includedThreadIds.Count -ne 1) { throw 'Scope' }
             Check-Id $fields.includedThreadIds[0]
-            Check-Id $fields.projectId
+            if (!(Test-PrDesktopProjectId $fields.projectId $fields.includedThreadIds[0])) { throw 'Project' }
         }
         'thread/read' {
             Check-Keys $fields @('threadId','includeTurns')

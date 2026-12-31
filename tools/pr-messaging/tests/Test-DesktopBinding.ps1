@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . "$root\low-token\Common.ps1"
-foreach ($file in 'MessageSelection','RecipientReadiness','RecipientObserver','DesktopMetadata','DesktopBinding','DispatchReadiness') {
+foreach ($file in 'MessageSelection','DesktopProject','RecipientReadiness','RecipientObserver','DesktopMetadata','DesktopBinding','DispatchReadiness') {
     . (Join-Path "$root\release" "$file.ps1")
 }
 
