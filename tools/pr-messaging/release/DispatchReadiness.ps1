@@ -19,15 +19,43 @@ function Get-PrDispatchReadiness {
         if ($check -cne 'Eligible') { return $check }
         if ($Tick.deferred.ContainsKey($task)) { return $Tick.deferred[$task] }
     }
+    $arguments=@{Record=$Record;Desktop=$Desktop;RemainingMilliseconds=$RemainingMilliseconds}
+    if ($BeforeSubmission) {
+        $gate=Get-PrDesktopReadiness @arguments -Opened @{} -NoActivation -ReserveMilliseconds 15000
+    } else {
+        $gate=Get-PrDesktopReadiness @arguments -Opened $Tick.opened -ReserveMilliseconds 225000
+    }
+    if ($gate.status -cne 'Ready') {
+        if (!$BeforeSubmission) { $Tick.deferred[$task] = $gate.reason }
+        return $gate.reason
+    }
+    if ($BeforeSubmission) {
+        $actual = $gate.proof
+        if ($Desktop.ContainsKey('binding')) {
+            $actual = Get-PrAttemptReadinessProof $gate.proof $Record $AttemptId $ConfigHash
+        }
+        if (![string]::Equals($ExpectedProof,$actual,[StringComparison]::Ordinal)) { return 'ReadinessProofChanged' }
+    } else {
+        $Tick.proofs[$task] = $gate.proof
+    }
+    return 'Eligible'
+}
+
+# Share the observation only. Normal dispatch and isolated validation each
+# enforce their own eligibility, hold and replay checks before reaching here.
+function Get-PrDesktopReadiness {
+    param($Record,$Desktop,[scriptblock]$RemainingMilliseconds,[hashtable]$Opened,
+        [int]$ReserveMilliseconds,[switch]$NoActivation)
     if (!$Desktop -or $Desktop.session_id -isnot [string] -or [string]::IsNullOrWhiteSpace($Desktop.session_id)) {
-        return 'ObserverUnavailable'
+        return [pscustomobject]@{status='Deferred';reason='ObserverUnavailable'}
     }
     $boundSession = $Desktop.session_id
+    $task = $Record.destination.task_id
     $pins = @($Desktop.pins | Where-Object {
         $_.machine -ceq $Record.destination.machine -and $_.project_room -ceq $Record.destination.project_room -and
         $_.task_id -ceq $task
     })
-    if ($pins.Count -ne 1) { return 'RoomIdentityUnknown' }
+    if ($pins.Count -ne 1) { return [pscustomobject]@{status='Deferred';reason='RoomIdentityUnknown'} }
     $observe = {
         param($target,$timeout)
         if (![string]::Equals($boundSession,$Desktop.session_id,[StringComparison]::Ordinal)) { throw 'SessionChanged' }
@@ -61,16 +89,10 @@ function Get-PrDispatchReadiness {
     }
     $arguments = @{
         Destination=$pins[0]; Observe=$observe; SessionId=$boundSession
-        ReserveMilliseconds=225000; RemainingMilliseconds=$RemainingMilliseconds
+        Opened=$Opened; ReserveMilliseconds=$ReserveMilliseconds; RemainingMilliseconds=$RemainingMilliseconds
+        NoActivation=$NoActivation
     }
-    if ($BeforeSubmission) {
-        # The adapter re-observes without launching. A newly busy or unloaded
-        # room after a claim must not receive a stale submission.
-        $arguments.Opened = @{}
-        $arguments.NoActivation = $true
-        $arguments.ReserveMilliseconds = 15000
-    } else {
-        $arguments.Opened = $Tick.opened
+    if (!$NoActivation) {
         if ($Desktop.ContainsKey('binding')) {
             if ($Desktop.binding.allow_open) {
                 $arguments.Open = { param($room) Open-PrPinnedRoom $Desktop.binding $room }
@@ -78,22 +100,11 @@ function Get-PrDispatchReadiness {
         } elseif ($Desktop.open) { $arguments.Open = $Desktop.open }
     }
     $gate = Invoke-PrRecipientReadiness @arguments
-    if ($gate.status -cne 'Ready') {
-        if (!$BeforeSubmission) { $Tick.deferred[$task] = $gate.reason }
-        return $gate.reason
+    if ($gate.status -ceq 'Ready' -and ($gate.proof -isnot [string] -or $gate.proof -cnotmatch '^[0-9a-f]{64}\z' -or
+        ![string]::Equals($boundSession,$Desktop.session_id,[StringComparison]::Ordinal))) {
+        return [pscustomobject]@{status='Deferred';reason='ProofUnavailable'}
     }
-    if ($gate.proof -isnot [string] -or $gate.proof -cnotmatch '^[0-9a-f]{64}\z' -or
-        ![string]::Equals($boundSession,$Desktop.session_id,[StringComparison]::Ordinal)) { return 'ProofUnavailable' }
-    if ($BeforeSubmission) {
-        $actual = $gate.proof
-        if ($Desktop.ContainsKey('binding')) {
-            $actual = Get-PrAttemptReadinessProof $gate.proof $Record $AttemptId $ConfigHash
-        }
-        if (![string]::Equals($ExpectedProof,$actual,[StringComparison]::Ordinal)) { return 'ReadinessProofChanged' }
-    } else {
-        $Tick.proofs[$task] = $gate.proof
-    }
-    return 'Eligible'
+    return $gate
 }
 
 # A missing configuration never starts a proxy or opens a room.

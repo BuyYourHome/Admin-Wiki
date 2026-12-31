@@ -11,6 +11,9 @@ function Get-StudioValidationBuild([string]$Root,$Locks) {
         'release\Invoke-StudioValidationWorker.ps1','release\RoomValidationWorker.ps1',
         'release\RoomReviewCopy.ps1','release\StudioValidationScope.ps1','release\RoomValidation.ps1',
         'release\RoomValidationAck.ps1','release\Preview-StudioUpgrade.ps1',
+        'release\DesktopHost.ps1','release\DesktopProxy.ps1','release\DesktopBinding.ps1',
+        'release\DesktopMetadata.ps1','release\RecipientObserver.ps1',
+        'release\RecipientReadiness.ps1','release\DispatchReadiness.ps1',
         'release\RoomValidationCli.ps1','low-token\installer\CliReview.ps1',
         'release\Install-StudioSideBySide.ps1','release\Set-StudioDisabledTask.ps1',
         'StudioEvidence.ps1','Message-Integrity.ps1','low-token\Common.ps1','low-token\Process.ps1'
@@ -38,7 +41,7 @@ function Assert-StudioValidationPermit($Permit,[string]$Build,[datetime]$Now) {
         throw 'Outside the approved validation window'
     }
     $expected=[ordered]@{
-        scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO'
+        scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO';desktop_transport='ObservedDefaultSocket'
         dispatcher_task_id='01a06337-1b59-7dc2-9586-6660eb7b5da7';build=$Build
         message_id='test-wve-jean-a6df0e5ef0a74e9c91047a0271519698'
         payload_hash='bf5687f7f12ee11ca0039d446c2bd530d8092c76f81f13a47658bdea754e8870'
@@ -52,8 +55,40 @@ function Assert-StudioValidationPermit($Permit,[string]$Build,[datetime]$Now) {
         $Permit.reference -isnot [string] -or !$Permit.reference.Trim() -or
         $Permit.approved -isnot [bool] -or !$Permit.approved -or
         $Permit.business_action_authorized -isnot [bool] -or $Permit.business_action_authorized -or
-        @($Permit.PSObject.Properties).Count -ne ($expected.Count+10)) { throw 'Incomplete validation authorization' }
+        $Permit.project_id -isnot [string] -or $Permit.project_id -ceq [guid]::Empty.ToString() -or
+        $Permit.project_id -cnotmatch '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\z' -or
+        @($Permit.PSObject.Properties).Count -ne ($expected.Count+11)) { throw 'Incomplete validation authorization' }
     Assert-PrValidationCliPin $Permit
+}
+
+function Connect-StudioValidationDesktop($Context,$PrivateConfig) {
+    # The independently reviewed permit pins the local project and CLI.
+    # Never derive these from the queue or reuse the installed four-pin map.
+    Assert-StudioValidationLaunch $Context $PrivateConfig
+    if ((Get-StudioValidationTime $Context.Permit) -le 225000) { throw 'InsufficientBudget' }
+    $pin=[pscustomobject]@{
+        machine='WESSTUDIO'; project_room='Jean Wright'; task_id='019e8e54-f8c3-7233-88dd-e1dffd79c9a6'
+        workspace='C:\Codex\Wiki Files'; project_id=$Context.Permit.project_id
+    }
+    $held=$Context.CliFile
+    if ($PrivateConfig.expected_machine -cne $pin.machine -or $PrivateConfig.destinations.Count -ne 1 -or
+        !(Test-LtPinnedDestination $PrivateConfig $pin) -or $Context.TaskId -cne $pin.task_id -or
+        $held -isnot [IO.FileStream] -or !$held.CanRead -or $held.Name -cne $Context.Cli.path -or
+        $held.Length -ne $Context.Permit.cli_bytes) { throw 'DesktopPinMismatch' }
+    $observerConfig=$PrivateConfig.PSObject.Copy()
+    $observerConfig | Add-Member -NotePropertyName cli_package_full_name -NotePropertyValue $Context.Cli.cli_package -Force
+    Initialize-PrHostReader
+    $verified=[pscustomobject]@{
+        file=$held;identity=[Byh.PrMessaging.DesktopHost017]::FileId($held.SafeFileHandle)
+        path=$held.Name;sha256=$Context.Cli.cli_sha256;package=$Context.Cli.cli_package
+    }
+    Connect-PrVerifiedDesktop $observerConfig $pin $verified
+}
+
+function Get-StudioValidationTime($Permit) {
+    $deadline=[datetime]::ParseExact((ConvertTo-PrValidationUtc $Permit.expires_utc),'o',
+        [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind)
+    ($deadline-[datetime]::UtcNow).TotalMilliseconds
 }
 
 function Assert-StudioValidationLaunch($Context,$PrivateConfig) {
@@ -118,13 +153,38 @@ function Read-StudioValidationRecords($Config,$Plan=$null) {
     foreach ($item in $records) { $item }
 }
 
-function Submit-StudioValidation($Plan,$Config,$Record) {
-    $argsList=@('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$Config.adapter_path,
-        '-LiveConfigPath',"$($Config.state_directory)\config.json",'-MessageId',$Plan.MessageId,
-        '-ThreadId',$Record.destination.task_id,'-DispatcherTaskId',$Config.dispatcher_task_id,
-        '-PayloadHash',$Plan.ExpectedHash,'-CliPath',$Config.cli_path,'-ExpectedCliHash',$Config.cli_sha256,
-        '-AttemptId',$Plan.AttemptId,'-TimeoutSeconds','10')
-    Invoke-LtProcess $Config.powershell_path $argsList 20
+function Read-StudioValidationClaim($Plan,$Config) {
+    if ((Get-FileHash -LiteralPath $Config.manager_path).Hash -ine $Config.manager_sha256) { throw 'ManagerReleaseMismatch' }
+    & $Config.manager_path -Action Get -MessageId $Plan.MessageId -QueuePath $Config.queue_path | ConvertFrom-Json -ErrorAction Stop
+}
+
+function Submit-StudioValidation($Context,$Plan,$Config,$Record,$Desktop,$Arguments) {
+    # The installed 0.4.13 adapter cannot select the observed endpoint.
+    # Keep the single-use marker and final checks inside the isolated worker.
+    Assert-StudioValidationLaunch $Context $Config
+    $binding=$Desktop.binding
+    if (!$binding -or $binding.allow_open -isnot [bool] -or $binding.allow_open -or $binding.closed -or $binding.opened -or
+        $binding.endpoint.session_id -cne $Desktop.session_id -or $binding.target.task_id -cne $Context.TaskId -or
+        $binding.target.project_id -cne $Context.Permit.project_id -or $binding.target.workspace -cne 'C:\Codex\Wiki Files' -or
+        $binding.target.machine -cne 'WESSTUDIO' -or $binding.target.project_room -cne 'Jean Wright' -or
+        $Context.TaskId -cne $Record.destination.task_id -or !(Test-LtPinnedDestination $Config $Record.destination) -or
+        $Plan.MessageId -cne $Context.Permit.message_id -or $Record.message_id -cne $Plan.MessageId -or
+        $Record.dispatch_id -cne $Plan.MessageId -or $Record.state -cne 'Delivery Attempted' -or
+        $Record.receipt -or $Record.result -or $Record.administrative_closure -or $Record.attempts.Count -ne 1 -or
+        $Record.attempts[0].outcome -cne 'Pending' -or (Get-LtPayloadHash $Record) -cne $Context.Permit.payload_hash -or
+        $Record.payload_hash -cne $Context.Permit.payload_hash -or $Plan.AttemptId -cne $Record.attempts[0].attempt_id -or
+        $Plan.RecipientProof -cnotmatch '^[a-f0-9]{64}\z' -or $Config.state_directory -cne $Context.Directory -or
+        (Get-LtVersion $Arguments) -cne (Get-LtVersion @(Get-PrValidationArguments $Record))) {
+        throw 'Unverified validation submission'
+    }
+    Assert-PrDesktopConnection $binding
+    Assert-StudioValidationPermit $Context.Permit $Context.Build ([datetime]::UtcNow)
+    if ((Get-StudioValidationTime $Context.Permit) -le 10000) { throw 'InsufficientBudget' }
+    New-PrValidationMarker $Plan $Config $Record $Arguments
+    $started=[DateTime]::UtcNow.ToString('o')
+    $response=Invoke-LtProcess $Config.cli_path $Arguments 10
+    $response | Add-Member -NotePropertyName started_at_utc -NotePropertyValue $started
+    $response
 }
 
 function Read-StudioValidationInventory($Context) {
@@ -209,6 +269,9 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
         . "$root\release\RoomReviewCopy.ps1"
         . "$root\release\StudioValidationScope.ps1"
         . "$root\release\RoomValidationAck.ps1"
+        foreach ($part in 'DesktopHost','DesktopProxy','DesktopBinding','DesktopMetadata','RecipientObserver','RecipientReadiness','DispatchReadiness') {
+            . "$root\release\$part.ps1"
+        }
         . "$root\release\RoomValidationCli.ps1"
         . "$root\release\RoomValidationWorker.ps1"
         . "$root\release\Preview-StudioUpgrade.ps1"
@@ -241,6 +304,7 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
             (Get-FileHash -LiteralPath $candidate).Hash -cne $permit.manifest_sha256 -or
             [IO.FileInfo]::new($candidate).Length -ne 1621) { throw 'Release or candidate mismatch' }
         $cfg=Read-LtJson "$release\low-token\config.json"
+        Open-PrStudioFile $cfg.manager_path $locks
         # Verify the immutable installed baseline separately from the private adapter.
         if ($cfg.cli_sha256 -cne $pins.cli -or
             $cfg.cli_path -cne 'C:\Program Files\WindowsApps\OpenAI.Codex_26.1218.6710.0_x64__2p2nqsd0c76g0\app\resources\codex.exe') {
@@ -249,6 +313,7 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
         $registered=Get-PrValidationCliRegistration
         if ($registered.App.PackageFullName -cne $permit.cli_package) { throw 'Validation Store package drift' }
         Open-PrStudioFile $registered.Path $locks
+        $cliFile=$locks.Handles[$locks.Handles.Count-1]
         $cli=Get-PrValidationCliEvidence
         Assert-PrValidationCliMatch $permit $cli
         if ($registered.Path -cne $cli.path) { throw 'Validation CLI changed before lock' }
@@ -258,9 +323,11 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
             Config=$cfg;Pins=$pins;Permit=$permit;Build=$Build;Folder=$scheduler.GetFolder('\');Review=$null;Locks=$locks
             TaskId='019e8e54-f8c3-7233-88dd-e1dffd79c9a6';CandidatePath=$candidate;Directory=$dir
             MessageId=$permit.message_id;PayloadHash=$permit.payload_hash;ExpectedVersion=$permit.expected_version
-            Client=$null;ManifestCount=0;Cli=$cli
+            Client=$null;ManifestCount=0;Cli=$cli;CliFile=$cliFile
         }
         $operations=@{
+            RemainingMilliseconds={ Get-StudioValidationTime $context.Permit }
+            ConnectDesktop={ param($privateConfig) Connect-StudioValidationDesktop $context $privateConfig }
             SelectScope={
                 param($snapshot)
                 $privateInput=Copy-PrValidationCliConfig $context.Config $context.Permit $context.Cli
@@ -273,10 +340,10 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
                 Assert-StudioValidationLaunch $context $privateConfig
                 Read-StudioValidationRecords $privateConfig $plan
             }
+            ReadClaim={ param($plan,$privateConfig) Read-StudioValidationClaim $plan $privateConfig }
             Submit={
-                param($plan,$privateConfig,$row)
-                Assert-StudioValidationLaunch $context $privateConfig
-                Submit-StudioValidation $plan $privateConfig $row
+                param($plan,$privateConfig,$row,$link,$arguments)
+                Submit-StudioValidation $context $plan $privateConfig $row $link $arguments
             }
         }
         Invoke-PrIsolatedValidation -Run $context @operations

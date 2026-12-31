@@ -80,6 +80,13 @@ function Connect-PrRecipientDesktop($Config,$Target,$CliProof,[switch]$AllowActi
         $Config.cli_sha256 -ine '682A6CDCB52E465A186EC5F075D12A38D1CF49A9B220BB2303303E922FDC5F4E') {
         throw 'DesktopVersionMismatch'
     }
+    Connect-PrVerifiedDesktop $Config $pin $CliProof -AllowActivation:$AllowActivation
+}
+
+# Callers must first verify the route and exact package against their own
+# approved pins. Shared session verification never grants a destination.
+function Connect-PrVerifiedDesktop($Config,$Pin,$CliProof,[switch]$AllowActivation) {
+    $ErrorActionPreference='Stop'
     $endpoint=Get-PrDesktopHost $Config
     $binding=@{endpoint=$endpoint; target=$pin; proxy=$null; closed=$false; opened=$false; allow_open=[bool]$AllowActivation}
     $failure='DesktopHostUnverified'

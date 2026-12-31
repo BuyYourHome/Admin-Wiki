@@ -1,6 +1,6 @@
 # Single-record worker. This library has no scheduler, retry, recovery or normal
-# tick entry point. The machine binding owns all locks and the four operations.
-# Load Common, RoomReviewCopy, RoomValidation and RoomValidationAck first.
+# tick entry point. The machine binding owns all locks and the Desktop channel.
+# Load the review, validation and shared Desktop readiness libraries first.
 
 function Write-PrValidationFile([string]$Path,[byte[]]$Bytes) {
     $stream=[IO.File]::Open($Path,'CreateNew','Write','None')
@@ -58,6 +58,53 @@ function Assert-PrValidationPrivateState($Run,$Plan,$Config) {
         (Test-Path -LiteralPath "$dir\last-cli-result.json")) { throw 'Private validation state changed' }
 }
 
+function New-PrValidationDeferral([string]$Reason) {
+    [pscustomobject]@{status='Deferred';reason=$Reason;claimed=$false;submitted=$false;delivery_verified=$false;service_restored=$false}
+}
+
+function New-PrValidationMarker($Plan,$Config,$Record,$Arguments) {
+    if ($Plan.MessageId -cne $Record.message_id -or $Plan.ExpectedHash -cne $Record.payload_hash -or
+        $Plan.AttemptId -cne $Record.attempts[0].attempt_id -or $Plan.RecipientProof -cnotmatch '^[a-f0-9]{64}\z') {
+        throw 'Marker does not match the observed attempt'
+    }
+    $marker=Get-LtSubmissionMarkerPath $Config.state_directory $Plan.MessageId $Plan.AttemptId
+    # CreateNew is the final duplicate barrier. A lost result never removes it.
+    Save-PrValidationArtifact $marker ([ordered]@{
+        message_id=$Plan.MessageId;attempt_id=$Plan.AttemptId;created_at_utc=[DateTime]::UtcNow.ToString('o')
+        executable=$Config.cli_path;arguments=$Arguments;recipient_proof=$Plan.RecipientProof
+    })
+}
+
+function Get-PrValidationReadiness($Record,$Plan,$Desktop,[scriptblock]$RemainingMilliseconds,[string]$Stage) {
+    # A validation permit allows one notification, never a room opening.
+    # No saved status, heartbeat, thread ID or CLI acknowledgment proves idle.
+    $reason='ObserverUnavailable'
+    if ($Desktop -is [hashtable] -and $Desktop.metadata_contract -is [string] -and $Desktop.metadata_contract -ceq 'PrDesktop/v1' -and
+        $Desktop.session_id -is [string] -and $Desktop.session_id -cmatch '^[a-f0-9]{64}\z' -and $RemainingMilliseconds) {
+        $reserve=if ($Stage -ceq 'submission') { 20000 } else { 225000 }
+        $gateArgs=@{Record=$Record;Desktop=$Desktop;RemainingMilliseconds=$RemainingMilliseconds
+            Opened=@{};NoActivation=$true;ReserveMilliseconds=$reserve}
+        $check=Get-PrDesktopReadiness @gateArgs
+        $reason=$check.reason
+        if ($check.status -ceq 'Ready' -and $reason -ceq 'VerifiedIdle' -and $check.opened -is [bool] -and !$check.opened) {
+            if ($Desktop.ContainsKey('binding')) {
+                try { Assert-PrDesktopConnection $Desktop.binding }
+                catch {
+                    if ($Stage -ceq 'initial') { return New-PrValidationDeferral 'DesktopHostChanged' }
+                    throw "Validation readiness before $($Stage): DesktopHostChanged"
+                }
+            }
+            $proof=Get-PrAttemptReadinessProof $check.proof $Record $Plan.AttemptId $Plan.ExpectedConfigHash
+            if ($Stage -ceq 'initial' -or $proof -ceq $Plan.RecipientProof) {
+                return [pscustomobject]@{status='Ready';proof=$proof}
+            }
+            $reason='ReadinessProofChanged'
+        }
+    }
+    if ($Stage -ne 'initial') { throw "Validation readiness before $($Stage): $reason" }
+    New-PrValidationDeferral $reason
+}
+
 function Invoke-PrIsolatedValidation {
     [CmdletBinding()]
     param(
@@ -65,13 +112,17 @@ function Invoke-PrIsolatedValidation {
         [Parameter(Mandatory)][scriptblock]$SelectScope,
         [Parameter(Mandatory)][scriptblock]$ReadInventory,
         [Parameter(Mandatory)][scriptblock]$Claim,
+        [Parameter(Mandatory)][scriptblock]$ReadClaim,
         [Parameter(Mandatory)][scriptblock]$Submit,
-        [Parameter(Mandatory)][scriptblock]$VerifyBinding
+        [Parameter(Mandatory)][scriptblock]$VerifyBinding,
+        [scriptblock]$ConnectDesktop,
+        [scriptblock]$RemainingMilliseconds
     )
     $ErrorActionPreference='Stop'
     $dir=$Run.Directory
     $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $handles=[Collections.Generic.List[IO.FileStream]]::new()
+    $desktop=$null
     $id=$Run.MessageId
     Assert-LtId $id
     $digest=Get-LtSha256 $id
@@ -100,6 +151,22 @@ function Invoke-PrIsolatedValidation {
         $config.PSObject.Properties.Remove('package_sha256')
         $config.destinations=@($config.destinations | Where-Object task_id -CEQ $record.destination.task_id)
         if ($config.destinations.Count -ne 1) { throw 'Conflicting adapter pins' }
+        if (!$ConnectDesktop -or !$RemainingMilliseconds) { return New-PrValidationDeferral 'ObserverUnavailable' }
+        try { $desktop=& $ConnectDesktop $config }
+        catch {
+            # Never expose endpoint paths, tool output or room data.
+            $reason=$_.Exception.Message
+            if ($reason -cnotin 'DesktopPinMismatch','DesktopControlUnavailable','DesktopHostUnverified',
+                'DesktopProxyUnavailable','DesktopHandshakeFailed','DesktopServerMismatch','DesktopHostChanged','InsufficientBudget') {
+                $reason='ObserverUnavailable'
+            }
+            return New-PrValidationDeferral $reason
+        }
+        $initial=Get-PrValidationReadiness $record $plan $desktop $RemainingMilliseconds 'initial'
+        if ($initial.status -cne 'Ready') { return $initial }
+        # Store only the attempt-bound digest. The locked guard is itself
+        # fingerprinted in proof.json and cannot authorize a subsequent run.
+        $plan | Add-Member -NotePropertyName RecipientProof -NotePropertyValue $initial.proof
         $config.state_directory=$dir
         $config.manifest_directory="$dir\manifests"
         $run.Client=$before.Client
@@ -130,6 +197,7 @@ function Invoke-PrIsolatedValidation {
         Write-LtJson "$dir\journal.json" $journal
         $null=& $VerifyBinding
         Assert-PrValidationPrivateState $Run $plan $config
+        $null=Get-PrValidationReadiness $record $plan $Desktop $RemainingMilliseconds 'claim'
         # A denial, a timeout and a lost reply all consume the same guard.
         $answer=& $Claim $plan $config
         if ($answer.claimed -isnot [bool] -or !$answer.claimed) { throw 'Fresh validation claim not confirmed' }
@@ -146,10 +214,18 @@ function Invoke-PrIsolatedValidation {
         Write-LtJson "$dir\journal.json" $journal
         $null=& $VerifyBinding
         Assert-PrValidationPrivateState $Run $plan $config
+        $latest=& $ReadClaim $plan $config
+        if ($latest -isnot [pscustomobject] -or (Get-LtVersion $latest) -cne (Get-LtVersion $answer.record)) {
+            throw 'Validation claim changed before submission'
+        }
+        $null=Get-PrValidationReadiness $answer.record $plan $Desktop $RemainingMilliseconds 'submission'
+        $marker=Get-LtSubmissionMarkerPath $dir $id $attempt
+        $result="$dir\last-cli-result.json"
+        $argv=@(Get-PrValidationArguments $answer.record)
         $entry.phase='submission_started'
         $entry.submission_started_at_utc=[DateTime]::UtcNow.ToString('o')
         Write-LtJson "$dir\journal.json" $journal
-        $response=& $Submit $plan $config $answer.record
+        $response=& $Submit $plan $config $answer.record $desktop $argv
         $entry.submission_completed_at_utc=[DateTime]::UtcNow.ToString('o')
         $entry.phase='submitted'
         $entry.outcome='SubmissionUncertain'
@@ -157,8 +233,19 @@ function Invoke-PrIsolatedValidation {
             queue_acknowledged=$false;queue_message_id=$null;accepted=$false
             stdout_sha256=Get-LtSha256 $response.stdout;stderr_sha256=Get-LtSha256 $response.stderr}
         Write-LtJson "$dir\journal.json" $journal
-        $marker=Get-LtSubmissionMarkerPath $dir $id $attempt
-        $result="$dir\last-cli-result.json"
+        $queued=$null
+        if ($response.timed_out -is [bool] -and !$response.timed_out -and $response.exit_code -is [int] -and
+            $response.exit_code -eq 0 -and $response.stdout -is [string] -and
+            $response.stdout.Trim() -cmatch ('^Queued message ([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}) for thread '+[regex]::Escape($entry.destination_task_id)+'\.\z')) {
+            $queued=$Matches[1]
+        }
+        Save-PrValidationArtifact $result ([ordered]@{
+            started_at_utc=$response.started_at_utc;completed_at_utc=$entry.submission_completed_at_utc
+            message_id=$id;thread_id=$entry.destination_task_id;attempt_id=$attempt;queue_message_id=$queued
+            submitted=($null -ne $queued);accepted=$false;timed_out=$response.timed_out;exit_code=$response.exit_code
+            stdout=$response.stdout;stderr=$response.stderr
+            reason=if ($queued) { 'QueuedAwaitingReceipt' } else { 'SubmissionUncertain' }
+        })
         if ([IO.Directory]::GetFileSystemEntries("$dir\submissions").Length -ne 1) { throw 'Expected one submission marker' }
         foreach ($path in $marker,$result,"$dir\claim.json") {
             Assert-PrReviewAccess $path $sid $false
@@ -167,7 +254,7 @@ function Invoke-PrIsolatedValidation {
         if ((Get-FileHash -LiteralPath "$dir\claim.json").Hash -ine (Get-LtSha256 (ConvertTo-Json -InputObject $answer -Depth 32 -Compress))) {
             throw 'Saved claim mismatch'
         }
-        $queue=Assert-PrValidationAck $response $answer.record $attempt (Read-LtJson $marker) (Read-LtJson $result) $config
+        $queue=Assert-PrValidationAck $response $answer.record $attempt (Read-LtJson $marker) (Read-LtJson $result) $config -RecipientProof $plan.RecipientProof
         $entry.outcome='QueuedAwaitingReceipt'
         $entry.submission_evidence.queue_acknowledged=$true
         $entry.submission_evidence.queue_message_id=$queue
@@ -195,5 +282,8 @@ function Invoke-PrIsolatedValidation {
         [pscustomobject]@{status=$entry.outcome;message_id=$id;attempt_id=$attempt;queue_message_id=$queue
             worker_evidence="$dir\proof.json";proof_sha256=(Get-FileHash -LiteralPath "$dir\proof.json").Hash
             delivery_verified=$false;service_restored=$false}
-    } finally { foreach ($handle in $handles) { $handle.Dispose() } }
+    } finally {
+        try { if ($desktop -is [hashtable]) { Close-PrBoundDesktop $desktop } }
+        finally { foreach ($handle in $handles) { $handle.Dispose() } }
+    }
 }

@@ -71,4 +71,25 @@ foreach ($key in $cases.Keys) {
     try { $null=Assert-PrValidationAck @f } catch { continue }
     throw "Expected rejection of $key"
 }
-"PASS one exact queue acknowledgment and $($cases.Count) rejected cases. No submission."
+$boundCases=[ordered]@{
+    stale_proof={ $f.Marker.recipient_proof='a'*64 }
+    legacy_route={ $f.Marker.arguments=$f.Marker.arguments[0..4] }
+    changed_endpoint={ $f.Marker.arguments[6]='other' }
+    wrong_thread={ $f.Result.thread_id=$f.Result.queue_message_id }
+    wrong_queue={ $f.Result.queue_message_id=$f.Result.thread_id }
+    changed_reply={ $f.Response.stdout+='other' }
+}
+foreach ($key in @('ok')+@($boundCases.Keys)) {
+    $f=New-ValidationAckFixture
+    $f.RecipientProof='d'*64
+    $f.Marker | Add-Member recipient_proof $f.RecipientProof
+    $f.Marker.arguments+=@('--remote','unix://')
+    $f.Response.stdout=$f.Result.stdout
+    if ($key -ne 'ok') { & $boundCases[$key] }
+    try { $accepted=Assert-PrValidationAck @f } catch {
+        if ($key -eq 'ok') { throw }
+        continue
+    }
+    if ($key -ne 'ok' -or $accepted -cne $f.Result.queue_message_id) { throw "Unexpected Desktop acknowledgment for $key" }
+}
+"PASS legacy and observed Desktop acknowledgments and $($cases.Count+$boundCases.Count) rejected cases. No submission."

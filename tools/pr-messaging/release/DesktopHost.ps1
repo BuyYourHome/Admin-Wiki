@@ -76,22 +76,24 @@ namespace Byh.PrMessaging {
             }
         } finally { LocalFree(p); }
     }
+    public static string FileId(SafeFileHandle file) {
+        byte[] id=new byte[24];
+        if (!GetFileInformationByHandleEx(file,18,id,24)) throw new Win32Exception();
+        for(int i=8;i<24;i++) if(id[i]!=0) return BitConverter.ToString(id);
+        throw new InvalidOperationException();
+    }
     public static string PathId(string path,bool socket,string sid) {
         // FILE_FLAG_OPEN_REPARSE_POINT and FILE_FLAG_BACKUP_SEMANTICS.
         // Metadata only. Never open the endpoint as a stream or follow a link.
         using(var file=CreateFile(path,0x20080,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero)) {
             if (file.IsInvalid) throw new Win32Exception();
-            byte[] tag=new byte[8],id=new byte[24];
-            if (!GetFileInformationByHandleEx(file,9,tag,8) ||
-                !GetFileInformationByHandleEx(file,18,id,24)) throw new Win32Exception();
+            byte[] tag=new byte[8];
+            if (!GetFileInformationByHandleEx(file,9,tag,8)) throw new Win32Exception();
             uint mask=BitConverter.ToUInt32(tag,0)&0x410;
             if (socket ? mask!=0x400 || BitConverter.ToUInt32(tag,4)!=0x80000023U : mask!=0x10)
                 throw new InvalidOperationException();
-            bool any=false;
-            for(int i=8;i<24;i++) any |= id[i]!=0;
-            if (!any) throw new InvalidOperationException();
             CheckAcl(file,sid);
-            return BitConverter.ToString(id);
+            return FileId(file);
         }
     }
  }
@@ -222,7 +224,7 @@ function Get-PrDesktopHost($Config) {
             $parentStart -ge $serverStart -or [Math]::Abs($serverStart - $row.CreationDate.ToUniversalTime().Ticks) -gt 9 -or
             [Byh.PrMessaging.DesktopHost017]::Package($parentHandle) -cne $Config.cli_package_full_name) { throw 'Process' }
         $cli = [IO.File]::Open($Config.cli_path,'Open','Read','Read')
-        try { $cliIdentity = Get-LtFileIdentity $cli } finally { $cli.Dispose() }
+        try { $cliIdentity = [Byh.PrMessaging.DesktopHost017]::FileId($cli.SafeFileHandle) } finally { $cli.Dispose() }
         $e = [pscustomobject]@{
             machine=$Config.expected_machine; sid=$Config.expected_sid; interactive_session=$session
             package=$Config.cli_package_full_name; cli_path=$Config.cli_path

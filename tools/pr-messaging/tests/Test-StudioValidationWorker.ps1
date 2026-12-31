@@ -4,6 +4,8 @@ $ErrorActionPreference='Stop'
 $tools=[IO.Path]::GetFullPath("$PSScriptRoot\..")
 . "$tools\low-token\Common.ps1"
 . "$tools\release\StudioValidationScope.ps1"
+. "$tools\release\RoomValidationAck.ps1"
+. "$tools\release\DesktopHost.ps1"
 . "$tools\release\RoomValidationWorker.ps1"
 . "$tools\release\RoomValidationCli.ps1"
 . "$tools\release\Invoke-StudioValidationWorker.ps1"
@@ -24,6 +26,7 @@ $draft=& "$tools\release\Preview-StudioValidation.ps1" -IncludeDraft
 $permit=[pscustomobject]@{
     scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO'
     dispatcher_task_id='01a06337-1b59-7dc2-9586-6660eb7b5da7';build=$info.build
+    project_id='11111111-2222-4333-8444-555555555555';desktop_transport='ObservedDefaultSocket'
     message_id=$draft.validation_message_id;payload_hash=$draft.validation_payload_hash
     manifest_sha256=$draft.candidate_crlf.ToUpperInvariant()
     cli_package='OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0';cli_sha256=('E'*64);cli_signer=('A'*40);cli_bytes=4096
@@ -35,11 +38,17 @@ Assert-StudioValidationPermit $permit $info.build $now
 Confirm-StudioRejection { Assert-StudioValidationPermit $permit $info.build ($now.AddTicks(-1)) } 'window'
 Confirm-StudioRejection { Assert-StudioValidationPermit $permit $info.build ($now.AddMinutes(5)) } 'window'
 foreach ($key in 'build','message_id','manifest_sha256','dispatcher_task_id','expected_version','approved','business_action_authorized',
-        'cli_package','cli_sha256','cli_signer','cli_bytes') {
+        'cli_package','cli_sha256','cli_signer','cli_bytes','project_id','desktop_transport') {
     $wrong=$permit.PSObject.Copy()
     $wrong.$key='wrong'
     Confirm-StudioRejection { Assert-StudioValidationPermit $wrong $info.build $now } 'authorization'
 }
+$legacy=$permit.PSObject.Copy()
+$legacy.PSObject.Properties.Remove('project_id')
+Confirm-StudioRejection { Assert-StudioValidationPermit $legacy $info.build $now } 'authorization'
+$legacy=$permit.PSObject.Copy()
+$legacy.project_id=[guid]::Empty.ToString()
+Confirm-StudioRejection { Assert-StudioValidationPermit $legacy $info.build $now } 'authorization'
 $legacy=$permit.PSObject.Copy()
 foreach ($key in 'cli_package','cli_sha256','cli_signer','cli_bytes') { $legacy.PSObject.Properties.Remove($key) }
 Confirm-StudioRejection { Assert-StudioValidationPermit $legacy $info.build $now } 'authorization'
@@ -139,20 +148,67 @@ $context.Permit.expires_utc=[datetime]::UtcNow.AddMinutes(1).ToString('o')
 $script:registeredPath=$observed.path
 function Get-PrValidationCliRegistration { [pscustomobject]@{Path=$script:registeredPath} }
 Assert-StudioValidationLaunch $context $private
+Confirm-StudioRejection { Connect-StudioValidationDesktop $context $private } 'InsufficientBudget'
 Confirm-StudioRejection { Assert-StudioValidationLaunch $context $config } 'binding changed'
 $script:registeredPath='C:\fixture\changed.exe'
 Confirm-StudioRejection { Assert-StudioValidationLaunch $context $private } 'binding changed'
 $script:registeredPath=$observed.path
 $context.Permit.expires_utc=[datetime]::UtcNow.AddSeconds(-1).ToString('o')
 Confirm-StudioRejection { Assert-StudioValidationLaunch $context $private } 'window'
-$null=Submit-StudioValidation $plan $private $draft.proposed_message
-Assert-StudioArgument '-LiveConfigPath' 'fixture-private\config.json'
-Assert-StudioArgument '-ThreadId' $review.task_id
-Assert-StudioArgument '-AttemptId' $plan.AttemptId
-Assert-StudioArgument '-MessageId' $plan.MessageId
-Assert-StudioArgument '-PayloadHash' $plan.ExpectedHash
-Assert-StudioArgument '-CliPath' $observed.path
-Assert-StudioArgument '-ExpectedCliHash' $permit.cli_sha256
-Assert-StudioArgument '-TimeoutSeconds' '10'
-if ($script:calls -ne 5 -or $script:timeout -ne 20) { throw 'Unexpected calls or timeout' }
-"PASS source-only default, permit, $($set.Files.Count) manifests, full list, claim and isolated adapter arguments. Build $($info.build)"
+if ($script:calls -ne 4) { throw 'Unexpected manager calls' }
+
+# No CLI, socket or live state. Exercise the final boundary, including the
+# default endpoint, command order and an exclusive single-use test marker.
+$context.Permit.expires_utc=[datetime]::UtcNow.AddMinutes(10).ToString('o')
+$context | Add-Member TaskId $review.task_id
+$context | Add-Member Directory $private.state_directory
+$plan | Add-Member RecipientProof ('c'*64)
+$row=$draft.proposed_message.PSObject.Copy()
+$row | Add-Member state 'Delivery Attempted'
+$row | Add-Member payload_hash $permit.payload_hash
+$row | Add-Member attempts @([pscustomobject]@{attempt_id=$plan.AttemptId;outcome='Pending'})
+$private | Add-Member destinations @($row.destination)
+$fixturePin=$row.destination.PSObject.Copy()
+$fixturePin | Add-Member project_id $permit.project_id
+$fixturePin | Add-Member workspace 'C:\Codex\Wiki Files'
+$fixtureDesktop=@{session_id=('e'*64);binding=@{target=$fixturePin;allow_open=$false;opened=$false;closed=$false
+    endpoint=@{session_id=('e'*64)}}}
+$fixtureArgs=@(Get-PrValidationArguments $row)
+$script:fixtureChecks=0
+$script:fixtureMarkers=0
+function Assert-PrDesktopConnection($Binding) {
+    if ($Binding.endpoint.session_id -cne ('e'*64)) { throw 'Unexpected server' }
+    $script:fixtureChecks++
+}
+function New-PrValidationMarker($Plan,$Config,$Record,$Arguments) {
+    if ($script:fixtureMarkers) { throw 'Duplicate marker' }
+    if (!$script:fixtureChecks -or $Plan.RecipientProof -cne ('c'*64) -or
+        $Record.message_id -cne $Plan.MessageId -or $Config.cli_path -cne $observed.path) { throw 'Wrong marker' }
+    $script:fixtureMarkers++
+}
+function Invoke-LtProcess($Executable,$Arguments,$TimeoutSeconds) {
+    if ($Executable -cne $observed.path -or $TimeoutSeconds -ne 10 -or $script:fixtureMarkers -ne 1 -or
+        $Arguments.Count -ne 7 -or $Arguments[0] -cne 'queue' -or $Arguments[1] -cne '--thread' -or
+        $Arguments[2] -cne $review.task_id -or $Arguments[3] -cne '--message' -or
+        $Arguments[5] -cne '--remote' -or $Arguments[6] -cne 'unix://') { throw 'Unexpected endpoint or command' }
+    $script:calls++
+    [pscustomobject]@{timed_out=$true;exit_code=$null;stdout='';stderr='Fixture'}
+}
+$send={ Submit-StudioValidation $context $plan $private $row $fixtureDesktop $fixtureArgs }
+$row.state='Completed'
+Confirm-StudioRejection $send 'Unverified'
+$row.state='Delivery Attempted'
+$fixtureDesktop.binding.endpoint.session_id='changed'
+Confirm-StudioRejection $send 'Unverified'
+$fixtureDesktop.binding.endpoint.session_id=$fixtureDesktop.session_id
+$fixtureArgs[6]='wrong'
+Confirm-StudioRejection $send 'Unverified'
+$fixtureArgs[6]='unix://'
+$fixtureDesktop.binding.allow_open=$true
+Confirm-StudioRejection $send 'Unverified'
+$fixtureDesktop.binding.allow_open=$false
+if ($script:fixtureMarkers -or $script:fixtureChecks -or $script:calls -ne 4) { throw 'Unsafe boundary' }
+$sent=& $send
+Confirm-StudioRejection $send 'Duplicate marker'
+if ($script:calls -ne 5 -or !$sent.timed_out -or !(ConvertTo-PrValidationUtc $sent.started_at_utc)) { throw 'Unexpected submission' }
+"PASS source-only default, permit, $($set.Files.Count) manifests, full list, claim and isolated Desktop arguments. Build $($info.build)"
