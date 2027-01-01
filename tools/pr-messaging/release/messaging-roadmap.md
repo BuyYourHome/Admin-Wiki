@@ -26,10 +26,21 @@ Each machine supplies its approved identities, configuration, inventory, locks a
 
 ### Recipient check for isolated validation
 
+These checks apply to `ObservedDefaultSocket`. The December 30 Jean permit is spent. Missing observations never authorize switching transports.
+
 1. Verify the unused synthetic record, local registration, conflicts, authority and delivery history first. Use the [shared Desktop check](DispatchReadiness.ps1) with opening disabled. The machine supplies trusted project and workspace pins independently of the message. One authenticated session must show the exact unarchived task idle twice, unchanged complete history, zero active turns and a complete empty notification list. A scheduled Dispatcher turn establishes only the sender's origin.
 2. Return `Deferred` before creating the private directory if the room is unloaded, busy, already has a pending notification, or evidence or time is insufficient. No claim, retry, deep link, alternate route or new queue follows. Continue independent work under its existing rules.
 3. Bind the session, room and history to the message, dispatch ID, payload, registration digest and attempt in `guard.json`. Repeat the observations immediately before claim and after independently rechecking the claim, before submission. If either check changes, stop and preserve the guard. A confirmed claim stays claimed for reconciliation. Never reuse the directory.
 4. Verify the endpoint before writing the exclusive marker. Record the exact command and attempt digest. Require a matching CLI result and [acknowledgment](RoomValidationAck.ps1). The observer and submission use separate connections. A race is still possible. Only the recipient can write the authoritative receipt and result.
+
+### Isolated activation on WESSTUDIO
+
+The [new Jean proposal](studio-pickup.md#before-any-live-validation) is offline and unapproved. Only a fresh `SingleSyntheticWithActivation` permit can select [this path](RoomValidationActivation.ps1). It grants no production or scheduling authority.
+
+1. Require the [verified local host](LocalActivationHost.ps1), signed CLI, pinned Jean thread and project, normal profile and a locked Windows session. Reject any process, user or machine `CODEX_HOME` override, control socket or ambiguous host. Recheck before claim, submission and activation. Lock observations cannot establish continuous lock, an idle thread, an empty pending list or unattended pickup.
+2. Allow one local `queue --thread <id> --message <notice>` submission under the original claim and exclusive marker. No socket fallback. Require the exact CLI acknowledgment, queue ID, marker and saved result. Save `proof.json` before considering activation. Wait until 30 seconds after submission completes. A verified receipt ends the check without opening the thread.
+3. Only an unchanged pending claim within the warning window and under ten minutes old can proceed. [Reserve the opening](QueuedActivation.ps1) by exclusively creating and flushing `activation-<attempt_id>.json`. Recheck the owner, host, claim, lock and time budget before asking the signed app to open `codex://threads/<Jean task ID>` once. Opening may change the visible window or mark the thread read. A failed final check, crash or uncertain launch spends the reservation. Never replay the submission or opening.
+4. After a requested or uncertain opening, check only that record up to eight times with delays of 5, 5, 10, 15, 20, 20, 20 and 20 seconds. Start no read at or after 120 seconds. Stop on a receipt, changed or unreadable evidence, or insufficient time. Delivery requires the matching authoritative receipt and consistent lifecycle events. An opening request cannot establish what loaded the thread. Completion, unattended execution and service readiness require separate evidence.
 
 ## Development order
 

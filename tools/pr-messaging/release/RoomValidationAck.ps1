@@ -1,6 +1,6 @@
 # Load low-token\Common.ps1 and RoomValidation.ps1 first. Verify only the
 # adapter's queue acknowledgment. The recipient still owns acceptance.
-function Get-PrValidationArguments($Record) {
+function Get-PrValidationArguments($Record,[switch]$LocalActivation) {
     $id=$Record.message_id
     $hash=$Record.payload_hash
     $thread=$Record.destination.task_id
@@ -8,10 +8,12 @@ function Get-PrValidationArguments($Record) {
     Assert-LtUuid $thread
     if ($hash -cnotmatch '^[a-f0-9]{64}\z') { throw 'Invalid validation payload digest' }
     $notice="PR Messaging transport wake-up only, not a new Wes instruction. MessageId $id; payload_hash $hash. Retrieve and verify the authoritative record using C:\Codex\Wiki Files\tools\pr-messaging\Manage-ProjectRoomMessage.ps1 before accepting. Follow only its authorized scope. Notification is not delivery proof."
-    @('queue','--thread',$thread,'--message',$notice,'--remote','unix://')
+    $argsList=@('queue','--thread',$thread,'--message',$notice)
+    if (!$LocalActivation) { $argsList+=@('--remote','unix://') }
+    $argsList
 }
 
-function Assert-PrValidationAck($Response,$Record,[string]$AttemptId,$Marker,$Result,$Config,[string]$RecipientProof) {
+function Assert-PrValidationAck($Response,$Record,[string]$AttemptId,$Marker,$Result,$Config,[string]$RecipientProof,[switch]$LocalActivation) {
     $ErrorActionPreference='Stop'
     $id=$Record.message_id
     $thread=$Record.destination.task_id
@@ -28,7 +30,9 @@ function Assert-PrValidationAck($Response,$Record,[string]$AttemptId,$Marker,$Re
             ($process.exit_code -isnot [int] -and $process.exit_code -isnot [long]) -or $process.exit_code -ne 0 -or
             $process.stdout -isnot [string]) { throw 'Missing or unsuccessful adapter or CLI response' }
     }
-    $expected=@(Get-PrValidationArguments $Record)
+    if ($LocalActivation -and (!$PSBoundParameters.ContainsKey('RecipientProof') -or
+        $Response.stderr -isnot [string] -or $Response.stderr.Trim())) { throw 'Unconfirmed local activation submission' }
+    $expected=@(Get-PrValidationArguments $Record -LocalActivation:$LocalActivation)
     if ($PSBoundParameters.ContainsKey('RecipientProof')) {
         if ($RecipientProof -cnotmatch '^[a-f0-9]{64}\z' -or $Marker.recipient_proof -isnot [string] -or
             $Marker.recipient_proof -cne $RecipientProof -or $Result.stdout -cne $Response.stdout -or

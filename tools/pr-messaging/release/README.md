@@ -22,8 +22,8 @@ Run `node tools/pr-messaging/release/build.cjs OFFICEASSIST` or `node tools/pr-m
 | Inventory | SHA-256 |
 |---|---|
 | Selected 0.4.16 payload | `94cbf5d1aabf53b22989873326937d2646c4ff7713d087534c650a910b00a082` |
-| OFFICEASSIST 0.4.17-review (December 31 offline rebuild) | `5487d0c59e5672c956dbd4c15c493a2b2bc489872c760d80b7f93e9ead207de4` |
-| WES-VIDEOEDITOR 0.4.17-review (December 31 offline rebuild) | `84fa33dbe2510672fa3b92722119dcb29a4cb13f5c467f8922ad2f184abe64ce` |
+| OFFICEASSIST 0.4.17-review (January 1 offline rebuild) | `c89cd3eb6344c6fa26ffb865879a235c7a9ec74ea6f80cf57e90c5fd6e5fa0c5` |
+| WES-VIDEOEDITOR 0.4.17-review (January 1 offline rebuild) | `91f966e95cbb997a84012885c06c9cc118c9551d0bad0d30c50dff133ba6e076` |
 | Shared isolated manager bundle | `51badb3985ab9932ecc98806a2c2f09d2b6b2e88fc39203daa6df431341c2a3a` |
 | Owner review and measurement tools | `0d6e5bc779a4d954a15d6849606d3f2d577677b0b401766daecb9bcd2db566ef` |
 
@@ -62,6 +62,8 @@ The review report includes a separate, unselected `local_queue_preview` configur
 4. Persist one exclusive `activation-<attempt>.json` reservation outside the submission markers before asking Windows to open the existing thread. Recheck the locked session and host immediately before the call. A crash or uncertain launch consumes the reservation. Never resend. An opening may mark a chat read or run pending work. Neither the lock sample nor the final read is atomic with launch. Only the recipient's durable receipt proves delivery.
 
 This path adds no polling schedule or second message queue. A session that stays unlocked or changes can leave a confirmed submission awaiting review. Real unattended activation, routing to the intended runtime and foreground behavior remain unverified.
+
+The [WESSTUDIO validation proposal](studio-pickup.md) shares the same final acknowledgment, one-use reservation and locked-session opening checks. The isolated worker requires its own permit for a new synthetic status message. Its receipt checks read just that record. The two review packages retain their existing destination restrictions and independent scheduling rules.
 
 ## Upgrade and recovery
 

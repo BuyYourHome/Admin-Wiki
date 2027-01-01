@@ -126,7 +126,6 @@ function Get-PrActivationProof($Config,$Record,$Verified,$Entry,$Checks) {
 
 function Invoke-PrQueuedActivation($Config,$Entry,$Checks,[scriptblock]$Remaining) {
     $verified=$null
-    $consumed=$false
     try {
         $record=$Checks.index.byId[$Entry.message_id]
         Assert-PrQueuedTarget $Config $record $Entry $Checks
@@ -142,26 +141,10 @@ function Invoke-PrQueuedActivation($Config,$Entry,$Checks,[scriptblock]$Remainin
         if ((& $Remaining) -lt 35000) { return 'InsufficientBudget' }
         # Read one original record through the verified relay, without a new inventory.
         $latest=Invoke-Manager 'Get' @{MessageId=$Entry.message_id}
-        Assert-PrCurrentAttempt $Config $record $latest $Entry.attempt_id
-        if ((Get-LtVersion $latest) -cne (Get-LtVersion $record) -or
-            !(Test-PrActivationWindow $Config $latest $Entry ([datetime]::UtcNow)) -or
-            (& $Remaining) -lt 15000) { return 'ActivationDeferred' }
-        # One durable reservation even if the host changes, the app refuses
-        # the URI, or the process crashes. Never infer delivery from launch.
-        New-LtCanarySubmissionMarker $guard ([ordered]@{
-            message_id=$Entry.message_id;attempt_id=$Entry.attempt_id;thread_id=$Entry.destination_task_id
-            queue_message_id=$Entry.submission_evidence.queue_message_id;payload_hash=$Entry.payload_hash
-            reserved_at_utc=[datetime]::UtcNow.ToString('o');local_queue_proof=$expected
-        })
-        $consumed=$true
-        if ((Get-PrActivationProof $Config $latest $verified $Entry $Checks) -cne $expected -or
-            !(Test-PrActivationWindow $Config $latest $Entry ([datetime]::UtcNow)) -or
-            (& $Remaining) -lt 8000) { return 'ActivationReservationUnused' }
-        $opened=Invoke-PrLocalThreadLink $Entry.destination_task_id
-        if ($opened -is [bool] -and $opened) { return 'ActivationRequested' }
-        return 'ActivationUnconfirmed'
+        Invoke-PrAcknowledgedActivation $Config $Entry $record $latest $expected $Remaining {
+            Get-PrActivationProof $Config $latest $verified $Entry $Checks
+        }
     } catch {
-        if ($consumed) { return 'ActivationUnconfirmed' }
         if ($_.Exception.Message -cin 'ActivationSessionNotLocked','ActivationHostChanged','LocalProfileUnverified',
             'ActivationHostUnverified','QueuedActivationExcluded','UnconfirmedSubmission','ActivationMarkerMismatch') {
             return $_.Exception.Message
@@ -170,4 +153,49 @@ function Invoke-PrQueuedActivation($Config,$Entry,$Checks,[scriptblock]$Remainin
     } finally {
         if ($verified) { $verified.file.Dispose() }
     }
+}
+
+# Both callers have verified their own marker, saved result, journal, config,
+# holds and locked host. Never accept a command, URL or path from the record.
+function Invoke-PrAcknowledgedActivation($Config,$Entry,$Record,$Latest,$Expected,[scriptblock]$Remaining,[scriptblock]$Recheck) {
+    $ErrorActionPreference='Stop'
+    $ev=$Entry.submission_evidence
+    if ($Entry.phase -cne 'submitted' -or $Entry.outcome -cne 'QueuedAwaitingReceipt' -or
+        $Entry.attempt_id -isnot [string] -or $Entry.attempt_id -cnotmatch '^lt-[0-9a-f]{32}\z' -or
+        $Entry.destination_task_id -isnot [string] -or $Entry.destination_task_id -cnotmatch '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\z' -or
+        $Entry.destination_task_id -ceq $Config.dispatcher_task_id -or
+        $Entry.destination_task_id -cne $Record.destination.task_id -or $Record.destination.machine -cne $Config.expected_machine -or
+        $Entry.message_id -cne $Record.message_id -or $Entry.dispatch_id -cne $Record.dispatch_id -or
+        $Entry.payload_hash -cne $Record.payload_hash -or $Record.attempt_count -ne 1 -or
+        $ev.queue_acknowledged -isnot [bool] -or !$ev.queue_acknowledged -or
+        $ev.queue_message_id -isnot [string] -or $ev.queue_message_id -cnotmatch '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\z' -or
+        $ev.timed_out -isnot [bool] -or $ev.timed_out -or $ev.accepted -isnot [bool] -or $ev.accepted -or
+        ($ev.exit_code -isnot [int] -and $ev.exit_code -isnot [long]) -or $ev.exit_code -ne 0 -or
+        $Expected -isnot [string] -or $Expected -cnotmatch '^[a-f0-9]{64}\z') { throw 'UnconfirmedSubmission' }
+    Assert-PrCurrentAttempt $Config $Record $Latest $Entry.attempt_id
+    if ((Get-LtVersion $Latest) -cne (Get-LtVersion $Record) -or
+        !(Test-PrActivationWindow $Config $Latest $Entry ([datetime]::UtcNow)) -or
+        (& $Remaining) -lt 15000) { return 'ActivationDeferred' }
+    $guard=Join-Path $Config.state_directory ('activation-'+$Entry.attempt_id+'.json')
+    Assert-LtUnder $guard $Config.state_directory
+    if (Test-Path -LiteralPath $guard) { return 'ActivationAlreadyReserved' }
+    # CreateNew and a durable flush precede any launch. An uncertain outcome
+    # or a failed final check consumes the reservation, including after restart.
+    New-LtCanarySubmissionMarker $guard ([ordered]@{
+        message_id=$Entry.message_id;dispatch_id=$Entry.dispatch_id;attempt_id=$Entry.attempt_id
+        thread_id=$Entry.destination_task_id;queue_message_id=$ev.queue_message_id;payload_hash=$Entry.payload_hash
+        reserved_at_utc=[datetime]::UtcNow.ToString('o');local_queue_proof=$Expected
+    })
+    $thread=$Entry.destination_task_id
+    try {
+        $actual=& $Recheck
+        if ($actual -isnot [string] -or $actual -cne $Expected -or $Entry.destination_task_id -cne $thread -or
+            !(Test-PrActivationWindow $Config $Latest $Entry ([datetime]::UtcNow)) -or
+            (& $Remaining) -lt 8000) { return 'ActivationReservationUnused' }
+    } catch { return 'ActivationReservationUnused' }
+    try {
+        $opened=Invoke-PrLocalThreadLink $thread
+        if ($opened -is [bool] -and $opened) { return 'ActivationRequested' }
+    } catch { return 'ActivationUnconfirmed' }
+    return 'ActivationUnconfirmed'
 }

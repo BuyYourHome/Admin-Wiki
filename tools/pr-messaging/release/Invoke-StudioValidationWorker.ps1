@@ -13,6 +13,8 @@ function Get-StudioValidationBuild([string]$Root,$Locks) {
         'release\RoomValidationAck.ps1','release\Preview-StudioUpgrade.ps1',
         'release\DesktopProject.ps1','release\DesktopHost.ps1','release\DesktopProxy.ps1','release\DesktopBinding.ps1',
         'release\DesktopMetadata.ps1','release\RecipientObserver.ps1',
+        'release\LocalActivationHost.ps1','release\QueuedActivation.ps1','release\RoomValidationActivation.ps1',
+        'low-token\Canary.Guards.ps1',
         'release\RecipientReadiness.ps1','release\DispatchReadiness.ps1',
         'release\RoomValidationCli.ps1','low-token\installer\CliReview.ps1',
         'release\Install-StudioSideBySide.ps1','release\Set-StudioDisabledTask.ps1',
@@ -40,6 +42,7 @@ function Assert-StudioValidationPermit($Permit,[string]$Build,[datetime]$Now) {
     if (!$starts -or !$ends -or $Now.Kind -ne 'Utc' -or $Now.ToString('o') -lt $starts -or $Now.ToString('o') -ge $ends) {
         throw 'Outside the approved validation window'
     }
+    # No automatic downgrade. The original permit cannot authorize a link.
     $expected=[ordered]@{
         scope='SingleUnattendedSynthetic';authorized_by='Wes';machine='WESSTUDIO';desktop_transport='ObservedDefaultSocket'
         project_id=(Get-PrStudioValidationPin).project_id
@@ -47,6 +50,15 @@ function Assert-StudioValidationPermit($Permit,[string]$Build,[datetime]$Now) {
         message_id='test-wve-jean-a6df0e5ef0a74e9c91047a0271519698'
         payload_hash='bf5687f7f12ee11ca0039d446c2bd530d8092c76f81f13a47658bdea754e8870'
         manifest_sha256='E55E8CDB4C6A57FBD5A02483A1250F85974CFB10CC5443E144D1B449D23242EC'
+    }
+    if ($Permit.scope -ceq 'SingleSyntheticWithActivation') {
+        $expected.scope='SingleSyntheticWithActivation'
+        $expected.desktop_transport='LockedLocalQueue'
+        $expected.message_id='test-wve-jean-0e69d17fcb2a45f18ddfe4425c6388d4'
+        $expected.payload_hash='071017a339a0b2a4dbfa0bd984ec0a49490249f0c153fb31b5d6089fc5785154'
+        $expected.manifest_sha256='1FC2B6FD62E89DA28C67358E7E3FEF0145A92486220B0EF20B45040C6F311D23'
+        $expected.activation_task_id=(Get-PrStudioValidationPin).task_id
+        $expected.activation_policy='OnceAfterAcknowledgment'
     }
     foreach ($key in $expected.Keys) {
         if (!$Permit.PSObject.Properties[$key] -or $Permit.$key -isnot [string] -or
@@ -78,6 +90,20 @@ function Connect-StudioValidationDesktop($Context,$PrivateConfig) {
     $verified=[pscustomobject]@{
         file=$held;identity=[Byh.PrMessaging.DesktopHost017]::FileId($held.SafeFileHandle)
         path=$held.Name;sha256=$Context.Cli.cli_sha256;package=$Context.Cli.cli_package
+    }
+    if ($Context.Permit.scope -ceq 'SingleSyntheticWithActivation') {
+        # The isolated verifier checks the held and fresh handles. Registration,
+        # signed hash and permit remain bound to the caller's original evidence.
+        $channel=@{target=$pin;config=$observerConfig;cli=$verified;context=$Context}
+        $channel.verify_host={
+            param($connection)
+            Get-PrActivationHost $connection.config $connection.cli -VerifyCli {
+                param($cfg,$heldProof)
+                Assert-StudioValidationLaunch $connection.context $cfg
+                return [object]::ReferenceEquals($heldProof.file,$connection.context.CliFile)
+            }
+        }
+        return $channel
     }
     Connect-PrVerifiedDesktop $observerConfig $pin $verified
 }
@@ -150,6 +176,10 @@ function Read-StudioValidationRecords($Config,$Plan=$null) {
     foreach ($item in $records) { $item }
 }
 
+function Read-StudioValidationOwner($Config) {
+    Read-LtJson (Get-LtTransportOwnerPath $Config.queue_path $Config.expected_machine)
+}
+
 function Read-StudioValidationClaim($Plan,$Config) {
     if ((Get-FileHash -LiteralPath $Config.manager_path).Hash -ine $Config.manager_sha256) { throw 'ManagerReleaseMismatch' }
     & $Config.manager_path -Action Get -MessageId $Plan.MessageId -QueuePath $Config.queue_path | ConvertFrom-Json -ErrorAction Stop
@@ -159,22 +189,40 @@ function Submit-StudioValidation($Context,$Plan,$Config,$Record,$Desktop,$Argume
     # The installed 0.4.13 adapter cannot select the observed endpoint.
     # Keep the single-use marker and final checks inside the isolated worker.
     Assert-StudioValidationLaunch $Context $Config
-    $binding=$Desktop.binding
-    if (!$binding -or $binding.allow_open -isnot [bool] -or $binding.allow_open -or $binding.closed -or $binding.opened -or
-        $binding.endpoint.session_id -cne $Desktop.session_id -or $binding.target.task_id -cne $Context.TaskId -or
-        $binding.target.project_id -cne $Context.Permit.project_id -or $binding.target.workspace -cne 'C:\Codex\Wiki Files' -or
-        $binding.target.machine -cne 'WESSTUDIO' -or $binding.target.project_room -cne 'Jean Wright' -or
-        $Context.TaskId -cne $Record.destination.task_id -or !(Test-LtPinnedDestination $Config $Record.destination) -or
+    $localActivation=$Context.Permit.scope -ceq 'SingleSyntheticWithActivation'
+    if ($Context.TaskId -cne $Record.destination.task_id -or !(Test-LtPinnedDestination $Config $Record.destination) -or
         $Plan.MessageId -cne $Context.Permit.message_id -or $Record.message_id -cne $Plan.MessageId -or
         $Record.dispatch_id -cne $Plan.MessageId -or $Record.state -cne 'Delivery Attempted' -or
         $Record.receipt -or $Record.result -or $Record.administrative_closure -or $Record.attempts.Count -ne 1 -or
         $Record.attempts[0].outcome -cne 'Pending' -or (Get-LtPayloadHash $Record) -cne $Context.Permit.payload_hash -or
         $Record.payload_hash -cne $Context.Permit.payload_hash -or $Plan.AttemptId -cne $Record.attempts[0].attempt_id -or
         $Plan.RecipientProof -cnotmatch '^[a-f0-9]{64}\z' -or $Config.state_directory -cne $Context.Directory -or
-        (Get-LtVersion $Arguments) -cne (Get-LtVersion @(Get-PrValidationArguments $Record))) {
+        (Get-LtVersion $Arguments) -cne (Get-LtVersion @(Get-PrValidationArguments $Record -LocalActivation:$localActivation))) {
         throw 'Unverified validation submission'
     }
-    Assert-PrDesktopConnection $binding
+    if ($localActivation) {
+        if (![object]::ReferenceEquals($Desktop.context,$Context) -or
+            (Get-PrValidationLocalProof $Context.Permit $Desktop $Config $Record $Plan) -cne $Plan.RecipientProof) {
+            throw 'Unverified local validation submission'
+        }
+        # Verification can take seconds. A receipt or a change of ownership
+        # during that interval invalidates the planned queue command.
+        if ((Get-StudioValidationTime $Context.Permit) -le 35000) { throw 'InsufficientBudget' }
+        $owner=Read-StudioValidationOwner $Context.Config
+        if ((Get-LtVersion $owner) -cne $Plan.OwnerVersion) { throw 'SubmissionOwnerChanged' }
+        $current=Read-StudioValidationClaim $Plan $Config
+        if ((Get-LtVersion $current) -cne (Get-LtVersion $Record)) { throw 'SubmissionClaimChanged' }
+        Assert-PrActivationSession
+    } else {
+        $binding=$Desktop.binding
+        if (!$binding -or $binding.allow_open -isnot [bool] -or $binding.allow_open -or $binding.closed -or $binding.opened -or
+            $binding.endpoint.session_id -cne $Desktop.session_id -or $binding.target.task_id -cne $Context.TaskId -or
+            $binding.target.project_id -cne $Context.Permit.project_id -or $binding.target.workspace -cne 'C:\Codex\Wiki Files' -or
+            $binding.target.machine -cne 'WESSTUDIO' -or $binding.target.project_room -cne 'Jean Wright') {
+            throw 'Unverified validation submission'
+        }
+        Assert-PrDesktopConnection $binding
+    }
     Assert-StudioValidationPermit $Context.Permit $Context.Build ([datetime]::UtcNow)
     if ((Get-StudioValidationTime $Context.Permit) -le 10000) { throw 'InsufficientBudget' }
     New-PrValidationMarker $Plan $Config $Record $Arguments
@@ -219,7 +267,7 @@ function Read-StudioValidationInventory($Context) {
     if ($last.thread_id -eq $Context.TaskId) { throw 'Prior recipient CLI result' }
     $set=Get-PrValidationManifestSet $cfg.manifest_directory 'jean-wright.json' $Context.CandidatePath -PendingHash 'E38C5891B743FF8BECC8CD2383EF3FDE6A1C8B139932D6982BA7CD0DDC19A605' -CandidateHash $Context.Permit.manifest_sha256
     $records=@(Read-StudioValidationRecords $cfg)
-    $owner=Read-LtJson (Get-LtTransportOwnerPath $cfg.queue_path $cfg.expected_machine)
+    $owner=Read-StudioValidationOwner $cfg
     [pscustomobject]@{
         Client=$client;Set=$set;Owner=$owner
         Evidence=[pscustomobject]@{
@@ -261,12 +309,13 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
     try {
         if ((Get-StudioValidationBuild $root $locks) -cne $Build) { throw 'Worker source mismatch' }
         . "$root\low-token\Common.ps1"
+        . "$root\low-token\Canary.Guards.ps1"
         . "$root\low-token\Process.ps1"
         . "$root\StudioEvidence.ps1"
         . "$root\release\RoomReviewCopy.ps1"
         . "$root\release\StudioValidationScope.ps1"
         . "$root\release\RoomValidationAck.ps1"
-        foreach ($part in 'DesktopProject','DesktopHost','DesktopProxy','DesktopBinding','DesktopMetadata','RecipientObserver','RecipientReadiness','DispatchReadiness') {
+        foreach ($part in 'DesktopProject','DesktopHost','DesktopProxy','DesktopBinding','DesktopMetadata','RecipientObserver','RecipientReadiness','DispatchReadiness','LocalActivationHost','QueuedActivation','RoomValidationActivation') {
             . "$root\release\$part.ps1"
         }
         . "$root\release\RoomValidationCli.ps1"
@@ -284,6 +333,13 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
         $state="$base\low-token\production"
         $release="$base\low-token\releases\0.4.13"
         $candidate="$local\BYH-JeanReview-a6df0e5ef0a74e9c91047a0271519698\jean-wright.json"
+        if ($permit.scope -ceq 'SingleSyntheticWithActivation') {
+            $candidate="$local\BYH-RoomReview-$($permit.manifest_sha256.ToLowerInvariant())\manifest.json"
+            Assert-PrReviewAccess ([IO.Path]::GetDirectoryName($candidate)) $sid $true
+            Assert-PrReviewAccess $candidate $sid $false
+        } else {
+            throw 'Historical Jean validation spent. Preserve the original submission.'
+        }
         $dir="$local\BYH-RoomValidation-$(Get-LtSha256 $permit.message_id)"
         if (Test-Path -LiteralPath $dir) { throw 'Prior validation state. Reconcile before any further action' }
         foreach ($item in Get-ChildItem -LiteralPath "$base\low-token\releases" -Filter '*.upgrade.lock' -Force) {
@@ -338,6 +394,7 @@ function Invoke-StudioValidationWorker([string]$Build,[string]$AuthorizationHash
                 Read-StudioValidationRecords $privateConfig $plan
             }
             ReadClaim={ param($plan,$privateConfig) Read-StudioValidationClaim $plan $privateConfig }
+            ReadOwner={ Read-StudioValidationOwner $context.Config }
             Submit={
                 param($plan,$privateConfig,$row,$link,$arguments)
                 Submit-StudioValidation $context $plan $privateConfig $row $link $arguments

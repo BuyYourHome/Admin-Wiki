@@ -1,6 +1,6 @@
 # Offline review only. No manager invocation, reservation, manifest write or worker action.
 [CmdletBinding()]
-param([switch]$IncludeDraft)
+param([switch]$IncludeDraft,[switch]$ActivationDraft)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\low-token\Common.ps1"
@@ -15,7 +15,9 @@ if ($base -cne '49f938ece08904307d9d08e2c3751a0a0b2e254e614b476fd28bb6d3a4d0d19a
 
 # This describes the proposed message after separate authorization. The ID
 # is also in the payload because the manager excludes routing IDs from its hash.
-$id = 'test-wve-jean-a6df0e5ef0a74e9c91047a0271519698'
+# The original preview is retained for historical comparison only.
+$id = if ($ActivationDraft) { 'test-wve-jean-0e69d17fcb2a45f18ddfe4425c6388d4' }
+    else { 'test-wve-jean-a6df0e5ef0a74e9c91047a0271519698' }
 $manifest = $source | ConvertFrom-Json
 $proposal = [pscustomobject][ordered]@{
     message_id = $id

@@ -99,6 +99,12 @@ Jean may continue working during this isolated review copy. Leave her chat alone
 >
 > Close the file, independently read it back and verify its length, hash and JSON. Require `dispatchable=false`, dispatcher `01a06337-1b59-7dc2-9586-6660eb7b5da7`, notification count zero and null automation ID, manual intervention and lifecycle completion. Verify unchanged original, clean checkout and disabled task with zero instances. Report the copy path, both hashes and checks to Wes. No installation, publication, enrollment, pin change, manager or CLI call, task change, notification or work on Development & QA or Smart House.
 
+### December 30, 2026 validation
+
+Jean's initiating `userMessage` matched the original synthetic notification. Jean accepted it at 9:59:58 PM EST after a delay. The match identifies the message that began the turn. What loaded the thread and whether anyone intervened remain unknown. The evidence cannot certify unattended pickup.
+
+**The single attempt is spent.** Preserve the original guard, marker, result, proof, review copy and central record. Reconcile only that attempt. Never resubmit it, open the thread for it or reuse its permit.
+
 ### Desktop observation on December 31, 2026
 
 At 5:01:57 PM EST, WESSTUDIO reported one Desktop server candidate with no explicit listener, no matching listener and no default control socket. The CLI matched package `26.1218.14179.0`. No proxy opened. The inspector made zero pending reads, so the pending count remains unknown. The Windows task was disabled with zero instances and the legacy heartbeat was paused.
@@ -109,7 +115,15 @@ Project identity alone cannot establish a connection to the running Desktop sess
 
 ### Before any live validation
 
-**The December 30 Jean validation has spent its single attempt.** Preserve the original guard, marker, result, proof and central record. Reconcile that same attempt without a second submission. The source changes below apply only to a future separately authorized, unused validation. The current message and review copy cannot be used for another run. Keep Jean non-dispatchable.
+**Offline development only.** No new record, review copy, permit, submission, activation or operational change is authorized. Jean remains pending and non-dispatchable. The [preview](Preview-StudioValidation.ps1) defaults to the spent December 30 draft. The worker rejects that historical route. Use `-ActivationDraft` for the separate, unreserved proposal and add `-IncludeDraft` to inspect the proposed content offline.
+
+| Proposed WESSTUDIO validation | Exact value |
+| --- | --- |
+| Message and dispatch ID | `test-wve-jean-0e69d17fcb2a45f18ddfe4425c6388d4` |
+| Payload SHA-256 | `071017a339a0b2a4dbfa0bd984ec0a49490249f0c153fb31b5d6089fc5785154` |
+| Candidate SHA-256, 1,621 bytes with CRLF | `1FC2B6FD62E89DA28C67358E7E3FEF0145A92486220B0EF20B45040C6F311D23` |
+
+After separate approval, Create PR would use the [protected copy procedure](RoomReviewCopy.ps1) at `%LOCALAPPDATA%\BYH-RoomReview-<lowercase candidate SHA-256>\manifest.json`. Keep the original review folder intact.
 
 The [installer](Install-StudioSideBySide.ps1) pins the pending manifest. The [worker](../low-token/Invoke-LowTokenWorker.ps1) processes both open journal entries and unjournaled attempts before filtering candidates. A private journal by itself still allows the second loop to act on unrelated attempts. Keep the candidate separate. Do not change the transport owner or run a filtered tick to work around this.
 
@@ -135,12 +149,12 @@ If the central read is denied, report the denial and leave the record alone. Sta
 
 ### Single unattended return check
 
-Follow the [shared recipient check](messaging-roadmap.md#recipient-check-for-isolated-validation). The new permit requires the independently verified WESSTUDIO Wiki Files `project_id` and `desktop_transport` set to `ObservedDefaultSocket`. Verify support for the existing Desktop-owned listener, metadata and pending list on the approved build before commissioning a run. Authorization must cover one read-only proxy on that default socket and at most one `queue --thread <value> --message <value> --remote unix://` submission. The isolated worker has no room-opening permission. It never starts a server or uses the installed 0.4.13 adapter's unobserved queue route. Allow for scheduling, inventory and observation time in addition to the 225 seconds the worker reserves before claim.
+Only a new, explicit `SingleSyntheticWithActivation` permit could authorize the [isolated locked-session procedure](messaging-roadmap.md#isolated-activation-on-wesstudio). Require `desktop_transport=LockedLocalQueue`, `activation_policy=OnceAfterAcknowledgment`, Jean's `activation_task_id=019e8e54-f8c3-7233-88dd-e1dffd79c9a6` and the independently verified Wiki Files `project_id` above. Authorization must cover one local queue submission and at most one request to open that exact thread. Missing socket evidence never selects this route. Allow more than 300 seconds remaining at both the initial and pre-claim checks and more than 105 seconds at the submission check.
 
 1. Establish how the existing WESSTUDIO Dispatcher chat will run unattended and how that origin will be independently confirmed. The worker checks the real thread, profile and 64-bit Windows PowerShell 5.1 context. A thread ID alone cannot establish unattended execution. A standalone Windows task lacks the required chat context. Do not manufacture that context or use a manual launch to certify readiness.
-2. Only after separate authorization and the message checks above, bind the reviewed source digest and the fresh record version to a protected local permit. Use exactly the fields in `Assert-StudioValidationPermit`. Bind the scope `SingleUnattendedSynthetic`, Wes's approval reference, machine, dispatcher task, build, message ID, payload and manifest hashes, expected record version, UTC start and exclusive expiry. Require Boolean `approved=true` and `business_action_authorized=false`. Preserve the original approval outside the permit. A permit cannot authorize itself.
+2. Only after separate authorization and the message checks above, bind the reviewed source digest and the fresh record version to a protected local permit. Use exactly the fields in `Assert-StudioValidationPermit`. Include the scope and pins above, Wes's approval reference, machine, dispatcher task, build, expected record version, UTC start and exclusive expiry. Require Boolean `approved=true` and `business_action_authorized=false`. Preserve the original approval outside the permit. A permit cannot authorize itself.
 3. Independently verify the permit's raw SHA-256 and store the file at `%LOCALAPPDATA%\BYH-JeanValidation-<uppercase SHA-256>.json`. The separately approved worker entry takes `-Execute`, `-ExpectedBuild` and `-ExpectedAuthorization`. The last two values must come from the independent review. The entry checks the disabled task, local evidence and full inventory, uses Jean's reviewed copy only in a private manifest set, and restricts observation and submission to her exact task. It creates the private guard before the manager's single conditional claim. Preserve the directory even on failure. Never retry a consumed attempt.
-4. Treat `QueuedAwaitingReceipt` as submission evidence only. Preserve the reported digest of `proof.json` independently. Confirm unattended origin and the matching central receipt, processing event and completed result. Create PR must check both readiness stages with `-RequireCrossMachine -RequireIsolatedWorkerEvidence`, `-WorkerEvidencePath` pointing to the absolute local proof file, and `-ExpectedWorkerEvidenceHash` from that independent record. Supply `-UnattendedVerified` only after corroboration. Both stages verify the same claim, guard, marker, CLI result and journal. Keep the original review copy unchanged. Use separate candidates for the evidence and final approval.
+4. Treat `QueuedAwaitingReceipt` as submission evidence only. Preserve the reported digest of `proof.json` independently, along with any activation reservation and `activation-result.json`. Confirm unattended origin and pickup, the matching central receipt, processing event and completed result. Create PR must check both readiness stages with `-RequireCrossMachine -RequireIsolatedWorkerEvidence`, `-WorkerEvidencePath` pointing to the absolute local proof file, and `-ExpectedWorkerEvidenceHash` from that independent record. Supply `-UnattendedVerified` only after corroboration. Both stages verify the same claim, guard, marker, CLI result and journal. Keep the original review copy unchanged. Use separate candidates for the evidence and final approval.
 
 ## One monitored request
 

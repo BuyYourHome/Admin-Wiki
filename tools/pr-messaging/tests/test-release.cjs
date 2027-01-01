@@ -96,8 +96,11 @@ ordered(adapter, '[string]$ExpectedProof,','function Get-PrDesktopMetadata',
   'New-LtCanarySubmissionMarker $marker')
 ordered(manager,'function Select-PrLocalSnapshot', '$items = @(Select-PrLocalSnapshot', 'ConvertTo-Json -InputObject @($items')
 ordered(worker,'function Invoke-PrQueuedActivation(', 'Assert-PrQueuedTarget', 'Assert-PrActivationBindings',
-  "Invoke-Manager 'Get'",'Assert-PrCurrentAttempt','New-LtCanarySubmissionMarker $guard',
-  'Get-PrActivationProof $Config $latest','Invoke-PrLocalThreadLink $Entry.destination_task_id')
+  "Invoke-Manager 'Get'",'Invoke-PrAcknowledgedActivation $Config $Entry $record $latest $expected $Remaining {',
+  'Get-PrActivationProof $Config $latest $verified $Entry $Checks',
+  'function Invoke-PrAcknowledgedActivation(', 'Assert-PrCurrentAttempt $Config $Record $Latest',
+  'Get-LtVersion $Latest', 'New-LtCanarySubmissionMarker $guard', '$actual=& $Recheck',
+  '$actual -cne $Expected', 'Invoke-PrLocalThreadLink $thread')
 ordered(worker,'$health.candidates+=', 'Invoke-LtProcess $cfg.powershell_path $argv 60',
   "if($Mode -ceq 'Live' -and !$MessageId -and !$health.claim_attempts", 'Invoke-PrQueuedActivation $cfg')
 ordered(adapter,'$localRoute=Test-PrLocalQueueRoute','if(!$localRoute)', 'Assert-PrCurrentAttempt',

@@ -8,6 +8,7 @@ $tools=[IO.Path]::GetFullPath("$PSScriptRoot\..")
 . "$tools\release\DesktopHost.ps1"
 . "$tools\release\DesktopProject.ps1"
 . "$tools\release\DesktopBinding.ps1"
+. "$tools\release\RoomValidationActivation.ps1"
 . "$tools\release\RoomValidationWorker.ps1"
 . "$tools\release\RoomValidationCli.ps1"
 . "$tools\release\Invoke-StudioValidationWorker.ps1"
@@ -38,6 +39,49 @@ $permit=[pscustomobject]@{
 $now=[datetime]::new(2026,1,1,12,0,0,[DateTimeKind]::Utc)
 Assert-StudioValidationPermit $permit $info.build $now
 $studio=Get-PrStudioValidationPin
+$activation=& "$tools\release\Preview-StudioValidation.ps1" -ActivationDraft -IncludeDraft
+$message=$activation.proposed_message
+$candidate=$activation.proposed_manifest_lf | ConvertFrom-Json
+$ready=$candidate.messaging_readiness
+if ($activation.scope -cne 'OfflineDraft' -or $activation.approved -ne $false -or $activation.reserved -ne $false -or
+    $activation.validation_message_id -ceq $draft.validation_message_id -or
+    $message.message_id -cne $activation.validation_message_id -or $message.dispatch_id -cne $message.message_id -or
+    $message.payload.validation_message_id -cne $message.message_id -or !$message.payload.synthetic_test -or
+    $message.max_attempts -ne 1 -or $message.authorization.business_action_authorized -or
+    (Get-LtPayloadHash $message) -cne $activation.validation_payload_hash -or
+    $candidate.dispatchable -ne $false -or $candidate.task_id -cne $studio.task_id -or $ready.status -cne 'validation_ready' -or
+    $ready.validation_message_id -cne $message.message_id -or $ready.validation_payload_hash -cne $activation.validation_payload_hash -or
+    (Get-LtSha256 $activation.proposed_manifest_lf) -cne $activation.candidate_lf -or
+    (Get-LtSha256 ($activation.proposed_manifest_lf.Replace("`n","`r`n"))) -cne $activation.candidate_crlf) {
+    throw 'Activation draft and review manifest disagree'
+}
+$localPermit=$permit.PSObject.Copy()
+$localPermit.scope='SingleSyntheticWithActivation'
+$localPermit.desktop_transport='LockedLocalQueue'
+$localPermit.message_id=$activation.validation_message_id
+$localPermit.payload_hash=$activation.validation_payload_hash
+$localPermit.manifest_sha256=$activation.candidate_crlf.ToUpperInvariant()
+$localPermit | Add-Member activation_task_id $studio.task_id
+$localPermit | Add-Member activation_policy 'OnceAfterAcknowledgment'
+Assert-StudioValidationPermit $localPermit $info.build $now
+foreach ($field in 'scope','desktop_transport','message_id','payload_hash','manifest_sha256') {
+    $mixed=$localPermit.PSObject.Copy()
+    $mixed.$field=$permit.$field
+    Confirm-StudioRejection { Assert-StudioValidationPermit $mixed $info.build $now } 'authorization'
+    $mixed=$permit.PSObject.Copy()
+    $mixed.$field=$localPermit.$field
+    Confirm-StudioRejection { Assert-StudioValidationPermit $mixed $info.build $now } 'authorization'
+}
+foreach ($field in 'activation_task_id','activation_policy') {
+    $mixed=$localPermit.PSObject.Copy()
+    $mixed.$field=if ($field -ceq 'activation_task_id') { $localPermit.dispatcher_task_id } else { 'BeforeSubmission' }
+    Confirm-StudioRejection { Assert-StudioValidationPermit $mixed $info.build $now } 'authorization'
+    $mixed.PSObject.Properties.Remove($field)
+    Confirm-StudioRejection { Assert-StudioValidationPermit $mixed $info.build $now } 'authorization'
+    $mixed=$permit.PSObject.Copy()
+    $mixed | Add-Member $field $localPermit.$field
+    Confirm-StudioRejection { Assert-StudioValidationPermit $mixed $info.build $now } 'authorization'
+}
 if (!(Test-PrDesktopProjectPin $studio) -or $studio.project_id -cne $permit.project_id -or
     $studio.task_id -cne '019e8e54-f8c3-7233-88dd-e1dffd79c9a6' -or $studio.machine -cne 'WESSTUDIO' -or
     $studio.project_room -cne 'Jean Wright' -or $studio.workspace -cne 'C:\Codex\Wiki Files') { throw 'Wrong Studio project' }
@@ -107,6 +151,7 @@ try {
         $set.Files.Count -ne [IO.Directory]::GetFiles($dir,'*.json').Length -or
         (Get-FileHash -LiteralPath "$dir\jean-wright.json").Hash -cne $original) { throw 'Wrong private inventory' }
     Confirm-StudioRejection { Get-PrValidationManifestSet $dir 'jean-wright.json' $file $original ('0'*64) } 'Review copy'
+    Confirm-StudioRejection { Get-PrValidationManifestSet $dir 'jean-wright.json' $file $original $localPermit.manifest_sha256 } 'Review copy'
 } finally {
     if ((Get-FileHash -LiteralPath $file).Hash -ceq $permit.manifest_sha256) { [IO.File]::Delete($file) }
 }
@@ -231,4 +276,93 @@ if ($script:fixtureMarkers -or $script:fixtureChecks -or $script:calls -ne 4) { 
 $sent=& $send
 Confirm-StudioRejection $send 'Duplicate marker'
 if ($script:calls -ne 5 -or !$sent.timed_out -or !(ConvertTo-PrValidationUtc $sent.started_at_utc)) { throw 'Unexpected submission' }
-"PASS source-only default, permit, $($set.Files.Count) manifests, full list, claim and isolated Desktop arguments. Build $($info.build)"
+# Separate opt-in submission. Keep the historical permit, row and marker intact.
+$localContext=$context.PSObject.Copy()
+$localContext.Permit=$localPermit.PSObject.Copy()
+$localContext.Permit.starts_utc=$context.Permit.starts_utc
+$localContext.Permit.expires_utc=$context.Permit.expires_utc
+$localRow=$message.PSObject.Copy()
+$localRow | Add-Member state 'Delivery Attempted'
+$localRow | Add-Member payload_hash $localPermit.payload_hash
+$localRow | Add-Member attempts @([pscustomobject]@{attempt_id=('lt-'+('f'*32));outcome='Pending'})
+$localPlan=[pscustomobject]@{
+    MessageId=$localPermit.message_id;AttemptId=$localRow.attempts[0].attempt_id;ExpectedHash=$localPermit.payload_hash
+    DispatcherTaskId=$localPermit.dispatcher_task_id;ExpectedConfigHash=('a'*64);OwnerVersion=('b'*64);RecipientProof=('f'*64)
+}
+$localConfig=$private.PSObject.Copy()
+$localConfig | Add-Member expected_machine 'WESSTUDIO'
+$channel=@{target=$studio.PSObject.Copy();context=$localContext;verify_host={ throw 'Unexpected host access' }}
+$localArgs=@(Get-PrValidationArguments $localRow -LocalActivation)
+$submitLocal={ Submit-StudioValidation $localContext $localPlan $localConfig $localRow $channel $localArgs }
+$channel.target.machine='WES-VIDEOEDITOR'
+Confirm-StudioRejection $submitLocal 'ActivationBindingMismatch'
+$channel.target.machine='WESSTUDIO'
+$channel.binding=$fixtureDesktop.binding
+Confirm-StudioRejection $submitLocal 'ActivationBindingMismatch'
+$channel.Remove('binding')
+$channel.context=$context
+Confirm-StudioRejection $submitLocal 'Unverified local validation submission'
+$channel.context=$localContext
+
+# The real host proof is machine-local. Simulate just its return value here
+# so these command and marker checks also run away from WESSTUDIO.
+$script:localChecks=0
+$script:localMarkers=0
+$script:localProof='a'*64
+$script:latestOwner=[pscustomobject]@{owner='fixture'}
+$localPlan.OwnerVersion=Get-LtVersion $script:latestOwner
+$script:latestRow=$localRow.PSObject.Copy()
+$script:sessionLocked=$true
+function Read-StudioValidationOwner($Config) { $script:latestOwner }
+function Read-StudioValidationClaim($Plan,$Config) { $script:latestRow }
+function Assert-PrActivationSession { if (!$script:sessionLocked) { throw 'ActivationSessionNotLocked' } }
+function Get-PrValidationLocalProof($Permit,$Channel,$Config,$Record,$Plan) {
+    if (![object]::ReferenceEquals($Permit,$localContext.Permit) -or $Channel.target.task_id -cne $studio.task_id -or
+        $Config.expected_machine -cne $studio.machine -or $Record.message_id -cne $localPermit.message_id -or
+        $Plan.AttemptId -cne $localRow.attempts[0].attempt_id) { throw 'Wrong proof inputs' }
+    $script:localChecks++
+    $script:localProof
+}
+function New-PrValidationMarker($Plan,$Config,$Record,$Arguments) {
+    if ($script:localMarkers) { throw 'Duplicate local marker' }
+    if (!$script:localChecks -or $Plan.RecipientProof -cne $script:localProof -or
+        $Record.message_id -cne $localPermit.message_id -or $Config.cli_path -cne $observed.path -or
+        (Get-LtVersion $Arguments) -cne (Get-LtVersion $localArgs)) { throw 'Wrong local marker' }
+    $script:localMarkers++
+}
+function Invoke-LtProcess($Executable,$Arguments,$TimeoutSeconds) {
+    if ($Executable -cne $observed.path -or $TimeoutSeconds -ne 10 -or $script:localMarkers -ne 1 -or
+        $Arguments.Count -ne 5 -or $Arguments[0] -cne 'queue' -or $Arguments[1] -cne '--thread' -or
+        $Arguments[2] -cne $studio.task_id -or $Arguments[3] -cne '--message' -or
+        !$Arguments[4].Contains("MessageId $($localPermit.message_id); payload_hash $($localPermit.payload_hash).")) {
+        throw 'Unexpected local queue invocation'
+    }
+    $script:calls++
+    [pscustomobject]@{timed_out=$false;exit_code=0;stdout='fixture';stderr=''}
+}
+Confirm-StudioRejection $submitLocal 'Unverified local validation submission'
+$script:localProof=$localPlan.RecipientProof
+$localArgs=@(Get-PrValidationArguments $localRow)
+Confirm-StudioRejection $submitLocal 'Unverified validation submission'
+foreach ($index in 2,4) {
+    $localArgs=@(Get-PrValidationArguments $localRow -LocalActivation)
+    $localArgs[$index]=if ($index -eq 2) { $localPermit.dispatcher_task_id } else { $fixtureArgs[4] }
+    Confirm-StudioRejection $submitLocal 'Unverified validation submission'
+}
+if ($script:localChecks -ne 1 -or $script:localMarkers -or $script:calls -ne 5) { throw 'Unsafe local submission' }
+$localArgs=@(Get-PrValidationArguments $localRow -LocalActivation)
+$script:latestOwner.owner='changed'
+Confirm-StudioRejection $submitLocal 'SubmissionOwnerChanged'
+$script:latestOwner.owner='fixture'
+$script:latestRow.state='Accepted'
+Confirm-StudioRejection $submitLocal 'SubmissionClaimChanged'
+$script:latestRow.state='Delivery Attempted'
+$script:sessionLocked=$false
+Confirm-StudioRejection $submitLocal 'ActivationSessionNotLocked'
+$script:sessionLocked=$true
+if ($script:localMarkers -or $script:calls -ne 5) { throw 'Unexpected submission after a change in readiness' }
+$localSent=& $submitLocal
+Confirm-StudioRejection $submitLocal 'Duplicate local marker'
+if ($script:localMarkers -ne 1 -or $script:calls -ne 6 -or $localSent.timed_out -or
+    !(ConvertTo-PrValidationUtc $localSent.started_at_utc)) { throw 'Unexpected local submission' }
+"PASS source-only default, separate permits, $($set.Files.Count) manifests, full list, claim and both isolated queue commands. Build $($info.build)"

@@ -50,7 +50,14 @@ $record=[pscustomobject]@{
 $record.payload_hash=Get-LtPayloadHash $record
 $digest='c'*64
 $script:hostDigest='b'*64
-function Get-PrActivationHost { $script:hostDigest }
+$script:changeAfterReservation=$false
+function Get-PrActivationHost {
+    if ($script:changeAfterReservation -and (Test-Path -LiteralPath $script:guard -PathType Leaf)) {
+        $script:changedHostReads++
+        return 'e'*64
+    }
+    $script:hostDigest
+}
 function Test-LtHeld { [bool]$args[0] }
 function Invoke-Manager($Action,$Extra) {
     if ($Action -cne 'Get' -or $Extra.MessageId -cne $id -or $Extra.Count -ne 1) { throw 'Expected a single read' }
@@ -70,6 +77,12 @@ function Get-PrActivationProof($Config,$Record,$Verified,$Entry,$Checks) {
 }
 function Invoke-Probe {
     Invoke-PrQueuedActivation $cfg $entry $checks { $script:left }
+}
+function Invoke-SharedProbe {
+    Invoke-PrAcknowledgedActivation $cfg $entry $record $freshRecord $proof { $script:left } {
+        $script:rechecks++
+        $proof
+    }
 }
 function Confirm-Status($Expected) {
     $actual=Invoke-Probe
@@ -139,6 +152,23 @@ try {
     $ev.stdout_sha256='0'*64
     Confirm-Refusal { Read-PrActivationResult $saved $ev } 'different adapter result'
     & { Set-StrictMode -Version 2; Assert-PrQueuedTarget $cfg $record $entry $checks }
+    # Exercise the common last gate directly, without the local route's earlier checks.
+    $rechecks=0
+    foreach ($case in @(@($entry.submission_evidence,'queue_message_id',($refId+'/other')),
+        @($entry.submission_evidence,'queue_acknowledged','true'),@($entry.submission_evidence,'timed_out',$true),
+        @($entry.submission_evidence,'accepted',$true),@($entry.submission_evidence,'exit_code',1),
+        @($entry,'outcome','SubmissionUncertain'),@($entry,'dispatch_id','different'),
+        @($entry,'destination_task_id',$ie),@($cfg,'dispatcher_task_id',$task))) {
+        $item=$case[0];$key=$case[1];$save=$item.$key;$item.$key=$case[2]
+        $failure=$null
+        try { $null=Invoke-SharedProbe } catch { $failure=$_.Exception.Message }
+        $item.$key=$save
+        Confirm-Fixture ($failure -ceq 'UnconfirmedSubmission') "shared gate refused $key"
+    }
+    Confirm-Fixture (!$rechecks -and !$opens -and !(Test-Path -LiteralPath $guard)) 'no reservation for suspect evidence'
+    $entry.submission_evidence.queue_message_id='33333333-2222-4333-8444-555555555555'
+    Confirm-Status 'UnconfirmedSubmission'
+    $entry.submission_evidence.queue_message_id=$refId
     foreach ($case in @(@($entry.submission_evidence,'timed_out',$true),@($entry.submission_evidence,'queue_acknowledged',$false),
         @($entry.submission_evidence,'submission_marker_present',$false),@($result,'exit_code',$null),@($result,'timed_out','false'),
         @($result,'queue_message_id','wrong'),@($result,'stderr','warning'),@($result,'stdout','wrong'),@($marker,'attempt_id','wrong'),
@@ -160,19 +190,45 @@ try {
     Confirm-Fixture ($opens -eq 0 -and $gets -eq 0 -and !(Test-Path -LiteralPath $guard)) 'excluded without calls'
     $freshRecord.receipt=$true;Confirm-Status 'ActivationEvidenceUnverified';$freshRecord.receipt=$null
     Confirm-Fixture ($opens -eq 0 -and $gets -eq 1 -and !(Test-Path -LiteralPath $guard)) 'late receipt'
+    $freshRecord.state='Accepted';$freshRecord.receipt=[pscustomobject]@{task_id=$task;message_id=$id}
+    Confirm-Status 'ActivationEvidenceUnverified'
+    $freshRecord=$record.PSObject.Copy()
+    $freshRecord.attempts=@($record.attempts[0].PSObject.Copy())
+    $freshRecord.attempts[0].attempt_id='lt-'+('5'*32)
+    Confirm-Status 'ActivationEvidenceUnverified'
+    $freshRecord.attempts[0].attempt_id=$attempt
+    $freshRecord.attempts[0].started_at_utc=Stamp 101
+    Confirm-Status 'ActivationDeferred'
+    Confirm-Fixture (!$opens -and $gets -eq 4 -and !(Test-Path -LiteralPath $guard)) 'late acceptance or fresh claim drift'
+    $freshRecord=$record.PSObject.Copy()
     Confirm-Status 'ActivationRequested'
     Confirm-Status 'ActivationAlreadyReserved'
-    Confirm-Fixture ($opens -eq 1 -and $gets -eq 2) 'one launch across polls'
+    Confirm-Fixture ($opens -eq 1 -and $gets -eq 5) 'one launch across polls'
+    $reservation=Get-Content -LiteralPath $guard -Raw | ConvertFrom-Json
+    Confirm-Fixture ($reservation.message_id -ceq $id -and $reservation.dispatch_id -ceq $record.dispatch_id -and
+        $reservation.attempt_id -ceq $attempt -and $reservation.thread_id -ceq $task -and
+        $reservation.queue_message_id -ceq $refId -and $reservation.payload_hash -ceq $record.payload_hash -and
+        $reservation.local_queue_proof -ceq $proof) 'reservation identifies the original wake'
     Confirm-Refusal { New-LtCanarySubmissionMarker $guard @{} } 'exclusive create'
     $dir2=Join-Path $dir 'independent-fixture'
     $null=New-Item -ItemType Directory -Path $dir2
     $cfg.state_directory=$dir2;$guard=Join-Path $dir2 "activation-$attempt.json"
     $failOpen=$true;Confirm-Status 'ActivationUnconfirmed';Confirm-Status 'ActivationAlreadyReserved'
-    Confirm-Fixture ($opens -eq 2 -and $gets -eq 3 -and $record.state -ceq 'Delivery Attempted') 'uncertain launch consumes reservation'
+    Confirm-Fixture ($opens -eq 2 -and $gets -eq 6 -and $record.state -ceq 'Delivery Attempted') 'uncertain launch consumes reservation'
+    $dir3=Join-Path $dir 'host-change'
+    $null=New-Item -ItemType Directory -Path $dir3
+    $cfg.state_directory=$dir3;$guard=Join-Path $dir3 "activation-$attempt.json"
+    $failOpen=$false;$changeAfterReservation=$true;$changedHostReads=0
+    Confirm-Status 'ActivationReservationUnused'
+    $changeAfterReservation=$false
+    Confirm-Status 'ActivationAlreadyReserved'
+    Confirm-Fixture ((Invoke-SharedProbe) -ceq 'ActivationAlreadyReserved') 'shared gate honors spent reservation'
+    Confirm-Fixture ($changedHostReads -eq 1 -and !$rechecks -and $opens -eq 2 -and $gets -eq 7 -and
+        (Test-Path -LiteralPath $guard -PathType Leaf)) 'host changed after reservation, never reopened'
     "PASS $number offline local queue and activation checks"
 } finally {
     if (Test-Path -LiteralPath $saved) { [IO.File]::Delete($saved) }
-    foreach ($path in @((Join-Path $dir 'independent-fixture'),$dir)) {
+    foreach ($path in @((Join-Path $dir 'host-change'),(Join-Path $dir 'independent-fixture'),$dir)) {
         if (Test-Path -LiteralPath $path) {
             $file=Join-Path $path "activation-$attempt.json"
             if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) }

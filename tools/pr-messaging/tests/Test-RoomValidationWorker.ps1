@@ -2,6 +2,9 @@
 $ErrorActionPreference='Stop'
 $tools=Split-Path -Parent $PSScriptRoot
 . "$tools\low-token\Common.ps1"
+. "$tools\low-token\Canary.Guards.ps1"
+. "$tools\release\QueuedActivation.ps1"
+. "$tools\release\RoomValidationActivation.ps1"
 foreach ($library in 'DesktopProject','DesktopMetadata','DispatchReadiness','RecipientReadiness','RecipientObserver','DesktopBinding') {
     . "$tools\release\$library.ps1"
 }
@@ -62,6 +65,7 @@ function Remove-SyntheticValidationFiles([string]$Root,[string]$Key) {
     if ($guard.MessageId -cne $Key -or $guard.AttemptId -cnotmatch '^lt-[a-f0-9]{32}\z') { throw 'Foreign test guard' }
     $marker=Get-LtSubmissionMarkerPath $Root $Key $guard.AttemptId
     foreach ($path in @($marker,"$Root\manifests\fixture-archive.json","$Root\last-cli-result.json",
+        "$Root\activation-$($guard.AttemptId).json","$Root\activation-result.json",
         "$Root\claim.json","$Root\proof.json","$Root\journal.json","$Root\config.json","$Root\guard.json")) {
         Assert-LtUnder $path $Root
         if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
@@ -74,6 +78,8 @@ function Remove-SyntheticValidationFiles([string]$Root,[string]$Key) {
 }
 
 function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[string]$DeferredReason='') {
+    $localCase=$Case.StartsWith('local ')
+    $expectedOpens=[int]($Case -cin 'local opens','local timeout','local accepted after link','local lost read')
     $sample=New-RoomValidationFixture
     $key='test-'+[guid]::NewGuid().ToString('N').Substring(0,16)
     $target=$sample.Records[0]
@@ -109,7 +115,7 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
         machine=$sample.Destination.machine; sid='fixture-sid'
     }
     $base=[pscustomobject]@{
-        schema_version=1; package_sha256='a'*64
+        schema_version=1; package_sha256='a'*64;queued_receipt_warning_seconds=600
         owner=$ownerFixture.owner; generation=$ownerFixture.generation; dispatcher_task_id=$ownerFixture.task_id
         expected_machine=$ownerFixture.machine; expected_sid=$ownerFixture.sid; cli_path='C:\fixture\codex.exe'
         state_directory='fixture-only'; manifest_directory='fixture-only'; destinations=@($other.destination)
@@ -118,7 +124,29 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
     $temp=[IO.Path]::GetTempPath()
     $root=[IO.Path]::Combine($temp,'test-'+(Get-LtSha256 $key).Substring(0,16))
     if ($temp.StartsWith('\\') -or (Test-Path -LiteralPath $root)) { throw 'Expected unused local test path' }
-    $ctx=@{claims=0; submissions=0; reads=0; checks=0; saved=$null; opens=0; requests=0; queues=0; invalid=$false}
+    $ctx=@{claims=0; submissions=0; reads=0; checks=0; saved=$null; opens=0; requests=0; queues=0; invalid=$false
+        gets=0;hosts=0;waits=0}
+    # Neither fixture route may reach Windows. Move only the test deadline
+    # past the grace period. Use the actual window test and exclusive writer.
+    $realWindow=(Get-Command Test-PrActivationWindow).ScriptBlock
+    function Test-PrActivationWindow($cfg,$item,$row,$now) {
+        & $realWindow $cfg $item $row $now.AddSeconds(31)
+    }
+    function Invoke-PrLocalThreadLink($thread) {
+        $ctx.opens++
+        $attempt=$ctx.saved.attempts[0].attempt_id
+        $linkGuard=Read-LtJson "$root\activation-$attempt.json"
+        $sent=Read-LtJson "$root\proof.json"
+        if (!$localCase -or $thread -cne $fixturePin.task_id -or $sent.queue_message_id -cne $linkGuard.queue_message_id -or
+            $linkGuard.thread_id -cne $thread -or $linkGuard.attempt_id -cne $attempt -or $ctx.gets -ne 3 -or !$ctx.waits) {
+            $ctx.invalid=$true
+        }
+        if ($Case -ceq 'local timeout') { throw 'Mock failed to confirm launch' }
+        return $true
+    }
+    if ($localCase) {
+        function Start-Sleep { $ctx.waits++ }
+    }
     # Exercise the full metadata and queue readers. Change the fixture between
     # stages only, so a changed proof cannot be confused with a torn snapshot.
     $mockExchange={
@@ -203,7 +231,7 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
             $ctx.claims++
             $reservation=Read-LtJson "$root\guard.json"
             $intent=Read-LtJson "$root\journal.json"
-            if ($ctx.claims -ne 1 -or $ctx.queues -ne 4 -or $request.MessageId -cne $key -or $private.state_directory -cne $root -or
+            if ($ctx.claims -ne 1 -or $ctx.queues -ne (4*[int](!$localCase)) -or $request.MessageId -cne $key -or $private.state_directory -cne $root -or
                 $private.schema_version -or $private.package_sha256 -or $private.destinations.Count -ne 1 -or
                 $private.destinations[0].task_id -cne $sample.Destination.task_id -or
                 $private.manifest_directory -cne "$root\manifests" -or $intent.entries.Count -ne 1 -or
@@ -211,6 +239,7 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
                 (Get-LtVersion $reservation) -cne (Get-LtVersion $request)) { throw 'Invalid claim boundary' }
             if ($Case -ceq 'denied') { return [pscustomobject]@{claimed=$false} }
             $utc='"2026-01-01T00:03:00.1234567Z"' | ConvertFrom-Json
+            if ($localCase) { $utc=[DateTime]::UtcNow.AddSeconds(-1).ToString('o') }
             $row=$target.PSObject.Copy()
             $row.state='Delivery Attempted'; $row.updated_at_utc=$utc; $row.attempt_count=1
             $row.attempts=@([pscustomobject]@{
@@ -224,8 +253,40 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
             [pscustomobject]@{claimed=$true; idempotent=$false; may_submit=$true; attempt_id=$request.AttemptId; record=$row}
         }
         ReadClaim={ param($request,$private)
+            $ctx.gets++
             $latest=$ctx.saved.PSObject.Copy()
             if ($Case -ceq 'changed claim') { $latest.state='Accepted' }
+            if ($Case -ceq 'local lost read' -and $ctx.opens) {throw 'Unavailable'}
+            if ($Case -ceq 'local read lost after guard' -and $ctx.gets -eq 3) { throw 'Unavailable' }
+            if (($Case -cin 'local received','local wrong receipt','local wrong state','local missing completion',
+                    'local wrong actor','local completed','local unsafe result' -and $ctx.gets -eq 2) -or
+                ($Case -ceq 'local reservation race' -and $ctx.gets -eq 3) -or
+                ($Case -ceq 'local accepted after link' -and $ctx.gets -eq 5)) {
+                $latest.state='Accepted'
+                $latest.attempts=@($latest.attempts[0].PSObject.Copy())
+                $latest.attempts[0].outcome='Delivered'
+                $latest.attempts[0].completed_at_utc=[datetime]::UtcNow.ToString('o')
+                $latest.receipt=[pscustomobject]@{
+                    message_id=$latest.message_id;dispatch_id=$latest.dispatch_id;payload_hash=$latest.payload_hash
+                    project_room=$fixturePin.project_room;task_id=$fixturePin.task_id;machine=$fixturePin.machine
+                    accepted_at_utc=[datetime]::UtcNow.ToString('o')
+                }
+                $actor=[pscustomobject]@{project_room=$fixturePin.project_room;task_id=$fixturePin.task_id;machine=$fixturePin.machine}
+                $latest.events+=@([pscustomobject]@{event='Accepted';actor=$actor;at_utc=[datetime]::UtcNow.ToString('o')})
+                if ($Case -ceq 'local wrong receipt') { $latest.receipt.payload_hash='b'*64 }
+                if ($Case -ceq 'local wrong state') { $latest.state='Queued' }
+                if ($Case -ceq 'local wrong actor') { $actor.task_id='wrong' }
+                if ($Case -ceq 'local missing completion') { $latest.attempts[0].completed_at_utc=$null }
+                if ($Case -cin 'local completed','local unsafe result') {
+                    $latest.state='Completed'
+                    $latest.events+=@([pscustomobject]@{event='ProcessingStarted';actor=$actor;at_utc=[datetime]::UtcNow.ToString('o')})
+                    $latest.result=[pscustomobject]@{
+                        state='Completed';machine=$fixturePin.machine;completed_at_utc=[datetime]::UtcNow.ToString('o')
+                        data=@{message_id=$latest.message_id;payload_hash=$latest.payload_hash;business_action_performed=($Case -ceq 'local unsafe result')}
+                    }
+                    $latest.events+=@([pscustomobject]@{event='FinalResult';actor=$actor;at_utc=[datetime]::UtcNow.ToString('o')})
+                }
+            }
             $latest
         }
         Submit={ param($request,$private,$claimed,$link,$arguments)
@@ -237,18 +298,20 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
             catch [IO.IOException] { $duplicateRejected=$true }
             if (!$duplicateRejected) { throw 'Repeated submission marker was accepted' }
             $marker=Read-LtJson (Get-LtSubmissionMarkerPath $root $key $request.AttemptId)
-            if ($ctx.submissions -ne 1 -or $ctx.queues -ne 6 -or $ctx.reads -ne 2 -or $intent.entries[0].phase -cne 'submission_started' -or
-                $link.session_id -cne ('f'*64) -or $marker.recipient_proof -cne $request.RecipientProof -or
+            if ($ctx.submissions -ne 1 -or $ctx.queues -ne (6*[int](!$localCase)) -or $ctx.reads -ne 2 -or $intent.entries[0].phase -cne 'submission_started' -or
+                (!$localCase -and $link.session_id -cne ('f'*64)) -or $marker.recipient_proof -cne $request.RecipientProof -or
                 (Get-LtVersion $arguments) -cne (Get-LtVersion $marker.arguments) -or
                 $claimed.message_id -cne $key -or $private.state_directory -cne $root) { throw 'Invalid submission boundary' }
             $fake=New-ValidationAckFixture
             $fake.Marker.arguments[4]=$fake.Marker.arguments[4].Replace($fake.Marker.message_id,$key).Replace($fake.Record.payload_hash,$claimed.payload_hash)
-            if ((Get-LtVersion $arguments) -cne (Get-LtVersion ($fake.Marker.arguments+@('--remote','unix://')))) {
+            $wanted=$fake.Marker.arguments
+            if (!$localCase) { $wanted+=@('--remote','unix://') }
+            if ((Get-LtVersion $arguments) -cne (Get-LtVersion $wanted)) {
                 throw 'Unexpected CLI route'
             }
             $fake.Response.stdout=$fake.Result.stdout
             $fake.Response | Add-Member started_at_utc ([DateTime]::UtcNow.ToString('o'))
-            if ($Case -ceq 'timeout') { $fake.Response.timed_out=$true }
+            if ($Case -cin 'timeout','local unconfirmed') { $fake.Response.timed_out=$true }
             if ($Case -ceq 'lost reply') { return }
             $fake.Response
         }
@@ -266,11 +329,32 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
         }
     }
     if ($Case -ceq 'no budget') { $params.RemainingMilliseconds={ 0 } }
+    if ($localCase) {
+        $params.Run.Permit=[pscustomobject]@{
+            scope='SingleSyntheticWithActivation';desktop_transport='LockedLocalQueue';activation_policy='OnceAfterAcknowledgment'
+            machine=$fixturePin.machine;activation_task_id=$fixturePin.task_id;project_id=$fixturePin.project_id
+            message_id=$key;payload_hash=$target.payload_hash;dispatcher_task_id=$sample.DispatcherTaskId
+            approved=$true;business_action_authorized=$false;build='a'*64;manifest_sha256='b'*64
+        }
+        $params.ReadOwner={
+            $fresh=$ownerFixture.PSObject.Copy()
+            if ($Case -ceq 'local owner changed') { $fresh.generation='wrong' }
+            $fresh
+        }
+        $params.ConnectDesktop={
+            @{target=$fixturePin;verify_host={
+                $ctx.hosts++
+                if ($Case -ceq 'local unlocked') { throw 'ActivationSessionNotLocked' }
+                if ($Case -ceq 'local host changed' -and $ctx.hosts -ge 5) { return 'a'*64 }
+                'b'*64
+            }}
+        }
+    }
     try {
         $failure=$null
         try { $out=@(Invoke-PrIsolatedValidation @params) } catch { $failure=$_.Exception.Message }
         if ($failure -cne $Expected -and ($failure -or $Expected)) { throw "$Case expected [$Expected], got [$failure]" }
-        if ($ctx.opens -or $ctx.invalid -or $baseline -cne (Get-LtVersion @($sample,$base,$ownerFixture,$fixturePin))) {
+        if ($ctx.opens -ne $expectedOpens -or $ctx.invalid -or $baseline -cne (Get-LtVersion @($sample,$base,$ownerFixture,$fixturePin))) {
             throw "Unexpected Desktop operation or input mutation during $Case"
         }
         if ($DeferredReason) {
@@ -302,12 +386,34 @@ function Test-IsolatedTick([string]$Case,[string]$Expected,[int]$Submissions,[st
             }
         } else {
             $proof=Read-LtJson "$root\proof.json"
-            if ($out.Count -ne 1 -or $out[0].status -cne 'QueuedAwaitingReceipt' -or $ctx.checks -lt 4 -or
+            $delivered=$Case -cin 'local received','local reservation race','local accepted after link','local completed'
+            $status=if ($delivered) { 'Delivered' } else { 'QueuedAwaitingReceipt' }
+            if ($out.Count -ne 1 -or $out[0].status -cne $status -or $ctx.checks -lt 4 -or
                 $out[0].proof_sha256 -cne (Get-FileHash -LiteralPath "$root\proof.json").Hash -or
                 $proof.notification_count -ne 1 -or $proof.delivery_verified -ne $false -or $proof.accepted -ne $false -or
                 $proof.queue_message_id -cne $j.entries[0].submission_evidence.queue_message_id -or
                 $proof.attempt_id -cne $j.entries[0].attempt_id) { throw 'Incomplete queue evidence' }
             Assert-WorkerProofRoundTrip $out[0] $ctx.saved $sample.Manifests[0].messaging_readiness
+            if ($localCase) {
+                $expectedActivation=switch ($Case) {
+                    'local timeout' { 'ActivationUnconfirmed' }
+                    'local owner changed' { 'ActivationOwnerChanged' }
+                    {$_ -cin 'local received','local completed'} { 'AlreadyAccepted' }
+                    {$_ -cin 'local wrong receipt','local wrong state','local wrong actor','local missing completion','local unsafe result'} { 'Deferred' }
+                    'local read lost after guard' { 'ActivationReservationUnused' }
+                    'local reservation race' { 'ActivationReservationUnused' }
+                    'local host changed' { 'ActivationReservationUnused' }
+                    default { 'ActivationRequested' }
+                }
+                $savedReport=Read-LtJson "$root\activation-result.json"
+                $reserved=Test-Path -LiteralPath "$root\activation-$($proof.attempt_id).json"
+                if ($savedReport.activation -cne $expectedActivation -or $out[0].activation -cne $expectedActivation -or
+                    $out[0].delivery_verified -ne $delivered -or $savedReport.delivery_verified -ne $delivered -or
+                    $reserved -ne [bool]($expectedOpens -or $expectedActivation -ceq 'ActivationReservationUnused') -or
+                    $ctx.gets -gt 11 -or $ctx.queues -or ($Case -cin 'local lost read','local read lost after guard' -and $out[0].receipt -cne 'Unverified')) {
+                    throw "Wrong activation result during $Case $($savedReport | ConvertTo-Json -Compress)"
+                }
+            }
         }
         $calls=Get-LtVersion $ctx
         $rejection=$null
@@ -339,4 +445,9 @@ Test-IsolatedTick 'lost claim' 'Fresh validation claim not confirmed' 0
 Test-IsolatedTick 'conflict' 'Competing attempt or validation alias after claim' 0
 Test-IsolatedTick 'timeout' 'Missing or unsuccessful adapter or CLI response' 1
 Test-IsolatedTick 'lost reply' 'Missing or unsuccessful adapter or CLI response' 1
-'PASS isolated validation, recipient deferrals, proof drift, no activation, uncertain outcomes, untouched unrelated evidence and replay refusal. No live actions.'
+Test-IsolatedTick 'local unlocked' '' 0 'ActivationSessionNotLocked'
+Test-IsolatedTick 'local unconfirmed' 'Missing or unsuccessful adapter or CLI response' 1
+foreach ($case in 'local opens','local timeout','local received','local reservation race','local accepted after link',
+    'local wrong state','local wrong actor','local missing completion','local completed','local unsafe result','local read lost after guard',
+    'local wrong receipt','local owner changed','local host changed','local lost read') { Test-IsolatedTick $case '' 1 }
+'PASS isolated validation, explicit one-use activation, receipt checks, independent work and replay protections. No live actions.'

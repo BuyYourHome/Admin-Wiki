@@ -75,8 +75,24 @@ function New-PrValidationMarker($Plan,$Config,$Record,$Arguments) {
     })
 }
 
-function Get-PrValidationReadiness($Record,$Plan,$Desktop,[scriptblock]$RemainingMilliseconds,[string]$Stage) {
-    # A validation permit allows one notification, never a room opening.
+function Get-PrValidationReadiness($Record,$Plan,$Desktop,[scriptblock]$RemainingMilliseconds,[string]$Stage,$ActivationPermit,$PrivateConfig) {
+    # A local permit verifies a locked host, without claiming the room is idle.
+    # An opening is possible only later, once the submission proof is sealed.
+    if ($ActivationPermit) {
+        try {
+            $proof=Get-PrValidationLocalProof $ActivationPermit $Desktop $PrivateConfig $Record $Plan
+            $reserve=if ($Stage -ceq 'submission') { 105000 } else { 300000 }
+            if ((& $RemainingMilliseconds) -le $reserve) { throw 'InsufficientBudget' }
+            if ($Stage -cne 'initial' -and $proof -cne $Plan.RecipientProof) { throw 'ActivationHostChanged' }
+            return [pscustomobject]@{status='Ready';proof=$proof}
+        } catch {
+            if ($Stage -cne 'initial') { throw }
+            $reason=$_.Exception.Message
+            if ($reason -cnotin 'ActivationSessionNotLocked','ActivationHostUnverified','LocalProfileUnverified',
+                'ActivationBindingMismatch','InsufficientBudget') { $reason='ActivationEvidenceUnverified' }
+            return New-PrValidationDeferral $reason
+        }
+    }
     # No saved status, heartbeat, thread ID or CLI acknowledgment proves idle.
     $reason='ObserverUnavailable'
     if ($Desktop -is [hashtable] -and $Desktop.metadata_contract -is [string] -and $Desktop.metadata_contract -ceq 'PrDesktop/v1' -and
@@ -115,6 +131,7 @@ function Invoke-PrIsolatedValidation {
         [Parameter(Mandatory)][scriptblock]$ReadClaim,
         [Parameter(Mandatory)][scriptblock]$Submit,
         [Parameter(Mandatory)][scriptblock]$VerifyBinding,
+        [scriptblock]$ReadOwner,
         [scriptblock]$ConnectDesktop,
         [scriptblock]$RemainingMilliseconds
     )
@@ -124,6 +141,14 @@ function Invoke-PrIsolatedValidation {
     $handles=[Collections.Generic.List[IO.FileStream]]::new()
     $desktop=$null
     $id=$Run.MessageId
+    $activationPermit=$null
+    $localActivation=($Run.Permit.scope -ceq 'SingleSyntheticWithActivation')
+    if ($localActivation) {
+        if (!$ReadOwner -or !$RemainingMilliseconds -or $Run.Permit.desktop_transport -cne 'LockedLocalQueue') {
+            return New-PrValidationDeferral 'ActivationBindingMismatch'
+        }
+        $activationPermit=$Run.Permit
+    }
     Assert-LtId $id
     $digest=Get-LtSha256 $id
     $liveDir=[IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),"BYH-RoomValidation-$digest")
@@ -162,7 +187,7 @@ function Invoke-PrIsolatedValidation {
             }
             return New-PrValidationDeferral $reason
         }
-        $initial=Get-PrValidationReadiness $record $plan $desktop $RemainingMilliseconds 'initial'
+        $initial=Get-PrValidationReadiness $record $plan $desktop $RemainingMilliseconds 'initial' $activationPermit $config
         if ($initial.status -cne 'Ready') { return $initial }
         # Store only the attempt-bound digest. The locked guard is itself
         # fingerprinted in proof.json and cannot authorize a subsequent run.
@@ -197,7 +222,7 @@ function Invoke-PrIsolatedValidation {
         Write-LtJson "$dir\journal.json" $journal
         $null=& $VerifyBinding
         Assert-PrValidationPrivateState $Run $plan $config
-        $null=Get-PrValidationReadiness $record $plan $Desktop $RemainingMilliseconds 'claim'
+        $null=Get-PrValidationReadiness $record $plan $Desktop $RemainingMilliseconds 'claim' $activationPermit $config
         # A denial, a timeout and a lost reply all consume the same guard.
         $answer=& $Claim $plan $config
         if ($answer.claimed -isnot [bool] -or !$answer.claimed) { throw 'Fresh validation claim not confirmed' }
@@ -218,10 +243,10 @@ function Invoke-PrIsolatedValidation {
         if ($latest -isnot [pscustomobject] -or (Get-LtVersion $latest) -cne (Get-LtVersion $answer.record)) {
             throw 'Validation claim changed before submission'
         }
-        $null=Get-PrValidationReadiness $answer.record $plan $Desktop $RemainingMilliseconds 'submission'
+        $null=Get-PrValidationReadiness $answer.record $plan $Desktop $RemainingMilliseconds 'submission' $activationPermit $config
         $marker=Get-LtSubmissionMarkerPath $dir $id $attempt
         $result="$dir\last-cli-result.json"
-        $argv=@(Get-PrValidationArguments $answer.record)
+        $argv=@(Get-PrValidationArguments $answer.record -LocalActivation:$localActivation)
         $entry.phase='submission_started'
         $entry.submission_started_at_utc=[DateTime]::UtcNow.ToString('o')
         Write-LtJson "$dir\journal.json" $journal
@@ -254,7 +279,7 @@ function Invoke-PrIsolatedValidation {
         if ((Get-FileHash -LiteralPath "$dir\claim.json").Hash -ine (Get-LtSha256 (ConvertTo-Json -InputObject $answer -Depth 32 -Compress))) {
             throw 'Saved claim mismatch'
         }
-        $queue=Assert-PrValidationAck $response $answer.record $attempt (Read-LtJson $marker) (Read-LtJson $result) $config -RecipientProof $plan.RecipientProof
+        $queue=Assert-PrValidationAck $response $answer.record $attempt (Read-LtJson $marker) (Read-LtJson $result) $config -RecipientProof $plan.RecipientProof -LocalActivation:$localActivation
         $entry.outcome='QueuedAwaitingReceipt'
         $entry.submission_evidence.queue_acknowledged=$true
         $entry.submission_evidence.queue_message_id=$queue
@@ -279,9 +304,20 @@ function Invoke-PrIsolatedValidation {
             journal_sha256=(Get-FileHash -LiteralPath "$dir\journal.json").Hash
         }
         Save-PrValidationArtifact "$dir\proof.json" $proof
-        [pscustomobject]@{status=$entry.outcome;message_id=$id;attempt_id=$attempt;queue_message_id=$queue
+        $report=[pscustomobject]@{status=$entry.outcome;message_id=$id;attempt_id=$attempt;queue_message_id=$queue
             worker_evidence="$dir\proof.json";proof_sha256=(Get-FileHash -LiteralPath "$dir\proof.json").Hash
             delivery_verified=$false;service_restored=$false}
+        if ($localActivation) {
+            # The caller retains every lock. Never resume this branch by
+            # replaying the invocation or interpreting an old proof file.
+            $activation=Invoke-PrValidationActivation $Run $desktop $config $answer.record $plan $entry $proof $VerifyBinding $ReadOwner $ReadClaim $RemainingMilliseconds
+            $report | Add-Member activation $activation.activation
+            $report | Add-Member receipt $activation.receipt
+            $report.delivery_verified=$activation.delivery_verified
+            if ($report.delivery_verified) { $report.status='Delivered' }
+            Save-PrValidationArtifact "$dir\activation-result.json" $report
+        }
+        $report
     } finally {
         try { if ($desktop -is [hashtable]) { Close-PrBoundDesktop $desktop } }
         finally { foreach ($handle in $handles) { $handle.Dispose() } }

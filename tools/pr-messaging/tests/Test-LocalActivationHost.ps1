@@ -57,4 +57,69 @@ foreach ($case in 'reparse','homeMissing','controlFile','accessDenied','parentMi
 function Get-PrActivationProfile { throw 'Unverified profile or home override' }
 try { Assert-PrLocalProfile; throw 'Unknown profile accepted' }
 catch { if ($_.Exception.Message -cne 'LocalProfileUnverified') { throw } }
-'PASS offline lock, session, local profile and local server checks'
+# Use two source files as inert stand-ins. Exercise actual Windows file IDs
+# and hashing without reading a CLI, package registration or permit.
+. "$PSScriptRoot\..\release\DesktopHost.ps1"
+Initialize-PrHostReader
+function Confirm-IsolatedCliRefusal($Candidate,$Evidence,$Verify,[string]$Expected='ActivationCliProofMismatch') {
+    try { Assert-PrIsolatedActivationCli $Candidate $Evidence $Verify }
+    catch {
+        if ($_.Exception.Message -cne $Expected) { throw }
+        return
+    }
+    throw "Expected isolated CLI refusal $Expected"
+}
+$fixture=[IO.File]::Open($PSCommandPath,'Open','Read','Read')
+$otherFile=$null
+try {
+    $otherFile=[IO.File]::Open("$PSScriptRoot\..\release\DesktopHost.ps1",'Open','Read','Read')
+    $cfg=[pscustomobject]@{
+        cli_path=$fixture.Name;cli_package_full_name='OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0'
+        cli_sha256=(Get-FileHash -LiteralPath $fixture.Name -Algorithm SHA256).Hash
+    }
+    $proof=[pscustomobject]@{
+        file=$fixture;identity=[Byh.PrMessaging.DesktopHost017]::FileId($fixture.SafeFileHandle)
+        path=$cfg.cli_path;sha256=$cfg.cli_sha256.ToLowerInvariant();package=$cfg.cli_package_full_name
+    }
+    $calls=0
+    $approve={
+        param($candidate,$evidence)
+        if (![object]::ReferenceEquals($candidate,$cfg) -or ![object]::ReferenceEquals($evidence,$proof)) {
+            throw 'Unexpected verifier arguments'
+        }
+        $script:calls++
+        return $true
+    }
+    $fixture.Position=2
+    if (@(Assert-PrIsolatedActivationCli $cfg $proof $approve).Count -or $calls -ne 1 -or
+        !$fixture.CanRead -or $fixture.Position -ne 2) { throw 'Verifier disturbed the held file' }
+    foreach ($key in 'path','package','sha256','identity','file') {
+        $copy=$proof.PSObject.Copy()
+        $copy.$key=switch ($key) {
+            'path' { $otherFile.Name }
+            'package' { $proof.package+'x' }
+            'sha256' { 'a'*64 }
+            'identity' { [Byh.PrMessaging.DesktopHost017]::FileId($otherFile.SafeFileHandle) }
+            'file' { $otherFile }
+        }
+        Confirm-IsolatedCliRefusal $cfg $copy $approve
+    }
+    $badConfig=$cfg.PSObject.Copy()
+    $badProof=$proof.PSObject.Copy()
+    $badConfig.cli_sha256=$badProof.sha256='a'*64
+    Confirm-IsolatedCliRefusal $badConfig $badProof $approve
+    Confirm-IsolatedCliRefusal $cfg $proof $null
+    if ($calls -ne 1) { throw 'Verifier reached before file checks' }
+    foreach ($reply in $false,$null,1,'true',@($true,$true)) {
+        Confirm-IsolatedCliRefusal $cfg $proof { $reply } 'ActivationCliUnverified'
+    }
+    Confirm-IsolatedCliRefusal $cfg $proof { throw 'Permit expired' } 'Permit expired'
+    Confirm-IsolatedCliRefusal $cfg ($proof.PSObject.Copy()) { param($c,$p) $p.identity='changed'; $true }
+    Confirm-IsolatedCliRefusal ($cfg.PSObject.Copy()) $proof { param($c,$p) $c.cli_path='changed'; $true }
+    $fixture.Dispose()
+    Confirm-IsolatedCliRefusal $cfg $proof $approve
+} finally {
+    if ($otherFile) { $otherFile.Dispose() }
+    $fixture.Dispose()
+}
+'PASS offline lock, session, local profile, local server and isolated CLI checks'

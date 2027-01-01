@@ -1,6 +1,6 @@
 # A lock observation is a point-in-time guard, never evidence of room readiness.
 # Call again immediately before the one permitted activation. Keep the verified
-# CLI handle from Open-LtVerifiedCli open throughout both samples.
+# CLI handle from the package or isolated worker open throughout both samples.
 function Initialize-PrSessionReader {
     if ('Byh.PrMessaging.LockedSession017' -as [type]) { return }
     [Threading.Monitor]::Enter([AppDomain]::CurrentDomain)
@@ -90,7 +90,46 @@ function Assert-PrLocalProfile {
     } catch { throw 'LocalProfileUnverified' }
 }
 
-function Get-PrActivationHost($Config,$CliProof) {
+# The isolated worker verifies its own registration and permit. It cannot
+# replace the held file, change its pins or waive the local identity checks.
+function Assert-PrIsolatedActivationCli($Config,$CliProof,[scriptblock]$VerifyCli) {
+    $path=$Config.cli_path
+    $package=$Config.cli_package_full_name
+    $hash=$Config.cli_sha256
+    $identity=$CliProof.identity
+    $held=$CliProof.file
+    if (!$VerifyCli -or $path -isnot [string] -or $package -isnot [string] -or
+        $hash -isnot [string] -or $hash -notmatch '^[a-f0-9]{64}\z' -or
+        $identity -isnot [string] -or $held -isnot [IO.FileStream] -or $held.CanWrite) {
+        throw 'ActivationCliProofMismatch'
+    }
+    function Assert-HeldActivationCli {
+        if ($Config.cli_path -isnot [string] -or $Config.cli_path -cne $path -or
+            $Config.cli_package_full_name -isnot [string] -or $Config.cli_package_full_name -cne $package -or
+            $Config.cli_sha256 -isnot [string] -or $Config.cli_sha256 -ine $hash -or
+            $CliProof.path -isnot [string] -or $CliProof.path -cne $path -or
+            $CliProof.package -isnot [string] -or $CliProof.package -cne $package -or
+            $CliProof.sha256 -isnot [string] -or $CliProof.sha256 -ine $hash -or
+            $CliProof.identity -isnot [string] -or $CliProof.identity -cne $identity -or
+            ![object]::ReferenceEquals($held,$CliProof.file) -or !$held.CanRead -or $held.Name -cne $path -or
+            [Byh.PrMessaging.DesktopHost017]::FileId($held.SafeFileHandle) -cne $identity) {
+            throw 'ActivationCliProofMismatch'
+        }
+    }
+    Assert-HeldActivationCli
+    $fresh=[IO.File]::Open($path,'Open','Read','Read')
+    try {
+        if ($fresh.Name -cne $path -or [Byh.PrMessaging.DesktopHost017]::FileId($fresh.SafeFileHandle) -cne $identity -or
+            (Get-FileHash -InputStream $fresh -Algorithm SHA256).Hash -ine $hash) {
+            throw 'ActivationCliProofMismatch'
+        }
+        $verified=& $VerifyCli $Config $CliProof
+        if ($verified -isnot [bool] -or !$verified) { throw 'ActivationCliUnverified' }
+        Assert-HeldActivationCli
+    } finally { $fresh.Dispose() }
+}
+
+function Get-PrActivationHost($Config,$CliProof,[scriptblock]$VerifyCli) {
     Set-StrictMode -Version Latest
     $ErrorActionPreference='Stop'
     $server=$parent=$current=$user=$null
@@ -131,7 +170,11 @@ function Get-PrActivationHost($Config,$CliProof) {
         if ($parentBorn -ge $born -or [Math]::Abs($born-$row.CreationDate.ToUniversalTime().Ticks) -gt 9 -or
             $server.MainModule.FileName -ine $Config.cli_path -or $parent.MainModule.FileName -ine "$app\ChatGPT.exe" -or
             [Byh.PrMessaging.DesktopHost017]::Package($parent.Handle) -cne $package) { throw 'Process' }
-        Assert-LtCurrentCli $Config $CliProof
+        if ($PSBoundParameters.ContainsKey('VerifyCli')) {
+            Assert-PrIsolatedActivationCli $Config $CliProof $VerifyCli
+        } else {
+            Assert-LtCurrentCli $Config $CliProof
+        }
         $digest=Get-LtSha256 (@('PrLocalHost/v1',$Config.expected_machine,$sid,$session,$package,
             $Config.cli_sha256.ToLowerInvariant(),$CliProof.identity,$parent.Id,$parentBorn,$server.Id,$born) -join '/')
         Assert-PrLocalProfile
